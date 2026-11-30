@@ -12,39 +12,6 @@ canvas, .layer { position: absolute; inset: 0; width: 100%; height: 100%; }
 canvas { display: block; image-rendering: pixelated; touch-action: none; user-select: none; -webkit-user-select: none; }
 #glass, #hud { pointer-events: none; }
 #world { cursor: default; }
-#trophy {
-  position: absolute; right: calc(var(--safe-right) + 4px); bottom: calc(var(--safe-bottom) + 4px);
-  display: grid; place-items: center; width: 48px; height: 48px; padding: 0; background: none;
-  border: 0; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
-}
-#trophy svg { width: 30px; height: 27px; }
-#trophy:hover svg { filter: brightness(1.14); }
-#trophy:focus-visible, .board :focus-visible { outline: 2px solid #efbb73; outline-offset: -3px; }
-#leaders {
-  padding: 0; border: 0; background: transparent; color: #eee6d5; margin: auto;
-  width: min(22rem, calc(100% - 40px)); max-height: calc(100% - 2rem - var(--safe-top) - var(--safe-bottom));
-  font: 600 15px/1.4 "Arial Narrow", Arial, sans-serif; overscroll-behavior: contain;
-}
-#leaders::backdrop { background: rgb(12 20 23 / 94%); }
-.board header,.personal,.board li { display: flex; align-items: baseline; gap: 12px; }
-.board header { align-items: center; justify-content: space-between; border-bottom: 2px solid #b58857; }
-.board h2 { margin: 0; font: italic 900 36px/1 Arial,sans-serif; text-transform: uppercase; letter-spacing: -.065em; }
-.board button,.board a { font: inherit; color: #ddd6c4; cursor: pointer; background: none; border: 0; text-underline-offset: 4px; }
-#close-board { font-size: 28px; min-width: 44px; height: 44px; }
-#board-status { color: #c5c8be; margin: 1rem 0; }
-#board-status:empty { display: none; }
-#ranks { padding: 0; margin: .5rem 0; list-style: none; counter-reset: rank; }
-.board li { counter-increment: rank; border-bottom: 1px solid #465050; padding: .29em 0; }
-.board li::before { content: counter(rank, decimal-leading-zero); color: #b4b9aa; font: 12px monospace; }
-.board li:first-child::before { color: #efbb73; }
-.board li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.board li strong,.personal strong { margin-left: auto; color: #ff7d68; font-style: italic; font-variant-numeric: tabular-nums; }
-#submit-section { padding-top: 12px; }
-.personal { color: #ece5d2; text-transform: uppercase; letter-spacing: .08em; }
-#submit-best { display: inline-flex; align-items: center; min-height: 44px; color: #efbb73; }
-#submit-help { margin: 0 0 .4rem; font-weight: 400; font-size: 13px; color: #b9bfb7; }
-#replay-copy { width: 100%; background: #202a2b; color: #eee5d2; }
-#refresh-board { min-height: 44px; padding: 0; font-size: 13px; text-decoration: underline; }
 /* Accessible hit targets align with the controls drawn on the pixel display. */
 .layer button {
   position: absolute; margin: 0; border: 0; padding: 0; opacity: 0; pointer-events: auto;

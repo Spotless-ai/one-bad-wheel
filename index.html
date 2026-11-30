@@ -28,28 +28,6 @@
       <button type="button" id="sound" title="Toggle sound" aria-pressed="true" hidden>Sound on</button>
       <button type="button" id="fullscreen" title="Toggle browser full screen" hidden>Full screen</button>
     </section>
-    <button type="button" id="trophy" aria-label="Open public leaderboard" title="Public top ten" aria-haspopup="dialog">
-      <svg aria-hidden="true" viewBox="0 0 20 18" shape-rendering="crispEdges">
-        <path fill="#202628" stroke="#202628" stroke-width="2" d="M2 3h3V1h10v2h3v5h-2v2h-3v1h-2v3h3v2H6v-2h3v-3H7v-1H4V8H2z"/>
-        <path fill="#eebe73" d="M5 1h10v5h-1v2h-1v2h-2v4h3v2H6v-2h3v-4H7V8H6V6H5zM2 3h3v1H3v3h2v1h2v1H4V8H2zM15 3h3v5h-2v1h-3V8h2V7h2V4h-2z"/>
-        <path fill="#fff0bd" d="M6 2h7v1H6zM7 3h1v3H7z"/>
-        <path fill="#a87a4d" d="M13 3h2v3h-1v2h-1v2h-2V8h1V6h1zM6 15h8v1H6z"/>
-      </svg>
-    </button>
-    <dialog id="leaders" aria-labelledby="leaders-title">
-      <div class="board">
-        <header><h2 id="leaders-title">Top ten</h2><button type="button" id="close-board" aria-label="Close leaderboard" autofocus>×</button></header>
-        <p id="board-status" role="status"></p>
-        <ol id="ranks" aria-label="Verified scores"></ol>
-        <div id="submit-section" hidden>
-          <div class="personal"><span>Your run</span><strong id="entry-score"></strong></div>
-          <a id="submit-best" target="_blank" rel="noopener noreferrer">Submit via GitHub ↗</a>
-          <p id="submit-help">Post the prefilled score ticket to enter under your GitHub name.</p>
-          <textarea id="replay-copy" readonly hidden aria-label="Replay code to paste into the GitHub issue"></textarea>
-        </div>
-        <button type="button" id="refresh-board">Refresh scores</button>
-      </div>
-    </dialog>
     <span class="sr-only" role="status" id="announce"></span>
     <noscript>Enable JavaScript to play One Bad Wheel.</noscript>
   </main>
@@ -57,7 +35,6 @@
   <script src="scene.js"></script>
   <script src="sound.js"></script>
   <script src="display.js"></script>
-  <script src="scores.js"></script>
   <script src="game.js"></script>
 </body>
 </html>

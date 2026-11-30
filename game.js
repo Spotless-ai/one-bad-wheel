@@ -70,7 +70,6 @@
     sound.setAttribute('aria-pressed',String(WheelSound.enabled));
   }
   function menu(mode) {
-    byId('trophy').hidden = false;
     overlay.hidden = false;
     byId('hud').hidden = true;
     byId('retry').hidden = mode !== 'pause';
@@ -91,10 +90,7 @@
     if (Course.state === 'crash' && impactTime < .45) return;
     clearInput();
     if (fresh) {
-      saveBest();
-      const seed = Math.floor(Math.random()*4294967296);
-      Course.start(seed);
-      WheelScores.start(seed);
+      Course.start();
       remainder = 0;
       impactTime = 0;
       crashMenu = false;
@@ -105,7 +101,6 @@
     previous = null;
     overlay.hidden = true;
     byId('hud').hidden = false;
-    byId('trophy').hidden = false;
     start.blur();
     updateReadouts();
     Scene.draw(context,Course);
@@ -133,7 +128,6 @@
       remainder += dt;
       while (remainder >= tick && Course.state === 'run') {
         const direction = steering();
-        WheelScores.record(direction);
         Course.step(tick,direction);
         remainder -= tick;
       }
@@ -142,10 +136,8 @@
         impactTime = 0;
         clearInput();
         saveBest();
-        WheelScores.finish(Course.score);
         WheelSound.crash(Course);
         byId('hud').hidden = true;
-        byId('trophy').hidden = true;
       } else WheelSound.move(Course);
       Scene.draw(context,Course,impactTime);
     } else if (Course.state === 'crash' && !document.hidden) {
@@ -192,7 +184,7 @@
   canvas.addEventListener('contextmenu', event => event.preventDefault());
   const steerKeys = new Set(['ArrowLeft','ArrowRight','KeyA','KeyD']);
   window.addEventListener('keydown', event => {
-    if (WheelScores.visible || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
     if (steerKeys.has(event.code)) {
       if (Course.state === 'run' && !paused) { event.preventDefault(); keys.add(event.code); }
       return;
@@ -216,14 +208,6 @@
   });
   byId('retry').addEventListener('click', () => begin(true));
   byId('pause').addEventListener('click', pause);
-  byId('trophy').addEventListener('click', () => {
-    const wasRunning = Course.state === 'run' && !paused;
-    if (wasRunning) pause();
-    WheelScores.open(() => {
-      if (wasRunning && !document.hidden) begin(false);
-      else byId('trophy').focus({preventScroll:true});
-    });
-  });
   sound.addEventListener('click', () => { WheelSound.toggle(); setSoundLabel(); display(); });
   full.addEventListener('click', async () => {
     try {

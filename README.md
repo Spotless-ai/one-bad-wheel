@@ -1,6 +1,6 @@
 # One Bad Wheel
 
-An endless pixel-art driving game from Spotless057. Your shopping cart has one seized caster and a persistent pull to the right. Thread past shoppers pulling out of parking bays, take the driveway onto Main Street, then pick a road at the fork. The market district has oncoming traffic. Riverside is a one-way run along the water.
+An endless pixel-art driving game from Spotless057. Your shopping cart has one seized caster and a persistent pull to the right. Thread past shoppers pulling out of parking bays, take the driveway onto Main Street, then pick a road at the fork. Market runs through town with oncoming traffic. Riverside follows the bank. From 900 to 1,200 metres the approaches open into a divided freeway with four lanes in each direction. The camera follows your cart at the same scale on phones. Speed and traffic density build as you travel.
 
 **[Play One Bad Wheel](https://spotless-ai.github.io/one-bad-wheel/)**
 

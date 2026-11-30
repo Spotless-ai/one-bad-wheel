@@ -139,7 +139,7 @@ const PixelDisplay = (() => {
     const y=h*.70-20-(reduced.matches?0:age*14);
     g.save();
     g.globalAlpha=Math.min(1,(1.15-age)*3);
-    print(text,x,y,age<.18?'#fff6d8':'#f9bb75',1,true,.3);
+    print(text,x,y,age<.18?'#fff497':'#ffd33f',1,true,.3);
     g.restore();
   }
   function afterRun(course,best) {
