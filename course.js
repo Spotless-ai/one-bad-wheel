@@ -1,0 +1,391 @@
+// World y increases toward the top of the screen. Distances and car footprints
+// use the same native pixels as the artwork.
+const Course = (() => {
+  const colors = ['#637d87', '#a55a50', '#ce9a67', '#475e73', '#869969', '#b7a798'];
+  const roadLeft = -204, roadRight = -36;
+  const lanes = [-183, -141, -99, -57];
+  const marketLanes = [-232, -180, -128];
+  const exitStart = 2180, gate = 2360, lotEnd = 2490, roadStart = 2520;
+  const forkStart = 3600, forkEnd = 4080;
+  const freewayStart = 9000, freewayEnd = 12000;
+  const initialSpeed = 104, lotCruise = 131, accelerationTime = 12;
+  const rampLength = (initialSpeed + lotCruise) * accelerationTime / 2;
+  const openingTime = accelerationTime + (roadStart - rampLength) / lotCruise;
+  const roadRampTime = 105, roadGain = 25;
+  const freewayRampTime = 60, freewayGain = 13;
+  const freewayTime = 2*(freewayStart-roadStart) /
+    (lotCruise+Math.sqrt(lotCruise**2+2*(roadGain/roadRampTime)*(freewayStart-roadStart)));
+  const pullDuration = 2.15, pullSpeed = 40;
+  const mainRoad = [{id:'main',left:roadLeft,right:roadRight,
+    lanes:lanes.map((x,i)=>({x,facing:i<2?'down':'up'}))}];
+  const districts = [
+    {id:'market',left:-258,right:-102,lanes:marketLanes.map((x,i)=>({x,facing:i<2?'down':'up'}))},
+    {id:'river',left:27,right:149,lanes:[{x:57.5,facing:'up'},{x:118.5,facing:'up'}]}
+  ];
+  const freeway = [
+    {id:'southbound',left:-350,right:-142,lanes:[-324,-272,-220,-168].map(x=>({x,facing:'down'}))},
+    {id:'northbound',left:-126,right:82,lanes:[-100,-48,4,56].map(x=>({x,facing:'up'}))}
+  ];
+  const layout = buildParking();
+  const game = {
+    roadLeft, roadRight, exitStart, gate, lotEnd, roadStart, forkStart, forkEnd, freewayStart, freewayEnd,
+    parked: layout.parked, marketBays: layout.marketBays, obstacles: [],
+    lotTraffic: [], traffic: [], roads, spans, edges, routeX, driveway,
+    reset, start, idle, step
+  };
+  let randomState, nextEncounter, wave, safeLane, streetWaves, carNumber;
+  let laneSpeeds = [];
+
+  function smooth(t) {
+    t = Math.max(0, Math.min(1, t));
+    return t * t * (3 - 2 * t);
+  }
+  function blend(a, b, t) { return a + (b - a) * t; }
+  function rampDistance(time, first, gain, duration) {
+    const ramp = Math.min(time, duration);
+    return first * time + gain * ramp * (time - ramp * 0.5) / duration;
+  }
+  function distanceAt(time) {
+    if (time < 0) return initialSpeed * time;
+    if (time <= openingTime) return rampDistance(time, initialSpeed, lotCruise-initialSpeed, accelerationTime);
+    const t=time-openingTime;
+    return roadStart+rampDistance(t,lotCruise,roadGain,roadRampTime)+
+      rampDistance(Math.max(0,t-freewayTime),0,freewayGain,freewayRampTime);
+  }
+  function lotTimeAt(y) {
+    if (y <= 0) return y / initialSpeed;
+    if (y >= rampLength) return accelerationTime + (y - rampLength) / lotCruise;
+    const a = (lotCruise-initialSpeed) / accelerationTime;
+    return 2 * y / (initialSpeed + Math.sqrt(initialSpeed**2 + 2*a*y));
+  }
+
+  function buildParking() {
+    const parked = [], marketBays = [], departures = [], reserved = [];
+    function reserve(box) {
+      if (reserved.some(other => box.left < other.right + 8 && box.right > other.left - 8 &&
+                               box.bottom < other.top + 8 && box.top > other.bottom - 8)) return false;
+      reserved.push(box);
+      return true;
+    }
+    function reserveCar(x,y) {
+      return reserve({left:x-13, right:x+15, bottom:y-27, top:y+23});
+    }
+    for (const [i,row] of [2,6,10,14,18,21,24].entries()) {
+      const left = i % 2 === 0, startX = left ? 27 : 164;
+      const startY = row*78 + (left ? 30 : 26);
+      const laneX = (left ? [86,97,82,94] : [103,115,98])[Math.floor(i/2)];
+      // The full turning car (including rotated bumpers, mirrors and shadow)
+      // fits a radius of 31. After the turn it travels straight down the aisle.
+      if (!reserve({left:Math.min(startX,laneX)-31, right:Math.max(startX,laneX)+31,
+                    bottom:startY-31, top:startY+pullSpeed*(pullDuration-.25)+31})) continue;
+      departures.push({id:'shopper-'+row, startX, startY, laneX, model:i%3, facing:'up',
+        color:colors[(i+2)%6], startTime:lotTimeAt(startY-185)});
+    }
+    for (let row=0; row<30; row++) {
+      for (const [side,x,y] of [['west',27,row*78+30],['east',164,row*78+26]]) {
+        // Leave the west stalls open through the signed driveway approach.
+        if (side==='west' && y>=exitStart) continue;
+        if (reserveCar(x,y)) parked.push({id:'bay-'+side+'-'+row,x,y,facing:'up',model:(row+(side==='east'?1:0))%3,
+          color:colors[(row+(side==='east'?4:8))%6]});
+      }
+    }
+    for (let row=-8; row<30; row++) {
+      const y=row*78+26, store=Math.round((y-129)/780)*780+129;
+      if (store<=lotEnd-90 && y+31>store-146 && y-35<store+11) continue;
+      for (const x of [219,283,320,385]) if (reserveCar(x,y)) marketBays.push({x,y,row});
+    }
+    return {parked, marketBays, departures};
+  }
+
+  function routeX(y) { return 72 - 129 * smooth((y-exitStart)/(roadStart-exitStart)); }
+  function driveway(y) {
+    if (y<exitStart || y>roadStart) return null;
+    const mid=routeX(y), half=32-12*smooth((y-2420)/100);
+    return {left:mid-half, right:mid+half};
+  }
+
+  // The two northbound approach lanes split around a raised median. Market
+  // keeps the opposing carriageway. Riverside widens into a one-way boulevard.
+  function forkAmount(y) { return smooth((y-forkStart)/(forkEnd-forkStart)); }
+  function laneX(lane, branchLane, y) {
+    if (y>=freewayStart) {
+      const t=smooth((y-freewayStart)/(freewayEnd-freewayStart));
+      if (lane===0 || lane===1 || lane>=5) {
+        const right=blend(-154,-142,t);
+        return right - (lane===0 ? 78 : lane===1 ? 26 : lane===5 ? 130 : 182);
+      }
+      if (lane===2) return blend(-128,-100,t);
+      if (lane===4) return blend(-128,-48,t);
+      return blend(districts[1].lanes[branchLane].x,branchLane===0?4:56,t);
+    }
+    // New inbound lanes converge into the original Market lane upstream.
+    if (lane===4) lane=2;
+    if (y<=forkStart) return lanes[lane];
+    const target=lane<3 ? marketLanes[lane] : districts[1].lanes[branchLane].x;
+    return y>=forkEnd ? target : blend(lanes[lane],target,forkAmount(y));
+  }
+  function roads(y) {
+    if (y<forkStart) return mainRoad;
+    if (y>=freewayEnd) return freeway;
+    if (y>=freewayStart) {
+      const t=smooth((y-freewayStart)/(freewayEnd-freewayStart));
+      const down={id:'southbound',left:blend(-258,-350,t),right:blend(-154,-142,t),lanes:[]};
+      for (const lane of [6,5,0,1]) {
+        const x=laneX(lane,0,y);
+        if (x>=down.left+17) down.lanes.push({x,facing:'down'});
+      }
+      const market={id:'market',left:blend(-154,-126,t),right:blend(-102,-22,t),
+        lanes:[{x:laneX(2,0,y),facing:'up'}]};
+      if (t>.58) market.lanes.push({x:laneX(4,0,y),facing:'up'});
+      return [down,market,{id:'river',left:blend(27,-22,t),right:blend(149,82,t),
+        lanes:[0,1].map(i=>({x:laneX(3,i,y),facing:'up'}))}];
+    }
+    if (y>=forkEnd) return districts;
+    const t=forkAmount(y);
+    const market={id:'market',left:blend(roadLeft,-258,t),right:blend(-78,-102,t),
+      lanes:[0,1,2].map(i=>({x:laneX(i,0,y),facing:i<2?'down':'up'}))};
+    const river={id:'river',left:blend(-78,27,t),right:blend(roadRight,149,t),
+      lanes:[{x:laneX(3,0,y),facing:'up'},{x:laneX(3,1,y),facing:'up'}]};
+    return [market,river];
+  }
+  function spans(y) {
+    if (y>=forkStart) return roads(y).map(({left,right})=>({left,right}));
+    const surface=[{left:roadLeft,right:roadRight}], drive=driveway(y);
+    if (drive) {
+      if (drive.left<=roadRight) surface[0].right=Math.max(roadRight,drive.right);
+      else surface.push(drive);
+    }
+    if (y<=lotEnd) {
+      const last=surface[surface.length-1];
+      if (last.right>=12) { last.left=Math.min(last.left,12);last.right=180; }
+      else surface.push({left:12,right:180});
+    }
+    return surface;
+  }
+  function edges(y) {
+    const roadways=spans(y);
+    return roadways.find(s=>s.left<=game.x && game.x<=s.right) || roadways[0];
+  }
+
+  function moveDepartures(time) {
+    for (const car of game.lotTraffic) {
+      const age=Math.max(0,time-car.startTime), t=Math.min(1,age/pullDuration);
+      car.vx=(car.laneX-car.startX)*6*t*(1-t)/pullDuration;
+      car.vy=pullSpeed*Math.min(1,age/.5);
+      car.x=blend(car.startX,car.laneX,smooth(t));
+      car.y=car.startY+(age<.5 ? pullSpeed*age*age : pullSpeed*(age-.25));
+      const openingAngle=Math.min(.86,Math.abs(car.x-car.startX)*.03);
+      car.angle=Math.max(-openingAngle,Math.min(openingAngle,Math.atan2(car.vx,Math.max(1,car.vy))));
+      car.turnSignal=time>=car.startTime-1.15 && t<1 ? (car.laneX>car.startX?'right':'left') : null;
+      car.moving=age>0;
+    }
+    // Behind the cart these cars continue toward the store exit, out of view.
+    for (let i=game.lotTraffic.length-1;i>=0;i--) {
+      if (game.lotTraffic[i].y<game.distance-600) game.lotTraffic.splice(i,1);
+    }
+  }
+  function placeCart(state) {
+    Object.assign(game,{x:90,velocity:0,turn:0,distance:0,distanceMetres:0,score:0,bonusTotal:0,
+      lastBonus:null,impact:null,elapsed:0,forwardSpeed:initialSpeed,state,phase:'lot',route:null,
+      crashReason:'',cameraX:88});
+    game.lotTraffic=layout.departures.map(d=>({...d}));
+    game.traffic.length=0;
+    moveDepartures(-2);
+  }
+  function reset() {
+    placeCart('ready');
+    for (const [lane,x] of lanes.entries()) for (let n=0;n<4;n++) {
+      game.traffic.push({id:'ambient-'+lane+'-'+n, model:(lane+n)%3, x,y:-440+n*440+(lane*119)%440,
+        color:colors[(n+lane*2)%6],speed:lane<2?-28-lane*3:23+lane*2,facing:lane<2?'down':'up'});
+    }
+  }
+  function idle(dt) {
+    if (game.state!=='ready' || !Number.isFinite(dt) || dt<=0) return;
+    for (const car of game.traffic) {
+      const pos=(car.y+500+car.speed*dt)%1760;
+      car.y=(pos+1760)%1760-500;
+    }
+  }
+  function start(seed=Math.floor(Math.random()*4294967296)) {
+    placeCart('run');
+    randomState=seed>>>0;
+    nextEncounter=-5; wave=0; safeLane=1; streetWaves=false; carNumber=0;
+    laneSpeeds=[-20-random()*8,-22-random()*8,32+random()*7,28+random()*7];
+    laneSpeeds.push(laneSpeeds[2],-22-random()*8,-22-random()*8);
+    moveDepartures(0); moveTraffic(0);
+  }
+  function random() {
+    randomState=(Math.imul(randomState,1664525)+1013904223)>>>0;
+    return randomState/4294967296;
+  }
+  function addTraffic(lane,time,branchLane=0) {
+    const speed=laneSpeeds[lane], n=carNumber++;
+    game.traffic.push({id:'street-'+n,model:Math.floor(random()*3),lane,branchLane,
+      district:lane===3?'river':'market',offset:Math.round(random()*4-2),x:0,y:0,speed,vy:speed,
+      vx:0,angle:0,encounterTime:time,encounterY:distanceAt(time),color:colors[Math.floor(random()*6)],
+      facing:speed<0?'down':'up'});
+  }
+  function addWave() {
+    const y=distanceAt(nextEncounter);
+    if (!streetWaves) {
+      addTraffic(Math.floor(random()*4),nextEncounter);
+      nextEncounter+=2.25+random()*.8;
+      if (nextEncounter>openingTime-3.4) {
+        streetWaves=true;
+        nextEncounter=openingTime+1.65;
+      }
+      return;
+    }
+    const difficulty=Math.min(1,Math.max(0,(nextEncounter-openingTime)/roadRampTime));
+    if (y<forkStart-245) {
+      if (wave===0) { addTraffic(0,nextEncounter);addTraffic(2,nextEncounter+.15); }
+      else { addTraffic(wave%2,nextEncounter);addTraffic(wave%2===1?3:2,nextEncounter+.13); }
+    } else if (y<forkEnd+145) {
+      // Keep the lane choice readable; oncoming traffic stays on the through road.
+      addTraffic(wave%2,nextEncounter);
+      if (wave%3===0) addTraffic(1-wave%2,nextEncounter+.23);
+    } else if (y<freewayStart-330) {
+      const delta=Math.floor(random()*3)-1;
+      safeLane=Math.max(0,Math.min(2,safeLane+delta));
+      const available=[0,1,2].filter(lane=>lane!==safeLane);
+      const pick=Math.floor(random()*2);
+      addTraffic(available[pick],nextEncounter);
+      if (random()<.42+.4*difficulty && available.includes(2)) addTraffic(available[1-pick],nextEncounter+.14);
+      // A single slower vehicle per Riverside group leaves a full overtaking lane.
+      if (wave%5!==2 || difficulty>.6) addTraffic(3,nextEncounter+.1,Math.floor(random()*2));
+    } else {
+      // Market's narrow inbound lane stays clear until its overtaking lane is
+      // open. Both approaches retain a clear lane as they join the expressway.
+      addTraffic(Math.floor(random()*2),nextEncounter);
+      if (y>freewayStart+1680 && random()<.82) {
+        const extra=y>freewayEnd-100 && random()<.5 ? 6 : 5;
+        addTraffic(extra,nextEncounter+.1);
+      }
+      if (y>freewayStart+2140) addTraffic(random()<.5?2:4,nextEncounter+.15);
+      addTraffic(3,nextEncounter+.07,Math.floor(random()*2));
+    }
+    wave++;
+    const motorway=smooth((y-freewayStart)/(freewayEnd-freewayStart));
+    nextEncounter+=2.45-.53*difficulty-.17*motorway+random()*.42;
+  }
+  function moveTraffic(time) {
+    while (nextEncounter-time<=26) addWave();
+    for (let i=game.traffic.length-1;i>=0;i--) {
+      const car=game.traffic[i];
+      car.y=car.encounterY+car.speed*(time-car.encounterTime);
+      car.x=laneX(car.lane,car.branchLane,car.y)+car.offset;
+      const slope=(laneX(car.lane,car.branchLane,car.y+1)-laneX(car.lane,car.branchLane,car.y-1))/2;
+      car.vx=slope*car.speed;
+      car.angle=Math.atan(slope);
+      if (car.y<game.distance-600) game.traffic.splice(i,1);
+    }
+  }
+  function fitsPavement(y) {
+    const x=game.x;
+    if (y<forkStart) {
+      if (x>=roadLeft+6 && x<=roadRight-6) return true;
+      if (y<=lotEnd && x>=18 && x<=174) return true;
+      if (!driveway(y)) return false;
+    }
+    return spans(y).some(s=>x>=s.left+6 && x<=s.right-6);
+  }
+  function contact(kind, car, side, along) {
+    let x=game.x,y=game.distance+7,hitSide='front';
+    if (car) {
+      const lateral=Math.abs(side)/16 > Math.abs(along)/29;
+      const local=Math.sign(side)*(lateral?11:Math.min(10,Math.abs(side)));
+      const longitudinal=Math.sign(along)*(lateral?Math.min(20,Math.abs(along)):21);
+      const a=car.angle||0;
+      x=car.x+local*Math.cos(a)+longitudinal*Math.sin(a);
+      y=car.y-local*Math.sin(a)+longitudinal*Math.cos(a);
+      hitSide=lateral?(side<0?'left':'right'):(along>0?'front':'rear');
+      if (car.facing==='down') hitSide=({left:'right',right:'left',front:'rear',rear:'front'})[hitSide];
+    } else if (game.x<12 || game.distance<lotEnd-8 || game.distance>lotEnd+8) {
+      // Place the impact on the visible curb at the cart's leading or trailing
+      // corner. At the flat far end of the lot the contact stays straight ahead.
+      const row=fitsPavement(game.distance+6) ? game.distance-6 : game.distance+6;
+      const boundaries=spans(row).flatMap(s=>[s.left,s.right]);
+      const edge=boundaries.reduce((a,b)=>Math.abs(a-game.x)<Math.abs(b-game.x)?a:b);
+      if (Math.abs(edge-game.x)<12) {
+        x=edge;y=row;hitSide=edge<game.x?'left':'right';
+      }
+    } else y=lotEnd;
+    game.impact={kind,vehicle:car,vehicleId:car?.id??null,side:hitSide,x,y,
+      vx:game.velocity,vy:game.forwardSpeed,carX:car?.x??null,carY:car?.y??null};
+    game.crashReason=kind==='lotTraffic'?'traffic':kind;
+    game.state='crash';
+  }
+  function checkCar(car,kind) {
+    const dx=game.x-car.x, dy=game.distance-car.y;
+    if (Math.abs(dx)>45 || Math.abs(dy)>44) return;
+    const a=car.angle||0, ca=Math.cos(a),sa=Math.sin(a);
+    const side=dx*ca-dy*sa, along=dx*sa+dy*ca;
+    if (Math.abs(side)<16 && Math.abs(along)<29 && (Math.abs(side)<13 || Math.abs(along)<25)) {
+      contact(kind,car,side,along);
+    } else if (kind!=='parked' && (kind!=='lotTraffic' || car.moving) && !car.passed && Math.abs(along)<26) {
+      // Measure to the mirror and handle, including the cart's angle relative
+      // to this car. The forgiving crash box can permit a scrape; it earns zero.
+      const relative=game.turn-a;
+      const cartSide=8*Math.abs(Math.cos(relative))+11*Math.abs(Math.sin(relative));
+      const clearance=Math.abs(side)-13-cartSide;
+      if (clearance<0) car.scraped=true;
+      if (Math.abs(along)<17) car.closest=Math.min(car.closest??Infinity,clearance);
+    }
+  }
+  function settlePasses(cars) {
+    for(const car of cars) {
+      if (car.passed || game.distance-car.y<=43) continue;
+      car.passed=true;
+      if (!car.scraped && car.closest>=0 && car.closest<=6) {
+        const amount=25;
+        game.bonusTotal+=amount;
+        game.lastBonus={amount,time:game.elapsed,x:car.x,y:car.y,vehicleId:car.id};
+      }
+    }
+  }
+  function advance(dt,direction) {
+    game.elapsed+=dt;
+    const t=game.elapsed,roadTime=t-openingTime;
+    game.distance=distanceAt(t);
+    game.distanceMetres=Math.floor(game.distance/10);
+    game.score=game.distanceMetres+game.bonusTotal;
+    game.forwardSpeed=roadTime<0?initialSpeed+(lotCruise-initialSpeed)*Math.min(1,t/accelerationTime):
+      lotCruise+roadGain*Math.min(1,roadTime/roadRampTime)+
+      freewayGain*Math.min(1,Math.max(0,(roadTime-freewayTime)/freewayRampTime));
+    game.phase=game.distance<exitStart?'lot':game.distance<roadStart?'exit':'road';
+    moveTraffic(t); moveDepartures(t);
+    const desired=132*direction+17+6*Math.sin(t*9);
+    game.velocity+=(desired-game.velocity)*(direction===0?2.8:2.15)*dt;
+    game.x+=game.velocity*dt;
+    game.turn=game.velocity/250;
+    if (game.distance>=forkStart+12 && !game.route) game.route=game.x<-78?'market':'river';
+    let pan=88-208*smooth((game.distance-2070)/475);
+    if (game.distance>=forkStart) {
+      const paths=roads(game.distance);
+      const route=game.route|| (game.x>=-78?'river':'market');
+      const branch=paths.find(r=>r.id===route) || paths.find(r=>r.id==='northbound');
+      pan=blend(-120,(branch.left+branch.right)/2,smooth((game.distance-forkStart)/280));
+    }
+    game.cameraX=Math.max(game.x-78,Math.min(game.x+78,pan));
+    if (!fitsPavement(game.distance+6) || !fitsPavement(game.distance-6)) {
+      contact('curb',null,0,0);return;
+    }
+    if (game.distance<=lotEnd) {
+      for (const car of game.parked) { checkCar(car,'parked'); if (game.state==='crash') return; }
+    }
+    for (const car of game.lotTraffic) { checkCar(car,'lotTraffic'); if (game.state==='crash') return; }
+    for (const car of game.traffic) { checkCar(car,'traffic'); if (game.state==='crash') return; }
+    settlePasses(game.lotTraffic);
+    settlePasses(game.traffic);
+    game.score=game.distanceMetres+game.bonusTotal;
+  }
+  function step(dt,direction) {
+    if (game.state!=='run' || !Number.isFinite(dt) || dt<=0) return;
+    const n=Math.ceil(dt*120);
+    const input=Math.max(-1,Math.min(1,direction||0));
+    for(let i=0;i<n&&game.state==='run';i++) advance(dt/n,input);
+  }
+  reset();
+  return game;
+})();
+if (typeof module !== 'undefined' && module.exports) module.exports = Course;

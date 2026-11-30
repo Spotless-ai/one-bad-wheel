@@ -1,0 +1,967 @@
+/* Draw at native pixel resolution and cache the stationary landscape in tiles. */
+const Scene = (() => {
+  'use strict';
+  const TILE = 192;
+  const tiles = new Map();
+  const colors = ['#68818c', '#a76659', '#c29563', '#526a7d', '#83956b', '#b8a897'];
+  const tints = new Map();
+
+  function ink(g, x, y, w, h, color) {
+    if (w <= 0 || h <= 0) return;
+    g.fillStyle = color;
+    g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+  }
+
+  function mix(color, pigment, amount) {
+    const key = color + pigment + amount;
+    if (tints.has(key)) return tints.get(key);
+    let result = '#';
+    for (let i = 1; i <= 5; i += 2) {
+      const a = parseInt(color.slice(i, i + 2), 16);
+      const b = parseInt(pigment.slice(i, i + 2), 16);
+      result += Math.round(a + (b - a) * amount).toString(16).padStart(2, '0');
+    }
+    tints.set(key, result);
+    return result;
+  }
+
+  function hash(a, b = 0) {
+    let n = Math.imul(a, 374761393) + Math.imul(b, 668265263);
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return (n ^ (n >>> 16)) >>> 0;
+  }
+
+  function trace(g, x, y, endX, endY, color) {
+    x = Math.round(x); y = Math.round(y);
+    endX = Math.round(endX); endY = Math.round(endY);
+    const dx = Math.abs(endX - x), dy = -Math.abs(endY - y);
+    const sx = x < endX ? 1 : -1, sy = y < endY ? 1 : -1;
+    let error = dx + dy;
+    g.fillStyle = color;
+    for (;;) {
+      g.fillRect(x, y, 1, 1);
+      if (x === endX && y === endY) break;
+      const twice = error * 2;
+      if (twice >= dy) { error += dy; x += sx; }
+      if (twice <= dx) { error += dx; y += sy; }
+    }
+  }
+
+  // Cut the corners in whole pixels to keep the sprites crisp.
+  function bevel(g, x, y, w, h, radius, color) {
+    ink(g, x + radius, y, w - 2 * radius, h, color);
+    for (let i = 0; i < radius; i++) {
+      ink(g, x + i, y + radius - i, 1, h - 2 * (radius - i), color);
+      ink(g, x + w - i - 1, y + radius - i, 1, h - 2 * (radius - i), color);
+    }
+  }
+
+  const letters = {
+    A:'010101111101101', B:'110101110101110', C:'011100100100011',
+    D:'110101101101110', E:'111100110100111', F:'111100110100100',
+    G:'011100101101011', H:'101101111101101', I:'111010010010111',
+    K:'101101110101101', L:'100100100100111', M:'101111111101101',
+    N:'101111111111101', O:'010101101101010', P:'110101110100100',
+    R:'110101110101101', S:'011100010001110', T:'111010010010010',
+    U:'101101101101111', W:'101101111111101', X:'101101010101101',
+    V:'101101101101010', Y:'101101010010010', J:'001001001101010',
+    '0':'111101101101111', '1':'010110010010111', '2':'110001010100111',
+    '3':'110001010001110', '4':'101101111001001', '5':'111100110001110',
+    '6':'011100111101111', '7':'111001010010010'
+  };
+  function label(g, text, x, y, color, size = 1) {
+    for (let i = 0; i < text.length; i++) {
+      const bits = letters[text[i]];
+      if (!bits) continue;
+      for (let k = 0; k < bits.length; k++) {
+        if (bits[k] === '1') ink(g, x + (4 * i + k % 3) * size, y + Math.floor(k / 3) * size, size, size, color);
+      }
+    }
+  }
+
+  function car(g, cx, cy, color, facing = 'up', model = 0, angle = 0, impact = null, signal = false) {
+    const trim = mix(color, '#192a33', .4);
+    const lit = mix(color, '#ebdfae', .34);
+    const body = model % 3, stretch = body === 2 ? 2 : 0;
+    g.save();
+    g.translate(Math.round(cx), Math.round(cy));
+    g.save(); g.translate(2,3); g.rotate(angle);
+    bevel(g, -10, -21, 23, 43 + stretch, 3, '#293439');
+    g.restore();
+    g.rotate(angle + (facing === 'down' ? Math.PI : 0));
+    if (impact) {
+      // Cut a kink out of the actual struck panel (the ground shows through).
+      g.beginPath(); g.rect(-18,-28,36,56);
+      if (Math.abs(impact.y) > 15) {
+        const front = impact.y < 0;
+        g.rect(impact.x - 3, front ? -23 : 19 + stretch, 6, 4);
+      } else {
+        g.rect(impact.x < 0 ? -13 : 9, impact.y - 3, 5, 6);
+      }
+      g.clip('evenodd');
+    }
+    // Wheels, tapering fenders, reflective bonnet, glass and distinct boot.
+    for (const axle of [-12, 10]) {
+      ink(g, -11, axle, 3, 7, '#202a30');
+      ink(g, 9, axle, 3, 7, '#202a30');
+    }
+    bevel(g, -10, -22, 21, 43 + stretch, 4, '#26333a');
+    bevel(g, -10, -20, 21, 39 + stretch, 3, trim);
+    bevel(g, -9, -21, 19, 40 + stretch, 3, color);
+    ink(g, -6, -21, 11, 1, lit);
+    ink(g, -8, -18, 2, 6, lit);
+    ink(g, 7, -18, 1, 7, trim);
+    ink(g, -8, -19, 4, 2, '#e8d9ae');
+    ink(g, 5, -19, 4, 2, '#e8d9ae');
+    ink(g, -2, -20, 5, 1, '#485657');
+    ink(g, -10, -4, 2, 18, trim);
+    ink(g, 9, -4, 1, 18, trim);
+    const top = body === 1 ? -9 : -11;
+    bevel(g, -8, top, 17, body === 2 ? 29 : 25, 2, '#314853');
+    ink(g, -6, top + 1, 13, 3, '#97aca8');
+    ink(g, -7, top + 4, 15, 3, '#647f87');
+    trace(g, -3, top + 1, -6, top + 4, '#bec6b3');
+    trace(g, -1, top + 1, -4, top + 4, '#879d9c');
+    bevel(g, -6, top + 7, 13, body === 2 ? 15 : 12, 1, color);
+    ink(g, -5, top + 8, 10, 1, lit);
+    ink(g, -6, top + 9, 1, 7, lit);
+    ink(g, 6, top + 9, 1, 8, trim);
+    ink(g, -8, top + 12, 2, 2, color);
+    ink(g, 7, top + 12, 2, 2, color);
+    if (body === 1) {
+      bevel(g, -3, top + 10, 8, 5, 1, '#4b626b');
+      ink(g, -2, top + 10, 5, 1, '#809596');
+    } else if (body === 2) {
+      ink(g, -5, top + 8, 1, 13, '#646d69');
+      ink(g, 5, top + 8, 1, 13, '#566565');
+    }
+    ink(g, -6, top + (body === 2 ? 23 : 20), 13, 3, '#526c76');
+    ink(g, -5, top + (body === 2 ? 26 : 23), 10, 1, '#829593');
+    ink(g, -12, -6, 3, 2, color); ink(g, 10, -6, 3, 2, color);
+    ink(g, -8, 16 + stretch, 4, 2, '#b7594d'); ink(g, 5, 16 + stretch, 3, 2, '#b7594d');
+    ink(g, -8, 16 + stretch, 2, 1, '#e59a70'); ink(g, 6, 16 + stretch, 2, 1, '#e59a70');
+    ink(g, -2, 18 + stretch, 5, 2, '#ccbf99');
+    ink(g, -5, 20 + stretch, 11, 1, '#596664');
+    if (signal) {
+      const side = signal < 0 ? -9 : 7;
+      ink(g,side,-18,3,2,'#f3bd65'); ink(g,side,16+stretch,3,2,'#f3bd65');
+    }
+    if (impact) {
+      const x=impact.x, y=impact.y, side=x<0?-1:1;
+      const bumper=Math.abs(y)>15;
+      const creaseX=bumper?x:side*8;
+      const creaseY=bumper?(y<0?-17:16):y;
+      trace(g,creaseX-2,creaseY-2,creaseX+2,creaseY+2,'#4c5857');
+      trace(g,creaseX+2,creaseY+2,creaseX+side,creaseY+4,'#a9aa96');
+      if (bumper) {
+        ink(g,side<0?-8:5,y<0?-19:16+stretch,4,2,'#354549');
+        ink(g,side<0?-8:6,y<0?-19:16+stretch,1,1,'#bdc4b1');
+      } else {
+        trace(g,side*9,y,side*6,y+4,'#bcc1ae');
+        ink(g,side*9,y+2,1,2,'#56635d');
+      }
+      const glassY=y<2?top+4:top+(body===2?25:22);
+      trace(g,side*6,glassY-2,side*3,glassY+1,'#c5d5c7');
+      trace(g,side*3,glassY+1,side*1,glassY-1,'#b0c4b9');
+      ink(g,side*3,glassY+2,1,1,'#d1ddc9');
+    }
+    g.restore();
+  }
+
+  function tree(g, x, y, seed) {
+    const warm = hash(seed) % 3 === 0;
+    const shade = warm ? '#4d6254' : '#485f55';
+    const leaf = warm ? '#667b60' : '#607966';
+    const light = warm ? '#80916c' : '#79917a';
+    // A single stepped canopy and its offset shadow read at the scale of the cars.
+    bevel(g, x - 8, y - 5, 24, 20, 6, '#506455');
+    ink(g, x + 2, y + 6, 3, 6, '#545e4e');
+    bevel(g, x - 12, y - 11, 24, 21, 6, shade);
+    bevel(g, x - 13, y - 10, 22, 17, 5, leaf);
+    bevel(g, x - 9, y - 13, 15, 14, 4, leaf);
+    bevel(g, x - 11, y - 8, 9, 8, 2, light);
+    bevel(g, x - 6, y - 12, 9, 8, 2, light);
+    ink(g, x - 7, y - 10, 3, 1, '#91a185');
+    ink(g, x - 2, y + 2, 4, 1, shade);
+    ink(g, x + 5, y - 2, 2, 1, shade);
+  }
+
+  function arrow(g, x, y, dx, dy, color) {
+    const headX = x + dx * 5, headY = y + dy * 5;
+    for (let i = 0; i < 2; i++) {
+      trace(g, x - dx * 5 + i, y - dy * 5, headX + i, headY, color);
+      trace(g, headX + i, headY, headX - dx * 4 - dy * 4 + i, headY - dy * 4 + dx * 4, color);
+      trace(g, headX + i, headY, headX - dx * 4 + dy * 4 + i, headY - dy * 4 - dx * 4, color);
+    }
+  }
+
+  function hvac(g,x,y,w) {
+    ink(g,x+2,y+3,w,11,'#666e66');
+    ink(g,x,y,w,11,'#727d75'); ink(g,x,y,w,1,'#c1beaa');
+    ink(g,x+1,y+1,w-2,8,'#a7aa98');
+    bevel(g,x+2,y+2,7,6,1,'#596b65');
+    ink(g,x+3,y+4,5,1,'#8b9889'); ink(g,x+5,y+3,1,4,'#859284');
+    for (let i=10;i<w-2;i+=2) ink(g,x+i,y+2,1,6,'#7b867c');
+  }
+
+  function building(g,x,y,w,h,seed,name) {
+    const roofs=['#9d9e89','#a19a83','#8b9690','#b0a28c'];
+    const awnings=['#97765d','#6c8983','#ab725d','#858857'];
+    const id=hash(seed), roof=roofs[id%4], awning=awnings[(id>>>3)%4];
+    const front=y+h-15;
+    ink(g,x+5,y+7,w+2,h+2,'#4d5850');
+    ink(g,x,front-3,w,21,'#666c60');
+    ink(g,x+2,front,w-4,16,'#a79f85');
+    for(let wx=x+5;wx<x+w-12;wx+=17) {
+      ink(g,wx,front+3,13,11,'#485d60'); ink(g,wx+1,front+4,11,7,'#728a89');
+      trace(g,wx+5,front+4,wx+1,front+8,'#93a398'); ink(g,wx+6,front+4,1,9,'#596e6e');
+      ink(g,wx-1,front+14,15,1,'#c1b597');
+    }
+    const door=x+Math.floor(w*.55);
+    ink(g,door,front+3,11,15,'#40565a'); ink(g,door+1,front+4,4,8,'#759194');
+    ink(g,door+6,front+4,4,8,'#759194'); ink(g,door-1,front+17,13,2,'#c2b49a');
+    ink(g,x,y,w,h-13,'#676f68'); ink(g,x+1,y+1,w-2,h-17,'#c1b9a0');
+    ink(g,x+3,y+3,w-6,h-21,roof);
+    for(let k=18;k<h-25;k+=24) ink(g,x+5,y+k,w-10,1,mix(roof,'#606b66',.20));
+    for(let k=25;k<w-12;k+=40) ink(g,x+k,y+5,1,h-25,mix(roof,'#dad3b7',.15));
+    hvac(g,x+8,y+9,21);
+    if (w>100) {
+      hvac(g,x+33,y+9,15);
+      ink(g,x+11,y+22,4,14,'#818b81'); ink(g,x+14,y+33,14,2,'#818b81');
+      bevel(g,x+w-41,y+13,26,13,2,'#707f7b');
+      for(let p=0;p<3;p++) { ink(g,x+w-38+p*7,y+15,6,8,'#91a8a1'); ink(g,x+w-37+p*7,y+15,4,2,'#b6c3b1'); }
+    }
+    ink(g,x-1,front-3,w+2,6,awning);
+    for (let p=x+2;p<x+w-3;p+=8) ink(g,p,front-3,4,6,mix(awning,'#d6c8a0',.43));
+    ink(g,x-1,front+3,w+2,2,mix(awning,'#334b4d',.45));
+    if (name) {
+      const width=name.length*4+7, signX=x+Math.floor((w-width)/2);
+      ink(g,signX+1,front-14,width,10,'#687168');
+      ink(g,signX,front-15,width,10,'#405c5b'); ink(g,signX,front-15,width,1,'#b6b8a0');
+      label(g,name,signX+4,front-12,'#eadfbb');
+    }
+  }
+
+  function grate(g,x,y,w,h) {
+    ink(g,x,y,w,h,'#26373b'); ink(g,x,y,w,1,'#69756f');
+    for(let k=2;k<h-1;k+=3) ink(g,x+1,y+k,w-2,1,'#63716d');
+  }
+
+  function bollard(g,x,y) {
+    ink(g,x+1,y+1,4,5,'#596459'); ink(g,x,y-4,3,8,'#a68b5c');
+    ink(g,x,y-4,3,2,'#d4bd80'); ink(g,x,y,3,2,'#4c5853');
+  }
+
+  function depot(g,x,y,store) {
+    const w=store ? 128 : 96;
+    ink(g,x+5,y+7,w,74,'#49554e');
+    ink(g,x,y,w,75,'#7c7161'); ink(g,x+1,y+60,w-2,14,'#9f8d74');
+    ink(g,x+1,y,w-2,61,'#beb49a'); ink(g,x+3,y+2,w-6,55,'#8e9385');
+    for(let k=6;k<w-6;k+=8) {
+      ink(g,x+k,y+4,1,50,'#9da293'); ink(g,x+k+1,y+4,1,50,'#838f81');
+    }
+    hvac(g,x+8,y+8,22); hvac(g,x+34,y+8,15);
+    for(let d=0;d<2;d++) {
+      const door=x+10+d*31;
+      ink(g,door,y+58,27,17,'#4d5a56'); ink(g,door+1,y+59,25,15,'#879089');
+      for(let k=0;k<14;k+=3) ink(g,door+1,y+61+k,24,1,'#687970');
+      bollard(g,door-4,y+74); bollard(g,door+27,y+74);
+    }
+    ink(g,x-1,y+55,w+2,4,'#596962'); ink(g,x-1,y+55,w+2,1,'#a4a890');
+    label(g,store?'DELIVERY':'REPAIRS',x+10,y+46,'#3e5553');
+    for(let p=0;p<2;p++) {
+      ink(g,x+w-28+p*10,y+65,9,8,'#836f54');
+      ink(g,x+w-27+p*10,y+65,7,2,'#ad916c');
+      ink(g,x+w-23+p*10,y+67,1,6,'#655d4d');
+    }
+  }
+
+  function shelter(g,x,y) {
+    ink(g,x+2,y+4,20,24,'#536659'); ink(g,x,y,18,22,'#536b68');
+    ink(g,x+1,y+2,16,17,'#839c93'); ink(g,x+3,y+3,1,12,'#a3b2a1');
+    ink(g,x-1,y-2,20,5,'#51716c'); ink(g,x-1,y-2,20,1,'#a4b4a2');
+    ink(g,x+2,y+20,2,5,'#445a56'); ink(g,x+14,y+20,2,5,'#445a56');
+    ink(g,x+21,y+7,1,11,'#4f645c'); ink(g,x+19,y+5,6,6,'#b7b99e');
+    ink(g,x+20,y+6,4,3,'#607b72');
+  }
+
+  function surfaceWear(g,x,y,n) {
+    // A sealed hairline crack, a single flake and sunken road patches.
+    const sign=n%2?1:-1;
+    trace(g,x,y,x+sign*4,y+4,'#303e43');
+    trace(g,x+sign*4,y+4,x+sign*3,y+11,'#303e43');
+    trace(g,x+sign*3,y+8,x+sign*7,y+12,'#344247');
+    ink(g,x-3,y+13,2,1,'#54605e');
+  }
+
+  function localPlaces(g,c,t) {
+    const sy=y=>t.far-y;
+    function visible(y,r) {return y>=t.near-r && y<=t.far+r;}
+    // Each structure belongs to a particular part of the trip.
+    if(visible(129,165)) {
+      const y=sy(129);
+      ink(g,200,y-10,197,143,'#a1a38d');
+      building(g,207,y,134,91,27,'MARKET');
+      ink(g,214,y+96,28,7,'#838c78');
+      for(let k=0;k<3;k++) {
+        ink(g,215+k*9,y+94,8,7,'#997e59');
+        ink(g,216+k*9,y+94,6,4,k===1?'#aa7c58':'#839156');
+      }
+      bollard(g,257,y+96); bollard(g,281,y+96);
+      for(let k=0;k<4;k++) ink(g,200+k*8,y+113,4,13,'#c7bda1');
+    }
+    if(visible(909,165)) {
+      const y=sy(909);
+      ink(g,200,y-7,150,127,'#8e9586');
+      depot(g,215,y+1,true);
+      for(let k=0;k<4;k++) trace(g,202+k*5,y+92,208+k*5,y+81,'#b2a575');
+    }
+    if(visible(1310,110)) depot(g,c.roadLeft-139,sy(1310),false);
+    if(visible(545,32)) shelter(g,c.roadLeft-31,sy(545));
+    if(visible(3040,140)) building(g,c.roadRight+30,sy(3040),96,58,61,'CAFE');
+    if(visible(3260,30)) shelter(g,c.roadRight+14,sy(3260));
+    for(let k=Math.floor((t.near-80)/246);k<=Math.ceil(t.far/246);k++) {
+      const wy=k*246+67;
+      grate(g,c.roadLeft,sy(wy),5,14);
+      if(wy<c.exitStart-50) {
+        grate(g,175,sy(wy-24),5,11);
+        surfaceWear(g,63+(hash(k)%69),sy(wy),hash(k));
+      }
+      surfaceWear(g,c.roadLeft+22+hash(k,13)%100,sy(wy-32),hash(k,9));
+    }
+  }
+
+  function shoreline(worldY, roadRight, forkEnd) {
+    const inland = Math.max(0,(forkEnd-worldY)/470);
+    return roadRight+36+Math.round(170*inland*inland+5*Math.sin(worldY/118));
+  }
+
+  function riverBank(g,bank,row,tileRight) {
+    if (bank>=tileRight) return;
+    ink(g,bank,row,tileRight-bank,1,'#587879');
+    ink(g,bank,row,7,1,'#6e8580');
+    ink(g,bank+2,row,2,1,'#8e9b85');
+  }
+
+  function eased(value) {
+    const t=Math.max(0,Math.min(1,value));
+    return t*t*(3-2*t);
+  }
+
+  function highwayBank(c,y,edge) {
+    const change=eased((y-c.freewayStart)/(c.freewayEnd-c.freewayStart));
+    // The river follows the outside shoulder, then bends across the floodplain.
+    const floodplain=change*(36+28*Math.sin((y-c.freewayStart)/630));
+    return Math.round(shoreline(y,edge,c.forkEnd)+floodplain);
+  }
+
+  function highwayRow(g,c,t,py,roads) {
+    const y=t.far-py;
+    const opening=eased((y-c.freewayStart)/(c.freewayEnd-c.freewayStart));
+    const tint=Math.round(opening*32)/32;
+    const left=Math.round(roads[0].left),right=Math.round(roads[roads.length-1].right);
+    const westWidth=19+Math.round(5*opening),eastWidth=14+Math.round(10*opening);
+    const shoulder=mix('#929888','#697571',tint);
+    riverBank(g,highwayBank(c,y,right),py,t.left+TILE);
+    ink(g,left-westWidth,py,westWidth,1,shoulder);
+    ink(g,right,py,eastWidth,1,shoulder);
+    if(y%45===0) {
+      ink(g,left-13,py,12,1,mix('#7c887d','#5e6b66',tint));
+      ink(g,right+2,py,11,1,mix('#7c887d','#5e6b66',tint));
+    }
+    for(const r of roads) {
+      const l=Math.round(r.left),rr=Math.round(r.right);
+      if(rr<=l) continue;
+      const approach=r.id==='river'?'#424d50':'#3a454a';
+      ink(g,l,py,rr-l,1,mix(approach,'#40494e',tint));
+      if(opening>.28) {
+        // Long, low-contrast wheel tracks run with traffic through the merge.
+        for(const lane of r.lanes) {
+          if(lane.x<l+10||lane.x>rr-10) continue;
+          const track=mix(approach,'#3b464c',tint);
+          ink(g,lane.x-7,py,2,1,track); ink(g,lane.x+6,py,2,1,track);
+        }
+      }
+      for(let i=1;i<r.lanes.length;i++) {
+        const a=r.lanes[i-1],b=r.lanes[i];
+        if(Math.abs(a.x-b.x)<28) continue;
+        const mid=Math.round((a.x+b.x)*.5);
+        if(y%52===0||y%52>34) ink(g,mid,py,2,1,mix(r.id==='river'?'#a7b2a1':'#a4a79a','#c5c6ac',tint));
+        if(opening>.68 && y%104===26) ink(g,mid,py,2,1,'#cec9aa');
+      }
+    }
+    // Both district road edges join the motorway at the same world coordinates.
+    const curb=mix('#adae96','#90998c',tint);
+    ink(g,left-2,py,2,1,curb); ink(g,right,py,2,1,curb);
+    ink(g,left+2,py,1,1,mix('#8e998d','#bebfa5',tint));
+    ink(g,right-3,py,1,1,mix('#8e998d','#bebfa5',tint));
+    if(opening>.18 && y%9<3) {
+      const width=Math.round(4*opening);
+      ink(g,left-3-width,py,width,1,'#819087'); ink(g,right+3,py,width,1,'#819087');
+    }
+    const southEnd=Math.round(roads[0].right),northStart=Math.round(roads[1].left);
+    const medianWidth=northStart-southEnd;
+    if(medianWidth<3) {
+      const stripe=Math.round((southEnd+northStart)*.5);
+      ink(g,stripe-2,py,1,1,'#c0a06e'); ink(g,stripe+1,py,1,1,'#c0a06e');
+    } else {
+      // The concrete median rises from the previous double yellow center line.
+      ink(g,southEnd,py,medianWidth,1,'#5c6965');
+      ink(g,southEnd,py,2,1,'#a2a494'); ink(g,northStart-2,py,2,1,'#485853');
+      if(medianWidth>=7) {
+        const spine=Math.round((southEnd+northStart)*.5);
+        ink(g,spine-2,py,4,1,y%42===0?'#8c9284':'#a8a998');
+        ink(g,spine+2,py,2,1,'#7e897f');
+        if(y%81<3) ink(g,spine-1,py,2,1,'#cdb181');
+      }
+      ink(g,southEnd-3,py,1,1,'#bc9e6e'); ink(g,northStart+2,py,1,1,'#bc9e6e');
+    }
+    if(roads.length===3) {
+      const west=Math.round(roads[1].right),east=Math.round(roads[2].left);
+      const width=east-west;
+      if(width>3) {
+        ink(g,west,py,2,1,curb); ink(g,east-2,py,2,1,curb);
+        ink(g,west-3,py,1,1,'#8e998d'); ink(g,east+2,py,1,1,'#8e998d');
+        if(width<34 && y%29<3) ink(g,west+2,py,width-4,1,'#b8ad88');
+      } else if(y%52===0 || y%52>34) ink(g,Math.round((east+west)*.5),py,2,1,'#c5c6ac');
+    }
+  }
+
+  function lightMast(g,x,y,side) {
+    ink(g,x+1,y+1,5,5,'#59675f');
+    trace(g,x+2,y+3,x+14,y+11,'#69756a');
+    ink(g,x,y-15,2,19,'#596a67'); ink(g,x,y-15,1,17,'#99a397');
+    trace(g,x+1,y-15,x+side*8,y-20,'#8f9e94');
+    ink(g,x+side*8-3,y-21,7,3,'#5d6a68');
+    ink(g,x+side*8-2,y-20,5,1,'#e7cea0');
+  }
+
+  function gantry(g,x,y,west) {
+    // A short cantilever puts the sign over the shoulder and leaves the lanes clear.
+    const signX=west?x-29:x-4,post=west?x:x+22;
+    ink(g,post+3,y+4,5,6,'#4f6058');
+    ink(g,post,y-13,3,18,'#677977'); ink(g,post,y-13,1,17,'#a5ad9f');
+    ink(g,signX,y-18,34,3,'#71837a');
+    ink(g,signX+1,y-18,32,1,'#bec5ad');
+    for(let i=0;i<3;i++) trace(g,signX+3+i*9,y-15,signX+10+i*9,y-19,'#8c9b8e');
+    ink(g,signX+1,y-28,31,12,'#536860');
+    ink(g,signX,y-29,31,12,'#345952'); ink(g,signX,y-29,31,1,'#a6b7a0');
+    label(g,west?'SOUTH':'NORTH',signX+3,y-26,'#e2e2bd');
+    arrow(g,signX+25,y-23,0,west?.6:-.6,'#e2e2bd');
+  }
+
+  function freewayPlaces(g,c,t) {
+    if(!Number.isFinite(c.freewayStart)||t.far<c.freewayStart-620) return;
+    const sy=y=>t.far-y;
+    const starts=c.freewayStart,ends=c.freewayEnd;
+    // Give the Market driver two early views of the northbound approach.
+    for(const lead of [500,190]) {
+      const wy=starts-lead;
+      if(wy<t.near-38||wy>t.far+40) continue;
+      const [market,river]=c.roads(wy),y=sy(wy);
+      for(const lane of market.lanes) {
+        if(lane.facing==='up') {
+          label(g,'NORTH',lane.x-9,y+9,'#c9bf9b'); arrow(g,lane.x,y,0,-1,'#c9bf9b');
+        } else arrow(g,lane.x,y,0,1,'#909b91');
+      }
+      arrow(g,river.lanes[0].x,y,0,-1,'#a6b6a5');
+      if(lead===500) {
+        const x=Math.round(market.right)+5;
+        ink(g,x+2,y+2,2,8,'#617066'); ink(g,x,y-11,39,17,'#405f55');
+        ink(g,x,y-11,39,1,'#b8bda1'); label(g,'EXPRESS',x+3,y-8,'#e0d6af');
+        label(g,'NORTH',x+3,y-1,'#d4d8b7'); arrow(g,x+32,y-1,0,-.55,'#d4d8b7');
+      }
+    }
+    // Driver-facing signs arrive from the opposite shoulders of each approach.
+    for(const offset of [-95,1550,ends-starts+230]) {
+      const wy=starts+offset;
+      if(wy<t.near-40||wy>t.far+40) continue;
+      const roads=c.roads(wy),west=Math.round(roads[0].left),east=Math.round(roads[roads.length-1].right);
+      gantry(g,west-9,sy(wy),true); gantry(g,east+6,sy(wy+8),false);
+    }
+    for(let k=Math.floor((t.near-170)/340);k<=Math.ceil((t.far+170)/340);k++) {
+      const wy=k*340+45;
+      if(wy<starts+240) continue;
+      const roads=c.roads(wy),left=Math.round(roads[0].left),right=Math.round(roads[roads.length-1].right);
+      const y=sy(wy),dy=k%2===0?0:14;
+      lightMast(g,left-12,y,1); lightMast(g,right+12,y+dy,-1);
+      grate(g,left-8,y+15,4,12); grate(g,right+5,y+dy+15,4,12);
+      if(k%4===1) gantry(g,right+6,y+82,false);
+      if(k%4===3) tree(g,left-54,y-57,k+6);
+      if(k%5===0) {
+        const bank=highwayBank(c,wy,right);
+        for(let n=0;n<6;n++) {
+          ink(g,bank-6+(n%3)*2,y+4*n,1,6,'#899371');
+          ink(g,bank-5+(n%3)*2,y+4*n,1,2,'#b1a778');
+        }
+      }
+    }
+    // A municipal water tower is a single landmark on the far western edge.
+    const towerY=ends+780;
+    if(t.near<towerY+70&&t.far>towerY-70) {
+      const left=Math.round(c.roads(towerY)[0].left),x=left-59,y=sy(towerY);
+      bevel(g,x-14,y+15,47,24,8,'#526156');
+      for(const px of [-17,13]) {
+        trace(g,x+px,y-8,x+px*1.4,y+25,'#677870');
+        trace(g,x+px+1,y-8,x+px*1.4+1,y+25,'#a4a995');
+        trace(g,x+px,y-5,x-px,y+20,'#819084');
+      }
+      bevel(g,x-21,y-36,44,31,8,'#647c79');
+      bevel(g,x-23,y-38,44,27,7,'#91a59a'); bevel(g,x-19,y-39,35,10,4,'#a9b6a3');
+      ink(g,x-20,y-23,38,2,'#748b82'); ink(g,x-6,y-41,9,3,'#747f72');
+      label(g,'WATER',x-11,y-20,'#546f6c');
+    }
+  }
+
+  function forkScene(g,c,t) {
+    const sy=y=>t.far-y, nose=c.forkStart;
+    if(!Number.isFinite(nose)||t.far<nose-1000) return;
+    // The shoreline is continuous. The feeder road approaches the river
+    // obliquely before the riverside branch turns to follow the bank.
+    for(let py=Math.max(0,sy(nose));py<TILE;py++) {
+      riverBank(g,shoreline(t.far-py,c.roadRight,c.forkEnd),py,t.left+TILE);
+    }
+    if(t.near<nose) {
+      const y=sy(nose-155);
+      // The letters are pavement stencils within the two through lanes.
+      label(g,'MARKET',-110,y,'#c9b995'); label(g,'RIVER',-65,y,'#b3c7b3');
+      arrow(g,-99,y-15,-.45,-.90,'#c9b995'); arrow(g,-57,y-15,.45,-.90,'#b3c7b3');
+      const signY=sy(nose-185);
+      ink(g,-32,signY+11,2,8,'#56665c'); ink(g,3,signY+11,2,8,'#56665c');
+      ink(g,-34,signY-7,44,22,'#4d6157');
+      ink(g,-35,signY-9,44,22,'#344f49');
+      ink(g,-35,signY-9,44,1,'#b1b69a');
+      label(g,'MARKET',-29,signY-6,'#e7cf9a'); arrow(g,2,signY-4,-.5,-.5,'#e7cf9a');
+      label(g,'RIVER',-29,signY+3,'#d1dfc5'); arrow(g,2,signY+5,.5,-.5,'#d1dfc5');
+    }
+    const limit=Math.min(TILE,sy(nose));
+    if(limit<=0||!c.roads) return;
+    g.save();g.beginPath();g.rect(t.left,0,TILE,limit);g.clip();
+    ink(g,t.left,0,TILE,limit,'#687667');
+    for(let py=0;py<limit;py++) {
+      const wy=t.far-py, roads=c.roads(wy);
+      if(wy>=c.freewayStart) {
+        highwayRow(g,c,t,py,roads);
+        continue;
+      }
+      const blend=Math.round(Math.min(1,(wy-nose)/480)*24)/24;
+      for(const r of roads) {
+        const river=r.id==='river', left=Math.round(r.left), right=Math.round(r.right);
+        if(river) {
+          riverBank(g,shoreline(wy,right,c.forkEnd),py,t.left+TILE);
+          ink(g,right,py,14,1,'#929888');
+        } else {
+          const walk=Math.round(14+blend*5);
+          ink(g,left-walk,py,walk,1,'#929888');
+        }
+        if(wy%45===0) {
+          if(river) ink(g,right+2,py,11,1,'#7c887d');
+          else ink(g,left-13,py,12,1,'#7c887d');
+        }
+        ink(g,left-2,py,2,1,'#adae96'); ink(g,right,py,2,1,'#adae96');
+        ink(g,left,py,right-left,1,mix('#3c484b',river?'#424d50':'#3a454a',blend));
+        ink(g,left+2,py,1,1,'#8e998d'); ink(g,right-3,py,1,1,'#8e998d');
+        for(let i=1;i<r.lanes.length;i++) {
+          const a=r.lanes[i-1],b=r.lanes[i],mid=Math.round((a.x+b.x)*.5);
+          if(Math.abs(a.x-b.x)<30) continue;
+          if(a.facing!==b.facing) {
+            ink(g,mid-2,py,1,1,'#c0a06e'); ink(g,mid+1,py,1,1,'#c0a06e');
+          } else if(wy%52===0 || wy%52>34) ink(g,mid,py,2,1,river?'#a7b2a1':'#a4a79a');
+        }
+      }
+    }
+    for(let gx=Math.floor((t.left-4)/10);gx<=Math.floor((t.left+TILE)/10);gx++) {
+      for(let gy=Math.floor((t.near-10)/10);gy<=Math.ceil(t.far/10);gy++) {
+        const n=hash(gx,gy),x=gx*10+n%10,y=gy*10+(n>>>8)%10;
+        if(y<nose) continue;
+        const r=c.roads(y),street=r.find(lane=>x>lane.left+5&&x<lane.right-4);
+        if(street) ink(g,x,sy(y),n%4===0?2:1,1,street.id==='river'?'#485454':'#414e51');
+        else if(x>(y>=c.freewayStart?highwayBank(c,y,r[r.length-1].right):
+          shoreline(y,r[r.length-1].right,c.forkEnd))+9) {
+          if(n%7===0) ink(g,x,sy(y),3+n%7,1,n%2?'#78918a':'#4e6d71');
+        } else if(n%3===0) ink(g,x,sy(y),2,1,'#73816e');
+      }
+    }
+    const forkEnd=c.forkEnd;
+    for(let i=Math.floor((t.near-300)/290);i<=Math.ceil(t.far/290);i++) {
+      const wy=i*290+hash(i,2)%130;
+      if(wy<forkEnd+12||wy>=c.freewayStart-95) continue;
+      const [market,river]=c.roads(wy);
+      if(!river) continue;
+      const marketL=Math.round(market.left), riverR=Math.round(river.right);
+      tree(g,riverR+21,sy(wy),i);
+      if(i%3===0) {
+        // Short timber jetties run through reeds into the water.
+        ink(g,riverR+24,sy(wy)+48,41,8,'#6e6857');
+        for(let p=0;p<38;p+=4) ink(g,riverR+25+p,sy(wy)+47,3,7,'#9c8e71');
+        ink(g,riverR+62,sy(wy)+45,2,12,'#5b6054');
+      } else {
+        for(let p=0;p<5;p++) {
+          const xx=riverR+32+p%3*2,yy=sy(wy)+52+3*p;
+          ink(g,xx,yy,1,4,'#82916c');ink(g,xx+1,yy-1,1,2,'#9d9d75');
+        }
+      }
+      grate(g,marketL+1,sy(wy-9),5,11);
+      surfaceWear(g,marketL+48,sy(wy+23),i);
+      if(i%5===1) depot(g,marketL-119,sy(wy),false);
+      else if(i%5===3) {
+        // Paved goods yard with a pair of containers and tire-darkened loading pads.
+        ink(g,marketL-106,sy(wy)-43,83,78,'#626f68');
+        for(let n=0;n<2;n++) {
+          const x=marketL-97+29*n,y=sy(wy)-34;
+          ink(g,x+3,y+3,22,49,'#465650');ink(g,x,y,21,48,n?'#887461':'#687c76');
+          for(let p=2;p<47;p+=4) ink(g,x+2,y+p,17,1,n?'#a08a70':'#82938a');
+        }
+      }
+    }
+    if(t.near<forkEnd+600 && t.far>forkEnd+285) {
+      // The boathouse sits on pilings, with a plank landing back to the riverbank.
+      const y=sy(forkEnd+410);
+      ink(g,176,y+29,30,9,'#827b64');
+      for(let board=0;board<30;board+=4) ink(g,176+board,y+28,3,8,'#a19270');
+      ink(g,196,y+39,91,21,'#6b6c5d');
+      for(let board=0;board<89;board+=4) ink(g,197+board,y+41,3,14,'#988a6d');
+      for(let post=0;post<4;post++) ink(g,196+post*29,y+53,2,10,'#576257');
+      building(g,198,sy(forkEnd+410),82,47,76,'BOAT HOUSE');
+      depot(g,-391,sy(forkEnd+476),false);
+    }
+    freewayPlaces(g,c,t);
+    g.restore();
+  }
+
+  function tileWorld(g, course, tile) {
+    const screen = worldY => tile.far - worldY;
+    const from = (period, margin = 0) => Math.floor((tile.near - margin) / period);
+    const to = (period, margin = 0) => Math.ceil((tile.far + margin) / period);
+    const roadL = course.roadLeft, roadR = course.roadRight;
+    const lotL = 12, lotR = 180, outerL = 199, outerR = 415;
+    const asphalt = '#3c484b', lawn = '#687667', concrete = '#929888';
+    const curb = '#adae96', curbShade = '#768274';
+
+    function ground(left, right, south, north, color) {
+      const bottom = Math.max(tile.near, south);
+      const top = Math.min(tile.far, north);
+      if (top > bottom) ink(g, left, screen(top), right - left, top - bottom, color);
+    }
+
+    function band(left, right, color) {
+      ink(g, left, 0, right - left, TILE, color);
+    }
+
+    ink(g, tile.left, 0, TILE, TILE, lawn);
+    band(roadL - 14, roadL, concrete);
+    band(roadR, roadR + 14, concrete);
+    band(roadL, roadR, asphalt);
+    ground(lotL, lotR, -Infinity, course.lotEnd, asphalt);
+    ground(outerL, outerR, -Infinity, course.lotEnd, asphalt);
+    ground(lotL, outerR, course.lotEnd, course.lotEnd + 3, curb);
+    ground(lotL, outerR, course.lotEnd + 2, course.lotEnd + 3, curbShade);
+
+    // Narrow footpaths frame the public street on both sides of the driveway.
+    for (let slab = from(45, 2); slab <= to(45, 2); slab++) {
+      const y = screen(slab * 45);
+      ink(g, roadL - 13, y, 12, 1, '#7c887d');
+      ink(g, roadR + 2, y, 11, 1, '#7c887d');
+    }
+    band(roadL - 2, roadL, curb);
+    band(roadR, roadR + 2, curb);
+    band(roadL + 2, roadL + 3, '#8e998d');
+    band(roadR - 3, roadR - 2, '#8e998d');
+    ground(lotL - 2, lotL, -Infinity, course.lotEnd, curb);
+    ground(lotR, lotR + 2, -Infinity, course.lotEnd, curb);
+    ground(outerL - 2, outerL, -Infinity, course.lotEnd, curb);
+    ground(outerR, outerR + 2, -Infinity, course.lotEnd, curb);
+
+    // Draw only the opening through the verge. Both mouths use the same
+    // asphalt and their curb ends follow the simulation's exact driveway.
+    const nearDrive = tile.near < course.roadStart && tile.far >= course.exitStart;
+    if (nearDrive) {
+      for (let row = 0; row < TILE; row++) {
+        const drive = course.driveway(tile.far - row);
+        if (!drive) continue;
+        const left = Math.round(drive.left), right = Math.round(drive.right);
+        const start = Math.max(roadR - 3, left), end = Math.min(lotL, right);
+        ink(g, start, row, end - start, 1, asphalt);
+        if (left >= roadR && left < lotL) ink(g, left - 2, row, 2, 1, curb);
+        if (right > roadR && right <= lotL) ink(g, right, row, 2, 1, curb);
+      }
+    }
+
+    // Sample in world coordinates so flecks and shadows continue across tiles.
+    for (let gx = Math.floor((tile.left - 2) / 12); gx <= Math.floor((tile.left + TILE) / 12); gx++) {
+      for (let gy = from(12, 12); gy <= to(12); gy++) {
+        const n = hash(gx, gy);
+        const x = gx * 12 + n % 12, wy = gy * 12 + (n >>> 8) % 12;
+        const onStreet = x >= roadL + 4 && x < roadR - 4;
+        const onLot = wy < course.lotEnd && ((x >= lotL && x < lotR) || (x >= outerL && x < outerR));
+        const drive = nearDrive && course.driveway(wy);
+        if (onStreet || onLot || (drive && x > drive.left + 1 && x < drive.right - 2)) {
+          ink(g, x, screen(wy), n % 7 === 0 ? 2 : 1, 1, n % 2 ? '#3b4b50' : '#314147');
+        } else if (n % 6 === 0 && (x < roadL - 16 || x > roadR + 16)) {
+          const onLotEdge = wy < course.lotEnd + 4 && x >= lotL - 3 && x < outerR + 3;
+          const onDrive = drive && x > drive.left - 4 && x < drive.right + 4;
+          if (!onLotEdge && !onDrive) {
+            ink(g, x, screen(wy), 2, 1, '#6d7f71');
+            if (n % 4 === 0) ink(g, x + 1, screen(wy) - 1, 1, 1, '#617163');
+          }
+        }
+      }
+    }
+
+    const center = (roadL + roadR) / 2;
+    band(center - 2, center - 1, '#bd9b69');
+    band(center + 1, center + 2, '#bd9b69');
+    for (let dash = from(52, 22); dash <= to(52, 22); dash++) {
+      const y = screen(dash * 52);
+      ink(g, center - 42, y, 2, 18, '#9ca79c');
+      ink(g, center + 42, y, 2, 18, '#9ca79c');
+    }
+
+    // Distribute individual verge trees with long open sightlines.
+    for (let group = from(330, 320); group <= to(330, 18); group++) {
+      const n = hash(group);
+      const westY = group * 330 + 35 + n % 85;
+      const eastY = group * 330 + 147 + (n >>> 8) % 85;
+      tree(g, roadL - 36 - (n >>> 16) % 19, screen(westY), group);
+      if (eastY < course.exitStart - 42 || eastY > course.roadStart + 42) {
+        const x = eastY <= course.lotEnd ? roadR + 32 : roadR + 38 + n % 16;
+        tree(g, x, screen(eastY), group + 19);
+      }
+    }
+
+    if (tile.near < course.lotEnd + 30 && tile.left < outerR + 3 && tile.left + TILE > lotL) {
+      for (let bay = from(78, 55); bay <= to(78, 55); bay++) {
+        const wy = bay * 78, y = screen(wy);
+        if (wy > course.exitStart + 18) continue;
+        if (wy+30 < course.exitStart) trace(g, 13, y, 52, y + 5, '#aaa98e');
+        trace(g, 179, y, 140, y + 5, '#aaa98e');
+        for (const col of [219, 283, 320, 385]) {
+          trace(g, col - 14, y, col + 14, y + 2, '#7f8e80');
+        }
+      }
+      for (let k = from(102, 50); k <= to(102, 50); k++) {
+        const wy = k * 102 + 40;
+        if (wy < course.exitStart - 85) arrow(g, 97, screen(wy), 0, -1, '#758173');
+      }
+      for (const {x, y, row} of course.marketBays) {
+        if (y < tile.near - 27 || y > tile.far + 27) continue;
+        const style = hash(row, x);
+        if (style % 6 !== 0) car(g, x, screen(y), colors[hash(row + 2, x) % 6], x === 283 ? 'down' : 'up', style % 3);
+      }
+    }
+
+    if (tile.near <= course.roadStart + 30 && tile.far >= course.exitStart - 85) {
+      label(g, 'EXIT', 59, screen(course.exitStart) + 35, '#c3b796', 2);
+      for (const offset of [-11, 72, 146, 207]) {
+        const wy = course.exitStart + offset;
+        const dx = (course.routeX(wy + 2) - course.routeX(wy - 2)) / 4;
+        const length = Math.hypot(dx, 1);
+        arrow(g, Math.round(course.routeX(wy)), screen(wy), dx / length, -1 / length, '#b8ae8b');
+      }
+      // This sign sits wholly on the verge before the mouth of the driveway.
+      const signY = screen(course.gate - 62);
+      ink(g, -17, signY, 2, 7, '#506154');
+      ink(g, -3, signY, 2, 7, '#506154');
+      ink(g, -21, signY - 7, 24, 10, '#385653');
+      ink(g, -21, signY - 7, 24, 1, '#a6ad95');
+      label(g, 'EXIT', -17, signY - 4, '#e3d9b5');
+    }
+    if (!Number.isFinite(course.forkStart) || tile.near < course.forkStart) localPlaces(g,course,tile);
+    forkScene(g,course,tile);
+  }
+
+  function staticTile(g,c,column,row) {
+    const key=column+','+row;
+    if(tiles.has(key)) return tiles.get(key);
+    let tile;
+    if(typeof OffscreenCanvas==='function') tile=new OffscreenCanvas(TILE,TILE);
+    else {
+      tile=g.canvas.ownerDocument.createElement('canvas');
+      tile.width=TILE; tile.height=TILE;
+    }
+    const ctx=tile.getContext('2d',{alpha:false});
+    ctx.imageSmoothingEnabled=false;
+    const left=column*TILE,near=row*TILE,far=near+TILE;
+    ctx.translate(-left,0);
+    tileWorld(ctx,c,{left,near,far});
+    // A small ring of recent map tiles bounds memory on endless runs.
+    if(tiles.size>=64) tiles.delete(tiles.keys().next().value);
+    tiles.set(key,tile);
+    return tile;
+  }
+
+  function cart(g,x,y,c,angle=c.turn,broken=false) {
+    const rolling=c.state==='run';
+    const shimmy=rolling ? Math.sin(c.elapsed*36) : 0;
+    g.save(); g.translate(Math.round(x),Math.round(y));
+    g.rotate(Math.round(angle*28)/28);
+    if(rolling) {
+      // Tiny, intermittent hot flecks leap from the caster in its local frame.
+      const beat=Math.floor(c.elapsed*5), cycle=c.elapsed*5-beat;
+      for(let i=0;i<3;i++) {
+        const n=hash(beat,i+11),age=cycle-i*.095;
+        if(n%6===0||age<0||age>.56) continue;
+        const start=5+Math.round(shimmy*1.5);
+        const dx=(1+n%7-c.turn*4)*age, dy=14*age+8*age*age;
+        const sx=start+dx,sy=-9+dy;
+        ink(g,sx,sy,1,1,age<.21?'#f5d992':'#cf965f');
+        if(age>.19 && age<.42) ink(g,sx,sy-1,1,1,'#b88455');
+      }
+    }
+    bevel(g,-5,-5,15,20,2,'#263336');
+    ink(g,-7,-7,3,4,'#17252a');
+    if(!broken) ink(g,4,-8,3,4,'#17252a');
+    ink(g,-7,6,3,4,'#17252a'); ink(g,4,7,3,4,'#17252a');
+    if(broken) {
+      // The leading corner folds inward where the caster tears out.
+      for(let row=-8;row<7;row++) {
+        const dent=Math.max(0,Math.ceil((-row-2)/2));
+        ink(g,-6,row,12-dent,1,'#647978');
+        if(row>-8&&row<5) ink(g,-5,row,10-dent,1,'#37494d');
+      }
+      for(let i=-4;i<=2;i+=3) trace(g,i-1,-7,i,5,'#9eada4');
+      trace(g,1,-7,3,-3,'#c7c9b3'); trace(g,3,-3,5,-2,'#9aa89f');
+      for(let row=-5;row<5;row+=3) trace(g,-5,row,4,row+1,'#99a69b');
+      trace(g,-6,-8,1,-7,'#bdc4b1'); ink(g,4,-4,2,2,'#515957');
+    } else {
+      ink(g,-6,-8,12,15,'#647978'); ink(g,-5,-7,10,12,'#37494d');
+      for(let i=-4;i<=4;i+=3) ink(g,i,-7,1,13,'#a7b6ab');
+      for(let i=-6;i<=4;i+=3) ink(g,-5,i,11,1,'#92a49c');
+      ink(g,-6,-8,12,1,'#c2c6aa');
+    }
+    ink(g,-7,6,14,2,'#d4ceab');
+    if(c.state==='crash') {
+      ink(g,-8,9,9,2,'#e5aa58'); ink(g,1,10,6,2,'#cc914e'); ink(g,6,11,2,2,'#c1a770');
+    } else ink(g,-8,9,16,2,'#e5aa58');
+    ink(g,-8,9,3,1,'#f1c679');
+    const offset=Math.round(shimmy*1.5);
+    if(!broken) {
+      ink(g,4+offset,-10,3,4,'#373e3b');
+      ink(g,4+offset,-10,3,1,'#a39c82');
+    }
+    g.restore();
+  }
+
+  function recoil(c,seconds) {
+    const hit=c.impact;
+    const dx=c.x-hit.x, dy=hit.y-c.distance;
+    const norm=Math.hypot(dx,dy) || 1;
+    const nx=dx/norm,ny=dy/norm;
+    const t=Math.max(0,Math.min(1,(seconds-.075)/.78));
+    const slow=1-Math.pow(1-t,2.8);
+    const curb=hit.kind==='curb';
+    const travel=curb?13:19;
+    const spin=(nx<0?-1:1)*(curb?.92:1.7)+c.turn*.3;
+    return {nx,ny,dx:nx*slow*travel,dy:ny*slow*travel+3*Math.sin(t*Math.PI),
+      spin:spin*slow, carJolt:-Math.sin(Math.PI*t*4)*Math.exp(-7*t)*3};
+  }
+
+  function tornCaster(g,x,y,c,t,motion) {
+    const a=c.turn, baseX=x+5*Math.cos(a)+9*Math.sin(a), baseY=y+5*Math.sin(a)-9*Math.cos(a);
+    const flight=Math.max(0,Math.min(1,(t-.09)/.74));
+    const progress=1-(1-flight)*(1-flight);
+    const side=motion.nx<0?-1:1;
+    const px=baseX+(motion.nx*26+side*11)*progress;
+    const floor=baseY+(motion.ny*20+8)*progress;
+    const hop=flight<.62 ? Math.sin(Math.PI*flight/.62)*9 : Math.sin(Math.PI*(flight-.62)/.38)*3;
+    ink(g,px-1,floor+1,4,2,'#2e3b3d');
+    g.save();g.translate(Math.round(px),Math.round(floor-hop));
+    g.rotate(Math.round(side*progress*13)*Math.PI/6);
+    ink(g,-2,-2,2,4,'#a4a99d');ink(g,-1,-3,3,2,'#74837d');
+    ink(g,0,-1,3,5,'#253136');ink(g,0,-1,2,1,'#566466');
+    ink(g,0,1,1,1,'#bbb5a0');g.restore();
+  }
+
+  function fragments(g,x,y,hit,seconds,motion) {
+    const seed=hash(Math.round(hit.x*13),Math.round(hit.y));
+    const curb=hit.kind==='curb';
+    // The first few frames hold the two bodies together at the point of impact.
+    if(seconds<.12) {
+      const r=seconds<.075?2:4;
+      ink(g,x-r,y,2*r+1,1,'#efc780'); ink(g,x,y-r,1,2*r+1,'#f8e4ad');
+    }
+    const t=Math.max(0,seconds-.07);
+    if(!t) return;
+    for(let i=0;i<(curb?13:19);i++) {
+      const n=hash(seed,i),spark=i%3===0,life=.4+(n%40)/100;
+      if((spark&&t>.34)||(!spark&&i%2===0&&t>life)) continue;
+      const a=(n%628)/100, pace=9+((n>>>8)%16);
+      const p=Math.min(1,t/life),run=1-(1-p)*(1-p);
+      const dx=Math.cos(a)*pace+motion.nx*6,dy=Math.sin(a)*pace*.7+motion.ny*5;
+      const groundX=x+dx*run,groundY=y+dy*run;
+      const hop=p<.66 ? Math.sin(p/.66*Math.PI)*7 : Math.sin((p-.66)/.34*Math.PI)*2;
+      const yy=groundY-hop;
+      if(spark) {
+        trace(g,groundX-dx*.085,yy-dy*.06,groundX,yy,t<.17?'#f7d591':'#d4945c');
+      } else {
+        if(p<.9) ink(g,groundX,groundY,2,1,'#314043');
+        const shade=curb ? ['#b0ab94','#929786','#c0b495'] :
+          ['#afc7bb','#7f9f9d','#bdc4ab','#946e55'];
+        ink(g,groundX,yy,i%4===1?2:1,1,shade[i%shade.length]);
+        if(i===1&&!curb) ink(g,groundX+1,yy+1,2,1,'#c4ac7e');
+      }
+    }
+  }
+
+  function draw(g,c,crashSeconds=0) {
+    const width=g.canvas.width,height=g.canvas.height;
+    const anchor=Math.round(height*.7);
+    const left=Math.round(c.cameraX-width/2);
+    const far=Math.round(c.distance)+anchor;
+    g.imageSmoothingEnabled=false;
+    for(let row=Math.floor((far-height)/TILE);row<=Math.floor((far-1)/TILE);row++) {
+      for(let col=Math.floor(left/TILE);col<=Math.floor((left+width-1)/TILE);col++) {
+        g.drawImage(staticTile(g,c,col,row),col*TILE-left,far-(row+1)*TILE);
+      }
+    }
+    const impact=c.state==='crash'?c.impact:null;
+    const motion=impact?recoil(c,crashSeconds):null;
+    const broken=impact&&impact.vehicle&&crashSeconds>.09;
+    if(motion&&crashSeconds>.10) {
+      const x=c.x-left, y=anchor+6;
+      trace(g,x,y,x+motion.dx*.86,y+motion.dy*.86,'#303a3d');
+      trace(g,x+1,y,x+motion.dx*.45+1,y+motion.dy*.45,'#6e736b');
+    }
+    function actor(v,index) {
+      const x=v.x-left,y=far-Math.round(v.y);
+      if(x<-28||x>width+28||y<-30||y>height+30) return;
+      const angle=v.angle||0, face=v.facing||'up';
+      const struck=impact&&v===impact.vehicle;
+      let damage=null;
+      if(struck && crashSeconds>.045) {
+        const a=angle+(face==='down'?Math.PI:0),dx=impact.x-v.x,dy=v.y-impact.y;
+        damage={x:Math.round(Math.max(-9,Math.min(9,dx*Math.cos(a)+dy*Math.sin(a)))),
+          y:Math.round(Math.max(-20,Math.min(20,dy*Math.cos(a)-dx*Math.sin(a))))};
+      }
+      const jolt=struck?motion.carJolt:0;
+      // Traffic coasts during the impact beat. The struck vehicle brakes.
+      const coast=impact ? (struck?.34*(1-Math.exp(-4*Math.max(0,crashSeconds-.06))):Math.min(2,crashSeconds)*.55) : 0;
+      const signal=v.turnSignal&&Math.floor((c.elapsed+crashSeconds)*3)%2===0?(v.turnSignal==='left'?-1:1):0;
+      car(g,x+(struck?motion.nx*jolt:0)+(v.vx||0)*coast,y+(struck?motion.ny*jolt:0)-(v.vy||v.speed||0)*coast,
+        v.color,face,v.model??(index%3),angle,damage,signal);
+    }
+    if(c.distance<c.lotEnd+height) {
+      c.parked.forEach(actor);
+      if(c.obstacles) c.obstacles.forEach(actor);
+      if(c.lotTraffic) c.lotTraffic.forEach(actor);
+    }
+    c.traffic.forEach(actor);
+    cart(g,c.x-left+(motion?motion.dx:0),anchor+(motion?motion.dy:0),c,
+      c.turn+(motion?motion.spin:0),broken);
+    if(impact) fragments(g,impact.x-left,far-impact.y,impact,crashSeconds,motion);
+    if(broken) tornCaster(g,c.x-left,anchor,c,crashSeconds,motion);
+    // Progressive late light warms the district; river air cools the open bank.
+    const twilight=Math.min(1,Math.max(0,(c.distance-(c.forkStart||3600))/6500));
+    const freewayDusk=Number.isFinite(c.freewayStart)?eased((c.distance-c.freewayStart)/6200):0;
+    if(twilight>0&&c.route) {
+      g.save(); g.globalAlpha=twilight*.075*(1-freewayDusk);
+      ink(g,0,0,width,height,c.route==='river'?'#9db4bd':'#d1a076');
+      if(freewayDusk>0) {
+        g.globalAlpha=freewayDusk*.105;
+        ink(g,0,0,width,height,'#495879');
+      }
+      g.restore();
+    }
+  }
+  return {draw};
+})();
