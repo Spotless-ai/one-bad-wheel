@@ -297,24 +297,15 @@ const Scene = (() => {
 
   function cartCorral(g,y) {
     // The lead cart starts at the open north end. The others nest behind it.
-    ink(g,72,y+5,2,49,'#67736b'); ink(g,107,y+5,2,49,'#67736b');
-    ink(g,73,y+53,35,2,'#67736b');
-    for(let i=3;i>=0;i--) {
-      const cy=y+20+i*6;
-      ink(g,85,cy+4,3,5,'#273437'); ink(g,97,cy+4,3,5,'#273437');
-      ink(g,84,cy-6,14,13,'#536967');
-      for(let k=0;k<4;k++) ink(g,85+k*3,cy-5,1,10,'#97aaa0');
-      for(let k=0;k<3;k++) ink(g,84,cy-4+k*3,13,1,'#8fa399');
-      ink(g,84,cy-6,14,1,'#b9c1ab');ink(g,83,cy+7,15,2,'#b39768');
+    // A compact galvanized return bay on the painted end of the parking row.
+    for(const x of [76,103]) trace(g,x,y+6,x,y+46,'#979a80');
+    for(let i=2;i>=0;i--) cart(g,90,y+19+i*7,{state:'ready',turn:0,elapsed:0});
+    for(const x of [77,102]) {
+      ink(g,x+2,y+9,2,35,'#2f3d40');
+      for(const d of [8,40]) ink(g,x,y+d,2,4,'#637570');
+      ink(g,x,y+6,1,35,'#a0ada2');
     }
-    for(const x of [72,106]) {
-      for(const dy of [1,28,49]) {
-        ink(g,x+1,y+dy+1,4,4,'#52615b'); ink(g,x,y+dy-1,3,5,'#88968a');
-      }
-      ink(g,x,y-2,2,52,'#a7b4a8');ink(g,x+2,y-1,1,50,'#697e75');
-    }
-    ink(g,72,y+48,36,2,'#a8b6a8'); ink(g,73,y+50,34,1,'#6e8177');
-    ink(g,79,y+46,24,9,'#48625a'); label(g,'CARTS',82,y+48,'#d7d6b3');
+    ink(g,77,y+41,26,1,'#83948b');
   }
 
   function localPlaces(g,c,t) {
@@ -422,7 +413,7 @@ const Scene = (() => {
     }
     const southEnd=Math.round(roads[0].right),northStart=Math.round(roads[1].left);
     const medianWidth=northStart-southEnd;
-    if(medianWidth<3) {
+    if(medianWidth<=5) {
       const stripe=Math.round((southEnd+northStart)*.5);
       ink(g,stripe-2,py,1,1,'#c0a06e'); ink(g,stripe+1,py,1,1,'#c0a06e');
     } else {
@@ -447,7 +438,7 @@ const Scene = (() => {
     } else if(roads.length===3) {
       const west=Math.round(roads[1].right),east=Math.round(roads[2].left);
       const width=east-west;
-      if(width>3) {
+      if(width>5) {
         ink(g,west,py,2,1,curb); ink(g,east-2,py,2,1,curb);
         ink(g,west-3,py,1,1,'#8e998d'); ink(g,east+2,py,1,1,'#8e998d');
         if(width<34 && y%29<3) ink(g,west+2,py,width-4,1,'#b8ad88');
@@ -527,13 +518,14 @@ const Scene = (() => {
   function latePlaces(g,c,t) {
     if(t.far<LATE_DISTRICT-125 || !c.route) return;
     const sy=y=>t.far-y;
-    const right=c.roads(LATE_DISTRICT)[1].right;
+    // Sample the whole footprint, including the approach curve and painted shoulder.
+    const vergeAt=(wy)=>Math.max(...[-100,-50,0,50,100].map(d=>c.roads(wy+d).at(-1).right));
     const median=c.roads(LATE_DISTRICT)[1].left-8;
     const river=c.route==='river';
     // Cross-braced girders on the freight viaduct, pale guards at the floodgates.
     for(let i=Math.floor((t.near-LATE_DISTRICT-200)/137);i<=Math.ceil((t.far-LATE_DISTRICT+130)/137);i++) {
       if(i<0) continue;
-      const wy=LATE_DISTRICT+82+i*137,y=sy(wy);
+      const wy=LATE_DISTRICT+82+i*137,y=sy(wy),right=vergeAt(wy);
       if(river) {
         const bank=highwayBank(c,wy,right);
         for(let k=0;k<8;k++) {
@@ -555,7 +547,7 @@ const Scene = (() => {
     }
     for(let block=Math.floor((t.near-LATE_DISTRICT-170)/534);block<=Math.ceil((t.far-LATE_DISTRICT+170)/534);block++) {
       if(block<0) continue;
-      const wy=LATE_DISTRICT+156+block*534,y=sy(wy),style=block%4;
+      const wy=LATE_DISTRICT+156+block*534,y=sy(wy),style=block%4,right=vergeAt(wy);
       if(river) {
         const bank=highwayBank(c,wy,right),x=Math.round(bank+4);
         if(style===0) {
@@ -597,14 +589,6 @@ const Scene = (() => {
             for(let rib=0;rib<6;rib++) ink(g,rail-6,yy+2+rib*5,13,1,'#af8d71');
             ink(g,rail-1,yy+33,2,6,'#4e554e');
           }
-        }
-        if(style===0||style===2) {
-          // A thin, open service catwalk joins the loading plant and viaduct.
-          const left=median-2,rightEnd=right+28;
-          ink(g,left+4,y+6,rightEnd-left,2,'#343f40');
-          ink(g,left,y-2,rightEnd-left,1,'#907b66');ink(g,left,y+2,rightEnd-left,1,'#796754');
-          for(let truss=left;truss<rightEnd-9;truss+=11) trace(g,truss,y+2,truss+6,y-2,'#a08d72');
-          ink(g,left-2,y-5,5,11,'#796655');ink(g,rightEnd-2,y-5,5,11,'#796655');
         }
       }
     }
@@ -683,14 +667,6 @@ const Scene = (() => {
       riverBank(g,shoreline(t.far-py,c.roadRight,c.forkEnd),py,t.left+TILE);
     }
     if(t.near<nose) {
-      // A cantilever brings both destinations into the portrait driver's sightline.
-      const signY=sy(nose-175);
-      ink(g,-32,signY-1,4,13,'#61756b'); ink(g,-31,signY+9,5,4,'#758376');
-      ink(g,-142,signY-4,114,3,'#9ca699');
-      ink(g,-142,signY-15,107,16,'#566b61'); ink(g,-143,signY-16,107,15,'#36594e');
-      ink(g,-143,signY-16,107,1,'#b3bba5');ink(g,-84,signY-15,1,13,'#61776a');
-      arrow(g,-136,signY-9,-.53,-.53,'#eddaa9'); label(g,'MARKET',-130,signY-14,'#e7d5a6',2);
-      label(g,'RIVER',-80,signY-14,'#d5e0c2',2); arrow(g,-40,signY-9,.53,-.53,'#d5e0c2');
       const noseY=sy(nose);
       ink(g,-78,noseY,1,22,'#a3aa96');
     }
@@ -955,7 +931,7 @@ const Scene = (() => {
     const rolling=c.state==='run';
     const shimmy=rolling ? Math.sin(c.elapsed*28)*.75+Math.sin(c.elapsed*13)*.25 : .6;
     const skew=shimmy>.38?1:shimmy<-.38?-1:0;
-    const wheelX=7+(skew===1?1:0), wheelY=-11;
+    const wheelX=6, wheelY=-7;
     g.save(); g.translate(Math.round(x),Math.round(y));
     g.rotate(Math.round(angle*28)/28);
     if(rolling) {
@@ -974,11 +950,8 @@ const Scene = (() => {
     ink(g,-7,-9,2,5,'#17252a');
     ink(g,-7,6,2,5,'#17252a'); ink(g,5,6,2,5,'#17252a');
     if(!broken) {
-      // A short fork visibly joins the basket's front corner to its caster.
-      ink(g,4,-9,2,3,'#354749');
-      ink(g,5,-10,wheelX-4,1,'#91a298');
-      ink(g,wheelX-1,-10,2,2,'#71847d');
-      g.save();g.translate(wheelX,wheelY);casterTire(g,skew);g.restore();
+      ink(g,5,-9,2,5,'#1c292d');
+      ink(g,6+(skew===1?1:0),-8,1,2,'#414f50');
     }
     if(broken) {
       // The leading corner folds inward where the caster tears out.
@@ -1112,6 +1085,17 @@ const Scene = (() => {
       c.turn+(motion?motion.spin:0),broken);
     if(impact) fragments(g,impact.x-left,far-impact.y,impact,crashSeconds,motion);
     if(broken) tornCaster(g,c.x-left,anchor,c,crashSeconds,motion);
+    // The sign is mounted over the two approach lanes; traffic passes underneath.
+    const signY=far-(c.forkStart-175), sx=-128-left;
+    if(signY>=-18 && signY<height+22) {
+      ink(g,sx+96,signY-1,3,12,'#84948b');
+      ink(g,sx,signY,98,2,'#7d8c82');
+      ink(g,sx,signY-15,84,16,'#263e36');
+      ink(g,sx+1,signY-14,82,14,'#d4d6bf');
+      ink(g,sx+2,signY-13,80,12,'#355d4c');
+      label(g,'MARKET',sx+6,signY-10,'#efe9d4'); arrow(g,sx+35,signY-8,-.5,-.6,'#efe9d4');
+      label(g,'RIVER',sx+46,signY-10,'#efe9d4'); arrow(g,sx+74,signY-8,.5,-.6,'#efe9d4');
+    }
     // Progressive late light warms the district; river air cools the open bank.
     const twilight=Math.min(1,Math.max(0,(c.distance-(c.forkStart||3600))/6500));
     const freewayDusk=Number.isFinite(c.freewayStart)?eased((c.distance-c.freewayStart)/6200):0;

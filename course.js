@@ -16,7 +16,7 @@ const Course = (() => {
   const rampLength = (initialSpeed + lotCruise) * accelerationTime / 2;
   const openingTime = accelerationTime + (roadStart - rampLength) / lotCruise;
   const roadRampTime = 105, roadGain = 25;
-  const freewayRampTime = 60, freewayGain = 13;
+  const freewayRampTime = 55, freewayGain = 30;
   const freewayTime = 2*(freewayStart-roadStart) /
     (lotCruise+Math.sqrt(lotCruise**2+2*(roadGain/roadRampTime)*(freewayStart-roadStart)));
   const pullDuration = 2.15, pullSpeed = 40;
@@ -161,7 +161,16 @@ const Course = (() => {
     return [market,river];
   }
   function spans(y) {
-    if (y>=forkStart) return roads(y).map(({left,right})=>({left,right}));
+    if (y>=forkStart) {
+      const surface=[];
+      for(const r of roads(y)) {
+        const last=surface[surface.length-1];
+        // Hairline paint at the nose is traversable until the island has two curbs.
+        if(last && Math.round(r.left)-Math.round(last.right)<=5) last.right=Math.max(last.right,r.right);
+        else surface.push({left:r.left,right:r.right});
+      }
+      return surface;
+    }
     const surface=[{left:roadLeft,right:roadRight}], drive=driveway(y);
     if (drive) {
       if (drive.left<=roadRight) surface[0].right=Math.max(roadRight,drive.right);
@@ -201,6 +210,7 @@ const Course = (() => {
       lastBonus:null,impact:null,elapsed:0,forwardSpeed:initialSpeed,state,phase:'lot',route:null,
       crashReason:'',cameraX:88,onService:false});
     game.lotTraffic=layout.departures.map(d=>({...d}));
+    for(const car of game.parked) {car.close=false;car.bonusAwarded=false;}
     game.traffic.length=0;
     moveDepartures(-2);
   }
@@ -297,7 +307,7 @@ const Course = (() => {
     }
     wave++;
     const motorway=smooth((y-freewayStart)/(freewayEnd-freewayStart));
-    nextEncounter+=2.45-.53*difficulty-.17*motorway+random()*.42;
+    nextEncounter+=2.05-.52*difficulty-.25*motorway+random()*.32;
   }
   function moveTraffic(time) {
     while (nextEncounter-time<=26) addWave();
@@ -372,6 +382,28 @@ const Course = (() => {
     game.crashReason=kind==='lotTraffic'?'traffic':kind;
     game.state='crash';
   }
+  // Outline vertices in sprite space, excluding the cast shadow.
+  const basket=[[-7,-8],[6,-9],[8,-8],[8,10],[-8,10],[-8,7]];
+  function panelGap(car,dx,dy) {
+    const angle=(car.angle||0)+(car.facing==='down'?Math.PI:0);
+    const ca=Math.cos(angle),sa=Math.sin(angle),relative=game.turn-angle;
+    const cs=Math.cos(relative),sn=Math.sin(relative);
+    const x=dx*ca-dy*sa,y=-dx*sa-dy*ca;
+    const cart=basket.map(([u,v])=>[x+u*cs-v*sn,y+u*sn+v*cs]);
+    const end=car.model===2?23:21;
+    const body=[[-7,-22],[7,-22],[11,-18],[12,-5],[11,end-4],[7,end],[-7,end],[-11,end-4],[-12,-5],[-11,-18]];
+    let gap=-Infinity;
+    for(const [outline,other] of [[body,cart],[cart,body]]) {
+      for(let i=0;i<outline.length;i++) {
+        const a=outline[i],b=outline[(i+1)%outline.length];
+        const nx=b[1]-a[1],ny=a[0]-b[0];
+        let nearest=Infinity;
+        for(const p of other) nearest=Math.min(nearest,(p[0]-a[0])*nx+(p[1]-a[1])*ny);
+        gap=Math.max(gap,nearest/Math.hypot(nx,ny));
+      }
+    }
+    return gap;
+  }
   function checkCar(car,kind) {
     const dx=game.x-car.x, dy=game.distance-car.y;
     if (Math.abs(dx)>45 || Math.abs(dy)>44) return;
@@ -379,15 +411,10 @@ const Course = (() => {
     const side=dx*ca-dy*sa, along=dx*sa+dy*ca;
     if (Math.abs(side)<15 && Math.abs(along)<28 && (Math.abs(side)<12 || Math.abs(along)<24)) {
       contact(kind,car,side,along);
-    } else if (kind!=='parked' && (kind!=='lotTraffic' || car.moving) && !car.passed && Math.abs(along)<26) {
-      // Use the painted body widths. The bad caster only adds a single pixel on
-      // the front-right, so a true close pass has a visible breathing gap.
-      const relative=game.turn-a;
-      const cartSide=7*Math.abs(Math.cos(relative))+10*Math.abs(Math.sin(relative));
-      const clearance=Math.abs(side)-11-cartSide;
-      if (clearance<0) car.scraped=true;
-      if (Math.abs(along)<16) car.closest=Math.min(car.closest??Infinity,clearance);
-      if (!car.bonusAwarded && !car.scraped && clearance>=1 && clearance<=5 && Math.abs(along)<=4) {
+    } else if (!car.bonusAwarded) {
+      const clearance=panelGap(car,dx,dy);
+      if(clearance<=4) car.close=true;
+      if(car.close && clearance>5) {
         car.bonusAwarded=true;
         game.bonusTotal+=25;
         game.lastBonus={amount:25,time:game.elapsed,x:game.x,y:game.distance,vehicleId:car.id};

@@ -15,7 +15,7 @@ Around 1,840 metres, follow the signed right-hand exit for Foundry Road or Lock 
 | Pause | P or Esc | Tap the pause icon |
 | Retry after a crash | Space, Enter or R | Tap again |
 
-Short taps correct the pull. Hold to turn harder. Passing a moving car with a visible one-to-five-pixel gap earns **25 bonus points** at the moment you pass it. Each metre adds another point. Your best score is saved in this browser.
+Short taps correct the pull. Hold to turn harder. Skim a bumper, corner or side panel and pull clear to earn **25 bonus points**, once per vehicle. Each metre adds another point. Your best score is saved in this browser.
 
 The pause menu has sound and full-screen controls. Switching away from the game pauses a live run. The page uses edge-to-edge safe-area handling for notched iPhones and can be added to the Home Screen for a cleaner playtest build before a native app wrapper.
 
