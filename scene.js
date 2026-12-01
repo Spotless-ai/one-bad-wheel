@@ -84,7 +84,7 @@ const Scene = (() => {
     const trim = mix(color, '#192a33', .4);
     const lit = mix(color, '#ebdfae', .34);
     const body = model % 3, stretch = body === 2 ? 2 : 0;
-    const pulse=time%1.1;
+    const pulse=(time+(patrol?.unit===2?.37:0))%1.1;
     const red=patrol?.lights && (pulse<.11 || pulse>.18 && pulse<.29);
     const blue=patrol?.lights && (pulse>.55 && pulse<.66 || pulse>.74 && pulse<.85);
     g.save();
@@ -153,7 +153,9 @@ const Scene = (() => {
     ink(g, -5, 20 + stretch, 11, 1, '#596664');
     if(patrol) {
       ink(g,-9,-4,3,13,'#b5bbaf');ink(g,8,-4,2,13,'#b5bbaf');
-      ink(g,-6,-4,13,11,'#cad0c4');label(g,'7',-1,-1,'#45505b');
+      ink(g,-6,-4,13,11,'#cad0c4');
+      if(patrol.unit===2) label(g,'12',-3,-1,'#394854');
+      else label(g,'7',-1,-1,'#45505b');
       ink(g,-8,-6,16,3,'#202c34');
       ink(g,-7,-6,6,2,red?'#ff7b65':'#8e4e50');ink(g,1,-6,6,2,blue?'#8bcbff':'#456884');
       if(red || blue) {
@@ -1086,8 +1088,9 @@ const Scene = (() => {
     const t=Math.max(0,Math.min(1,(seconds-.075)/.78));
     const slow=1-Math.pow(1-t,2.8);
     const curb=hit.kind==='curb';
-    const travel=curb?13:19;
-    const spin=(nx<0?-1:1)*(curb?.92:1.7)+c.turn*.3;
+    const clipped=hit.vehicle?.phase==='pit' || hit.vehicle?.phase==='disengage';
+    const travel=curb?13:clipped?27:19;
+    const spin=(nx<0?-1:1)*(curb?.92:clipped?4.2:1.7)+c.turn*.3;
     return {nx,ny,dx:nx*slow*travel,dy:ny*slow*travel+3*Math.sin(t*Math.PI),
       spin:spin*slow, carJolt:-Math.sin(Math.PI*t*4)*Math.exp(-7*t)*3};
   }
@@ -1173,7 +1176,7 @@ const Scene = (() => {
       const coast=impact ? (struck?.34*(1-Math.exp(-4*Math.max(0,crashSeconds-.06))):Math.min(2,crashSeconds)*.55) : 0;
       const signal=v.turnSignal&&Math.floor((c.elapsed+crashSeconds)*3)%2===0?(v.turnSignal==='left'?-1:1):0;
       car(g,x+(struck?motion.nx*jolt:0)+(v.vx||0)*coast,y+(struck?motion.ny*jolt:0)-(v.vy||v.speed||0)*coast,
-        v.color,face,v.model??(index%3),angle,damage,signal,v===c.patrol?v:null,c.elapsed+crashSeconds);
+        v.color,face,v.model??(index%3),angle,damage,signal,v.unit?v:null,c.elapsed+crashSeconds);
     }
     if(c.distance<c.lotEnd+height) {
       c.parked.forEach(actor);
@@ -1182,6 +1185,7 @@ const Scene = (() => {
     }
     c.traffic.forEach(actor);
     if(c.patrol) actor(c.patrol,0);
+    if(c.backup) actor(c.backup,1);
     // The loose orange rolls out on the turn. Its shadow stays on the asphalt.
     const fruit=c.spilledOrange;
     if(fruit && c.distance<height+160) {

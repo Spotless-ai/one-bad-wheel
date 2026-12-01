@@ -92,7 +92,7 @@
     full.hidden = mode !== 'pause' || !document.fullscreenEnabled;
     byId('results').hidden = mode !== 'crash';
     byId('start-text').textContent = {ready:'Start One Bad Wheel',pause:'Resume',crash:'Retry'}[mode];
-    byId('card-title').textContent = {ready:'One Bad Wheel',pause:'Paused',crash:Course.impact?.vehicleId==='highway-patrol'?'Stopped':'Wrecked'}[mode];
+    byId('card-title').textContent = {ready:'One Bad Wheel',pause:'Paused',crash:Course.impact?.vehicle?.unit?'Stopped':'Wrecked'}[mode];
     byId('status').textContent = mode === 'crash' ? 'Run finished.' : mode === 'pause' ? 'Run paused.' : '';
     byId('run-distance').textContent = (Course.distanceMetres ?? Math.floor(Course.distance/10)) + ' m';
     byId('run-score').textContent = Course.score + ' points';

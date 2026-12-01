@@ -4,7 +4,7 @@ const WheelSound = (() => {
   const setting = 'one-bad-wheel.audio.v1';
   let enabled = true;
   try { enabled = localStorage.getItem(setting) !== 'off'; } catch { /* Use the default. */ }
-  let ctx, master, tire, air, traffic, engine, engineLevel, pan, siren, sirenLevel;
+  let ctx, master, tire, air, traffic, engine, engineLevel, pan, siren, sirenLevel, backupSiren, backupLevel;
   let nextMix = 0, nextSeam = 0;
   let catches = [], strikes = {};
 
@@ -62,6 +62,9 @@ const WheelSound = (() => {
     engine.connect(engineLevel).connect(pan); engine.start();
     siren=ctx.createOscillator(); siren.type='triangle';sirenLevel=ctx.createGain();
     sirenLevel.gain.value=0;siren.connect(sirenLevel).connect(master);siren.start();
+    backupSiren=ctx.createOscillator();backupSiren.type='sine';
+    backupLevel=ctx.createGain();backupLevel.gain.value=0;
+    backupSiren.connect(backupLevel).connect(master);backupSiren.start();
     catches=Array.from({length:4},(_,i) => clip(.085,t => {
       const envelope=Math.exp(-t*(70+i*8))*Math.min(1,t/.002);
       return ((Math.random()*2-1)*.16+Math.sin(t*2*Math.PI*(670+i*83))*.17
@@ -88,7 +91,7 @@ const WheelSound = (() => {
   }
   function silence() {
     if(!ctx || !engineLevel) return;
-    for(const param of [tire.level,air.level,traffic.level,engineLevel.gain,sirenLevel.gain])
+    for(const param of [tire.level,air.level,traffic.level,engineLevel.gain,sirenLevel.gain,backupLevel.gain])
       param.setTargetAtTime(0,ctx.currentTime,.026);
     nextMix=0;
   }
@@ -104,13 +107,20 @@ const WheelSound = (() => {
     nextMix=now+.045;
     const p=c.patrol, audible=p?.lights;
     const proximity=audible?Math.max(0,1-Math.hypot(p.x-c.x,p.y-c.distance)/430):0;
-    const blocking=p?.phase==='intercept' || p?.phase==='brake';
+    const blocking=p?.phase==='intercept' || p?.phase==='brake' || p?.phase==='flank' || p?.phase==='pit';
     if(audible) {
       const age=c.elapsed-p.trigger;
       const sweep=blocking?Math.sin(age*7.6):Math.sin(age*2.7);
       siren.frequency.setTargetAtTime(590+205*sweep,now,.08);
     }
     sirenLevel.gain.setTargetAtTime((blocking?.072:.044)*proximity,now,.12);
+    const b=c.backup;
+    const distance=b?Math.hypot(b.x-c.x,b.y-c.distance):Infinity;
+    if(b) {
+      const rate=b.phase==='flank' || b.phase==='pit'?8.6:3.6;
+      backupSiren.frequency.setTargetAtTime(720+185*Math.sin((c.elapsed-b.trigger)*rate),now,.07);
+    }
+    backupLevel.gain.setTargetAtTime(.048*Math.max(0,1-distance/550),now,.12);
     const speed=Math.min(1,c.forwardSpeed/165), skid=Math.min(1,Math.abs(c.velocity)/165);
     tire.level.setTargetAtTime(.23+speed*.22,now,.07);
     tire.frequency.setTargetAtTime(290+speed*240+skid*110,now,.10);

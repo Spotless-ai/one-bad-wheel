@@ -6,7 +6,7 @@ An endless pixel-art driving game from Spotless057. Your shopping cart has one s
 
 [Send playtest feedback](https://github.com/Spotless-ai/one-bad-wheel/issues).
 
-Watch the highway shoulder. If a patrol car lights up behind you, dodge its braking pass. It stays on your tail and comes back sooner the longer the chase lasts.
+Watch the highway shoulder. If a patrol car lights up behind you, dodge its braking pass. Dodge three brake checks and it starts coming at you from the side. Survive the first swipe and a second unit joins the chase.
 
 ## Controls
 

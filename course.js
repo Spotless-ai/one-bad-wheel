@@ -210,7 +210,7 @@ const Course = (() => {
   function placeCart(state) {
     Object.assign(game,{x:133,velocity:-116,turn:-.84,distance:0,distanceMetres:0,score:0,bonusTotal:0,
       lastBonus:null,impact:null,elapsed:0,forwardSpeed:initialSpeed,state,phase:'lot',route:null,
-      crashReason:'',cameraX:132,onService:false,spilledOrange:null,patrol:null});
+      crashReason:'',cameraX:132,onService:false,spilledOrange:null,patrol:null,backup:null,attackingUnit:1});
     game.lotTraffic=layout.departures.map(d=>({...d}));
     for(const car of game.parked) {car.close=false;car.bonusAwarded=false;}
     game.traffic.length=0;
@@ -269,7 +269,9 @@ const Course = (() => {
     const patrol=game.patrol;
     if(patrol?.lights && Math.abs(car.y-patrol.y)<1500 && (car.x<-142)===patrol.west) {
       const left=Math.min(car.x,targetX)-25,right=Math.max(car.x,targetX)+25;
-      if(patrol.plan || patrol.homeX>=left && patrol.homeX<=right) return;
+      const backup=game.backup;
+      if(patrol.plan || patrol.homeX>=left && patrol.homeX<=right ||
+        backup && (backup.plan || backup.homeX>=left && backup.homeX<=right)) return;
     }
     const playerNear=Math.abs(car.y-game.distance)<135 && Math.abs(targetX-game.x)<36;
     const occupied=game.traffic.some(other=>other!==car&&Math.abs(other.y-car.y)<160&&
@@ -465,6 +467,20 @@ const Course = (() => {
   // Describe the entire maneuver in the cart's moving frame, including the
   // return to a passing line. Every endpoint has matching position and speed.
   function patrolPose(plan,age) {
+    if(plan.pit) {
+      if(age<plan.cross) {
+        const k=smooth(age/plan.cross);
+        return {phase:'flank',x:blend(plan.startX,plan.flank,k),lead:blend(plan.lead,-26,k)};
+      }
+      const strike=age-plan.cross;
+      if(strike<plan.strike) {
+        const k=smooth(strike/plan.strike);
+        return {phase:'pit',x:blend(plan.flank,plan.aim,k),lead:blend(-26,4,k)};
+      }
+      const back=strike-plan.strike;
+      if(back<.94) return {phase:'disengage',x:plan.aim,lead:blend(4,plan.trail,smooth(back/.94))};
+      return {phase:'recover',x:blend(plan.aim,plan.home,smooth((back-.94)/plan.returnTime)),lead:plan.trail};
+    }
     const u=Math.min(1,age/plan.cross);
     if(age<plan.cross) return {phase:plan.shift?'reposition':'intercept',
       x:blend(plan.startX,plan.aim,smooth(u)),
@@ -487,7 +503,7 @@ const Course = (() => {
         const cx=trafficXAt(car,time,cy);
         // A straight cruiser fits between two parallel lanes. Allow extra
         // mirror and nose clearance while it is actually turning across them.
-        const transverse=pose.phase==='intercept' || pose.phase==='recover' || pose.phase==='reposition';
+        const transverse=pose.phase!=='brake' && pose.phase!=='disengage';
         if(Math.abs(cx-pose.x)<(transverse?29:24) && Math.abs(cy-y)<62) return false;
         if(!plan.shift && Math.abs(pose.lead)<35) {
           if(Math.abs(cx-plan.aim+32)<24) leftExit=false;
@@ -498,12 +514,71 @@ const Course = (() => {
     return plan.shift || leftExit || rightExit;
   }
 
+  function advancePlan(p,dt) {
+    const age=game.elapsed-p.plan.start,pose=patrolPose(p.plan,age);
+    const y=game.distance+pose.lead;
+    if(age>0) {p.vx=(pose.x-p.x)/dt;p.vy=(y-p.y)/dt;p.speed=p.vy;}
+    p.x=pose.x;p.y=y;p.phase=pose.phase;
+    p.angle=Math.atan2(p.vx,Math.max(1,p.vy));
+    return age>=p.plan.duration;
+  }
+
+  function paceCart(p,dt,target,catchup) {
+    const surplus=Math.max(-65,Math.min(catchup,(target-(p.y-game.distance))*1.15));
+    const delta=game.forwardSpeed+surplus-p.speed;
+    p.speed+=Math.max(-98*dt,Math.min(98*dt,delta));
+    p.y+=p.speed*dt;p.vy=p.speed;p.vx=0;p.angle=0;
+  }
+
+  function callBackup(p) {
+    const road=freeway[p.west?0:1],mid=(road.left+road.right)/2;
+    const x=p.homeX>mid?mid-52:mid+52;
+    game.backup={id:'highway-backup',unit:2,phase:'pursuit',x,homeX:x,y:game.distance-720,
+      west:p.west,lights:true,trigger:game.elapsed,attempts:0,nextTry:0,readyAt:game.elapsed,
+      color:'#414c50',model:1,facing:'up',speed:game.forwardSpeed,vy:game.forwardSpeed,vx:0,angle:0};
+    game.attackingUnit=2;
+  }
+
+  function sideChase(p,partner,dt) {
+    const time=game.elapsed,lead=p.y-game.distance,road=freeway[p.west?0:1];
+    if(p.plan) {
+      if(advancePlan(p,dt)) {
+        p.plan=null;p.phase='pursuit';
+        if(!partner) callBackup(p);
+        else game.attackingUnit=partner.unit;
+      }
+      return;
+    }
+    const attacking=p.unit===game.attackingUnit;
+    const onRoad=game.x>=road.left-4 && game.x<=road.right+4;
+    const trail=partner?-53:-64;
+    const target=attacking || (!onRoad && !partner?.plan)?trail:70;
+    // The supporting car holds its own passing line. Wait until the two
+    // bodies are staggered before allowing a cross-lane move.
+    if(attacking && onRoad && Math.abs(lead-trail)<8 && time>=p.nextTry &&
+        (!partner || partner.y-game.distance>63)) {
+      p.nextTry=time+.16;
+      const aim=Math.max(road.left+15,Math.min(road.right-15,game.x+game.velocity*.22));
+      const side=p.x<aim?-1:1;
+      let flank=aim+side*37;
+      if(flank<road.left+13 || flank>road.right-13) flank=aim-side*37;
+      const cross=Math.max(partner ? .70 : .89,Math.abs(flank-p.x)/87);
+      const strike=partner ? .64 : .79,returnTime=Math.max(.85,Math.abs(aim-p.homeX)/80);
+      const plan={start:time,startX:p.x,aim,flank,lead,trail,home:p.homeX,pit:true,
+        cross,strike,returnTime,duration:cross+strike+.94+returnTime};
+      if(clearPatrolPath(plan,road)) {
+        p.plan=plan;p.aim=aim;p.attempts++;advancePlan(p,dt);return;
+      }
+    }
+    paceCart(p,dt,target,partner?88:72);
+  }
+
   function movePatrol(dt) {
     const d=game.distance,station=12180,time=game.elapsed;
     if(d<station-650) return;
     if(!game.patrol) {
       const west=game.x<-142,shoulder=west?-366:98;
-      game.patrol={id:'highway-patrol',phase:'parked',x:shoulder,y:station,west,
+      game.patrol={id:'highway-patrol',unit:1,brakesDodged:0,phase:'parked',x:shoulder,y:station,west,
         homeX:west?-298:30,attempts:0,nextTry:0,readyAt:0,
         color:'#35424c',model:0,facing:'up',speed:0,vy:0,vx:0,angle:0,lights:false};
     }
@@ -511,6 +586,11 @@ const Course = (() => {
     if(p.phase==='parked') {
       if(d<p.y+12) return;
       p.phase='pursuit';p.lights=true;p.trigger=time;
+    }
+    if(p.brakesDodged>=3) {
+      sideChase(p,game.backup,dt);
+      if(game.backup) sideChase(game.backup,p,dt);
+      return;
     }
     const heat=smooth((time-p.trigger)/85);
     const road=freeway[p.west?0:1],lead=p.y-d;
@@ -540,11 +620,8 @@ const Course = (() => {
       }
     }
     if(p.plan) {
-      const age=time-p.plan.start,pose=patrolPose(p.plan,age);
-      const y=d+pose.lead;
-      if(age>0) {p.vx=(pose.x-p.x)/dt;p.vy=(y-p.y)/dt;p.speed=p.vy;}
-      p.x=pose.x;p.y=y;p.phase=pose.phase;
-      if(age>=p.plan.duration) {
+      if(advancePlan(p,dt)) {
+        if(!p.plan.shift) p.brakesDodged++;
         p.homeX=p.plan.shift?p.plan.aim:p.plan.home;
         p.readyAt=time+(p.plan.shift?0:blend(4.2,1.15,heat));
         p.plan=null;p.phase='pursuit';
@@ -617,6 +694,7 @@ const Course = (() => {
     if(game.patrol?.lights) {
       checkCar(game.patrol,'traffic'); if(game.state==='crash') return;
     }
+    if(game.backup) {checkCar(game.backup,'traffic'); if(game.state==='crash') return;}
     settlePasses(game.lotTraffic);
     settlePasses(game.traffic);
     game.score=game.distanceMetres+game.bonusTotal;
