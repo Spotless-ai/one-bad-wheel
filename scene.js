@@ -301,16 +301,16 @@ const Scene = (() => {
   }
 
   function cartCorral(g,y) {
-    // The lead cart starts at the open north end. The others nest behind it.
-    // A compact galvanized return bay on the painted end of the parking row.
-    for(const x of [76,103]) trace(g,x,y+6,x,y+46,'#979a80');
-    for(let i=2;i>=0;i--) cart(g,90,y+19+i*7,{state:'ready',turn:0,elapsed:0});
-    for(const x of [77,102]) {
-      ink(g,x+2,y+9,2,35,'#2f3d40');
-      for(const d of [8,40]) ink(g,x,y+d,2,4,'#637570');
-      ink(g,x,y+6,1,35,'#a0ada2');
+    // Open diagonally into the aisle, with the closed end against the store-side curb.
+    const parked={state:'ready',turn:-.84,elapsed:0};
+    for(let i=2;i>=0;i--) cart(g,148+i*5,y+14+i*4,parked);
+    for(const side of [-1,1]) {
+      const x=145+side*8, top=y+10-side*9;
+      trace(g,x+2,top+5,x+25,top+25,'#354341');
+      trace(g,x,top,x+23,top+20,'#acb5a9');
+      for(const d of [0,23]) ink(g,x+d,top+Math.round(d*.87),2,5,'#718078');
     }
-    ink(g,77,y+41,26,1,'#83948b');
+    trace(g,160,y+39,176,y+21,'#a4b0a2');
   }
 
   function localPlaces(g,c,t) {
@@ -320,6 +320,12 @@ const Scene = (() => {
     // Each structure belongs to a particular part of the trip.
     if(visible(129,165)) {
       const y=sy(129);
+      // A footpath across the planting strip links the return bay to the shop apron.
+      ink(g,182,y+110,18,16,'#9e9f8e');
+      for(const x of [184,193]) ink(g,x,y+110,1,16,'#858b7e');
+      for(let stripe=0;stripe<4;stripe++) {
+        trace(g,143+stripe*9,y+105,150+stripe*9,y+114,'#a9a482');
+      }
       ink(g,200,y-10,197,143,'#a1a38d');
       building(g,207,y,134,91,27,'MARKET');
       ink(g,214,y+96,28,7,'#838c78');
@@ -924,7 +930,8 @@ const Scene = (() => {
         const wy = bay * 78, y = screen(wy);
         if (wy > course.exitStart + 18) continue;
         if (wy+30 < course.exitStart) trace(g, 13, y, 52, y + 5, '#aaa98e');
-        trace(g, 179, y, 140, y + 5, '#aaa98e');
+        const stripeY=bay===0?y+46:y;
+        trace(g, 179, stripeY, 140, stripeY + 5, '#aaa98e');
         for (const col of [219, 283, 320, 385]) {
           trace(g, col - 14, y, col + 14, y + 2, '#7f8e80');
         }
@@ -1138,8 +1145,20 @@ const Scene = (() => {
       if(c.lotTraffic) c.lotTraffic.forEach(actor);
     }
     c.traffic.forEach(actor);
+    // The loose orange rolls out on the turn. Its shadow stays on the asphalt.
+    const fruit=c.spilledOrange;
+    if(fruit && c.distance<height+160) {
+      const age=c.elapsed-fruit.time,roll=1-Math.exp(-age*2.6);
+      const x=fruit.x-left+fruit.vx*.8*roll,y=far-fruit.y-27*roll;
+      const lift=age<.34?5*Math.sin(Math.PI*age/.34):age<.54?2*Math.sin(Math.PI*(age-.34)/.2):0;
+      ink(g,x,y+2,4,1,'#2e3938');
+      bevel(g,x-1,y-lift-2,4,4,1,'#bc733c');ink(g,x,y-lift-2,2,1,'#e3aa61');
+    }
     cart(g,c.x-left+(motion?motion.dx:0),anchor+(motion?motion.dy:0),c,
       c.turn+(motion?motion.spin:0),broken);
+    if(!fruit && !impact) {
+      bevel(g,c.x-left+1,anchor-3,4,4,1,'#bf783d'); ink(g,c.x-left+2,anchor-3,2,1,'#e3aa61');
+    }
     if(impact) fragments(g,impact.x-left,far-impact.y,impact,crashSeconds,motion);
     if(broken) tornCaster(g,c.x-left,anchor,c,crashSeconds,motion);
     // The sign is mounted over the two approach lanes; traffic passes underneath.

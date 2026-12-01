@@ -65,6 +65,8 @@ const Course = (() => {
 
   function buildParking() {
     const parked = [], marketBays = [], departures = [], reserved = [];
+    // The market-side end bay contains the return rails and their apron.
+    reserved.push({left:137,right:180,bottom:-38,top:38});
     function reserve(box) {
       if (reserved.some(other => box.left < other.right + 8 && box.right > other.left - 8 &&
                                box.bottom < other.top + 8 && box.top > other.bottom - 8)) return false;
@@ -206,9 +208,9 @@ const Course = (() => {
     }
   }
   function placeCart(state) {
-    Object.assign(game,{x:90,velocity:0,turn:0,distance:0,distanceMetres:0,score:0,bonusTotal:0,
+    Object.assign(game,{x:133,velocity:-116,turn:-.84,distance:0,distanceMetres:0,score:0,bonusTotal:0,
       lastBonus:null,impact:null,elapsed:0,forwardSpeed:initialSpeed,state,phase:'lot',route:null,
-      crashReason:'',cameraX:88,onService:false});
+      crashReason:'',cameraX:132,onService:false,spilledOrange:null});
     game.lotTraffic=layout.departures.map(d=>({...d}));
     for(const car of game.parked) {car.close=false;car.bonusAwarded=false;}
     game.traffic.length=0;
@@ -450,9 +452,12 @@ const Course = (() => {
     const desired=132*direction+17+6*Math.sin(t*9);
     game.velocity+=(desired-game.velocity)*(direction===0?2.8:2.15)*dt;
     game.x+=game.velocity*dt;
-    game.turn=game.velocity/250;
+    game.turn=blend(Math.atan2(game.velocity,game.forwardSpeed),game.velocity/250,smooth(t/1.2));
+    if(!game.spilledOrange && t>=.24) {
+      game.spilledOrange={x:game.x+5,y:game.distance,time:t,vx:game.velocity*.32};
+    }
     if (game.distance>=forkStart+12 && !game.route) game.route=game.x<-78?'market':'river';
-    let pan=88-208*smooth((game.distance-2070)/475);
+    let pan=132-44*smooth(game.distance/160)-208*smooth((game.distance-2070)/475);
     if (game.distance>=forkStart) {
       const paths=roads(game.distance);
       const route=game.route|| (game.x>=-78?'river':'market');
