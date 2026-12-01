@@ -154,8 +154,6 @@ const Scene = (() => {
     if(patrol) {
       ink(g,-9,-4,3,13,'#b5bbaf');ink(g,8,-4,2,13,'#b5bbaf');
       ink(g,-6,-4,13,11,'#cad0c4');
-      if(patrol.unit===2) label(g,'12',-3,-1,'#394854');
-      else label(g,'7',-1,-1,'#45505b');
       ink(g,-8,-6,16,3,'#202c34');
       ink(g,-7,-6,6,2,red?'#ff7b65':'#8e4e50');ink(g,1,-6,6,2,blue?'#8bcbff':'#456884');
       if(red || blue) {
