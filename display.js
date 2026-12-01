@@ -195,7 +195,6 @@ const PixelDisplay = (() => {
     if(mode==='run' && course.air) {
       if(course.elapsed-course.air.taggedAt<1.35) dispatch='SPOTTED';
       else if(course.elapsed-course.air.start<2.4) dispatch='AIR SUPPORT';
-      else if(course.traffic.some(v=>v.federal && v.y-course.distance>45 && v.y-course.distance<205)) dispatch='FEDERAL CONVOY';
     }
     const key=[mode,course.score,areaName,best,steeringHint,showBonus?Math.floor(age*30):-1,hover,document.activeElement?.id,
       buttons.sound.getAttribute('aria-pressed'),deniedFull,document.fullscreenElement!==null,touch.matches,dispatch].join('|');
