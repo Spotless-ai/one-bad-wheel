@@ -1,6 +1,6 @@
 # One Bad Wheel
 
-An endless pixel-art driving game from Spotless057. Your shopping cart has one seized caster and a persistent pull to the right. Thread past shoppers pulling out of parking bays, take the driveway onto Main Street, then pick a road at the fork. Market runs through town with oncoming traffic. Riverside follows the bank. From 900 to 1,200 metres the approaches open into a divided freeway with four lanes in each direction. The camera follows your cart at the same scale on phones. Speed and traffic density build as you travel.
+An endless pixel-art driving game from Spotless057. Your shopping cart has one seized caster and a persistent pull to the right. Thread past shoppers pulling out of parking bays, take the driveway onto Main Street, then pick a road at the fork. Market leads through town to the freight district. Riverside follows the bank to the river works. From 900 to 1,200 metres the approaches open into a divided freeway with four lanes in each direction. Speed and traffic density build as you travel.
 
 **[Play One Bad Wheel](https://spotless-ai.github.io/one-bad-wheel/)**
 
@@ -13,9 +13,9 @@ An endless pixel-art driving game from Spotless057. Your shopping cart has one s
 | Pause | P or Esc | Tap the pause icon |
 | Retry after a crash | Space, Enter or R | Tap again |
 
-Short taps correct the pull. Hold to turn harder. Passing a moving car with just a few pixels to spare earns **25 bonus points** once you clear it. Each metre adds another point. Your best score is saved in this browser.
+Short taps correct the pull. Hold to turn harder. Passing a moving car with a visible one-to-five-pixel gap earns **25 bonus points** at the moment you pass it. Each metre adds another point. Your best score is saved in this browser.
 
-The pause menu has sound and full-screen controls. Switching away from the game pauses a live run.
+The pause menu has sound and full-screen controls. Switching away from the game pauses a live run. The page uses edge-to-edge safe-area handling for notched iPhones and can be added to the Home Screen for a cleaner playtest build before a native app wrapper.
 
 ## Run or update
 

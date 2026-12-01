@@ -225,6 +225,25 @@ const Course = (() => {
       vx:0,angle:0,encounterTime:time,encounterY:distanceAt(time),color:colors[Math.floor(random()*6)],
       facing:speed<0?'down':'up'});
   }
+  function freewayCodes(facing) {
+    return facing==='down' ? [[6,0],[5,0],[0,0],[1,0]] : [[2,0],[4,0],[3,0],[3,1]];
+  }
+  function freewayPosition(code,y) { return laneX(code[0],code[1],y); }
+  function maybeBeginLaneChange(car,time) {
+    if (car.facing!=='down' || car.laneChange || car.changed || car.y<freewayEnd+160 || time<car.nextChange) return;
+    const codes=freewayCodes(car.facing);
+    const current=codes.findIndex(([lane,branch])=>lane===car.lane&&branch===car.branchLane);
+    if (current<0) return;
+    const direction=random()<.5?-1:1, target=Math.max(0,Math.min(codes.length-1,current+direction));
+    if (target===current) { car.nextChange=time+1.1; return; }
+    const targetX=freewayPosition(codes[target],car.y);
+    const playerNear=Math.abs(car.y-game.distance)<380 && Math.abs(targetX-game.x)<65;
+    const occupied=game.traffic.some(other=>other!==car&&Math.abs(other.y-car.y)<160&&
+      (Math.abs(other.x-targetX)<48 || other.laneChange));
+    if (playerNear || occupied) { car.nextChange=time+1.35+random(); return; }
+    car.laneChange={from:[car.lane,car.branchLane],to:codes[target],start:time,duration:1.2+random()*.55};
+    car.turnSignal=target>current?'right':'left';
+  }
   function addWave() {
     const y=distanceAt(nextEncounter);
     if (!streetWaves) {
@@ -273,10 +292,27 @@ const Course = (() => {
     for (let i=game.traffic.length-1;i>=0;i--) {
       const car=game.traffic[i];
       car.y=car.encounterY+car.speed*(time-car.encounterTime);
-      car.x=laneX(car.lane,car.branchLane,car.y)+car.offset;
-      const slope=(laneX(car.lane,car.branchLane,car.y+1)-laneX(car.lane,car.branchLane,car.y-1))/2;
+      // Change while the car is approaching, where its indicator and lateral
+      // move are readable. A change after encounter would happen off screen.
+      if (!car.nextChange) car.nextChange=car.encounterTime-1.8-random()*1.5;
+      maybeBeginLaneChange(car,time);
+      let lane=car.lane, branch=car.branchLane, blendChange=0;
+      if (car.laneChange) {
+        blendChange=smooth((time-car.laneChange.start)/car.laneChange.duration);
+        if (blendChange>=1) {
+          [car.lane,car.branchLane]=car.laneChange.to;
+          car.changed=true; car.laneChange=null; car.turnSignal=null;
+          car.nextChange=time+7+random()*8;
+        } else {
+          lane=car.laneChange.from[0]; branch=car.laneChange.from[1];
+        }
+      }
+      const from=laneX(lane,branch,car.y);
+      const to=car.laneChange ? freewayPosition(car.laneChange.to,car.y) : from;
+      car.x=blend(from,to,blendChange)+car.offset;
+      const slope=(laneX(lane,branch,car.y+1)-laneX(lane,branch,car.y-1))/2;
       car.vx=slope*car.speed;
-      car.angle=Math.atan(slope);
+      car.angle=Math.atan(slope)+(car.laneChange?(to-from)*6/(car.laneChange.duration*Math.abs(car.speed||1)):0);
       if (car.y<game.distance-600) game.traffic.splice(i,1);
     }
   }
@@ -320,27 +356,29 @@ const Course = (() => {
     if (Math.abs(dx)>45 || Math.abs(dy)>44) return;
     const a=car.angle||0, ca=Math.cos(a),sa=Math.sin(a);
     const side=dx*ca-dy*sa, along=dx*sa+dy*ca;
-    if (Math.abs(side)<16 && Math.abs(along)<29 && (Math.abs(side)<13 || Math.abs(along)<25)) {
+    if (Math.abs(side)<15 && Math.abs(along)<28 && (Math.abs(side)<12 || Math.abs(along)<24)) {
       contact(kind,car,side,along);
     } else if (kind!=='parked' && (kind!=='lotTraffic' || car.moving) && !car.passed && Math.abs(along)<26) {
-      // Measure to the mirror and handle, including the cart's angle relative
-      // to this car. The forgiving crash box can permit a scrape; it earns zero.
+      // Use the painted body widths. The bad caster only adds a single pixel on
+      // the front-right, so a true close pass has a visible breathing gap.
       const relative=game.turn-a;
-      const cartSide=8*Math.abs(Math.cos(relative))+11*Math.abs(Math.sin(relative));
-      const clearance=Math.abs(side)-13-cartSide;
+      const cartSide=7*Math.abs(Math.cos(relative))+10*Math.abs(Math.sin(relative));
+      const clearance=Math.abs(side)-11-cartSide;
       if (clearance<0) car.scraped=true;
-      if (Math.abs(along)<17) car.closest=Math.min(car.closest??Infinity,clearance);
+      if (Math.abs(along)<16) car.closest=Math.min(car.closest??Infinity,clearance);
+      if (!car.bonusAwarded && !car.scraped && clearance>=1 && clearance<=5 && Math.abs(along)<=4) {
+        car.bonusAwarded=true;
+        game.bonusTotal+=25;
+        game.lastBonus={amount:25,time:game.elapsed,x:game.x,y:game.distance,vehicleId:car.id};
+      }
     }
   }
   function settlePasses(cars) {
     for(const car of cars) {
       if (car.passed || game.distance-car.y<=43) continue;
       car.passed=true;
-      if (!car.scraped && car.closest>=0 && car.closest<=6) {
-        const amount=25;
-        game.bonusTotal+=amount;
-        game.lastBonus={amount,time:game.elapsed,x:car.x,y:car.y,vehicleId:car.id};
-      }
+      // The bonus is awarded at the point of the clean pass so the onscreen
+      // marker never arrives after the car has vanished below the camera.
     }
   }
   function advance(dt,direction) {
@@ -364,9 +402,20 @@ const Course = (() => {
       const paths=roads(game.distance);
       const route=game.route|| (game.x>=-78?'river':'market');
       const branch=paths.find(r=>r.id===route) || paths.find(r=>r.id==='northbound');
-      pan=blend(-120,(branch.left+branch.right)/2,smooth((game.distance-forkStart)/280));
+      let center=(branch.left+branch.right)/2;
+      if (route==='market' && game.distance>=freewayStart && game.distance<freewayEnd) {
+        center=blend(-180,center,smooth((game.distance-freewayStart)/460));
+      } else if (game.distance>=freewayEnd) {
+        // The entrance island tapers out beneath the cart. Ease from the
+        // approach into the joined roadway instead of jumping half a carriageway.
+        center=blend(route==='river'?30:-74,center,smooth((game.distance-freewayEnd)/460));
+      }
+      pan=blend(-120,center,smooth((game.distance-forkStart)/280));
+      const follow=.73*smooth((game.distance-freewayStart)/(freewayEnd-freewayStart));
+      pan=blend(pan,game.x,follow);
     }
-    game.cameraX=Math.max(game.x-78,Math.min(game.x+78,pan));
+    const targetCameraX=Math.max(game.x-78,Math.min(game.x+78,pan));
+    game.cameraX+= (targetCameraX-game.cameraX)*Math.min(1,dt*8);
     if (!fitsPavement(game.distance+6) || !fitsPavement(game.distance-6)) {
       contact('curb',null,0,0);return;
     }
@@ -388,4 +437,3 @@ const Course = (() => {
   reset();
   return game;
 })();
-if (typeof module !== 'undefined' && module.exports) module.exports = Course;

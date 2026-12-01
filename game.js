@@ -1,6 +1,7 @@
 (() => {
   'use strict';
   const byId = id => document.getElementById(id);
+  const game = byId('game');
   const canvas = byId('world');
   const context = canvas.getContext('2d', {alpha:false});
   const overlay = byId('overlay'), start = byId('start');
@@ -10,16 +11,20 @@
   const bestKey = 'one-bad-wheel.best-points.v2';
   let best = 0, paused = false, crashMenu = false, impactTime = 0;
   let previous = null, idleTime = 0, visibleScore = -1, visibleArea = '';
+  let previousWidth = 0;
   let lastBonus = null, remainder = 0;
+  let needsSteeringHint = true;
   const tick = 1/120;
   try {
     const saved = Number(localStorage.getItem(bestKey));
     if (Number.isSafeInteger(saved) && saved > 0) best = saved;
+    needsSteeringHint = !localStorage.getItem('one-bad-wheel.steered') && best === 0;
   } catch { /* Local-file play can use a session high score. */ }
 
   function areaName() {
     if (Course.phase === 'lot') return 'Market lot';
     if (Course.phase === 'exit') return 'Driveway';
+    if (Course.distance >= 14400) return Course.route === 'river' ? 'River Works' : 'Freight District';
     if (Course.distance >= Course.freewayStart) return Course.route === 'river' ? 'Riverside Local' : 'Market Express';
     if (Course.route === 'market') return 'Market district';
     if (Course.route === 'river') return 'Riverside';
@@ -27,7 +32,12 @@
   }
   function display() {
     const mode = paused ? 'pause' : Course.state === 'crash' && !crashMenu ? 'impact' : Course.state;
-    PixelDisplay.draw(mode,Course,best,areaName());
+    PixelDisplay.draw(mode,Course,best,areaName(),needsSteeringHint && Course.elapsed < 3);
+  }
+  function learnedSteering() {
+    if (!needsSteeringHint) return;
+    needsSteeringHint = false;
+    try { localStorage.setItem('one-bad-wheel.steered','1'); } catch { /* Session only. */ }
   }
   function clearInput() {
     keys.clear();
@@ -37,10 +47,14 @@
   }
   function resize() {
     const {width,height} = canvas.getBoundingClientRect();
-    const scale = Math.max(.75,Math.round(Math.min(width/212,height/278)*4)/4);
+    const viewWidth = width < height && width <= 640 ? 246 : 212;
+    const scale = Math.max(.75,Math.round(Math.min(width/viewWidth,height/278)*4)/4);
     canvas.width = Math.max(1,Math.round(width/scale));
     canvas.height = Math.max(1,Math.round(height/scale));
-    clearInput();
+    // Browser bars can resize the view during a hold. Only a changed steering
+    // axis needs to discard that gesture (for example after a rotation).
+    if (previousWidth && previousWidth !== width) clearInput();
+    previousWidth = width;
     Scene.draw(context,Course,impactTime);
     PixelDisplay.resize();
     display();
@@ -165,6 +179,7 @@
     if (Course.state === 'crash') { begin(true); return; }
     if (paused || Course.state !== 'run') return;
     event.preventDefault();
+    learnedSteering();
     canvas.setPointerCapture(event.pointerId);
     const bounds = canvas.getBoundingClientRect();
     const side = event.clientX-bounds.left < bounds.width/2 ? 'left' : 'right';
@@ -181,12 +196,16 @@
     fingers.delete(event.pointerId);
   }
   for (const type of ['pointercancel','lostpointercapture']) canvas.addEventListener(type,cancelFinger);
-  canvas.addEventListener('contextmenu', event => event.preventDefault());
+  // A long press belongs to steering or the menu. Keep native button and
+  // screen-reader activation by leaving normal click events intact.
+  for (const type of ['contextmenu','selectstart','dragstart']) {
+    game.addEventListener(type, event => event.preventDefault());
+  }
   const steerKeys = new Set(['ArrowLeft','ArrowRight','KeyA','KeyD']);
   window.addEventListener('keydown', event => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     if (steerKeys.has(event.code)) {
-      if (Course.state === 'run' && !paused) { event.preventDefault(); keys.add(event.code); }
+      if (Course.state === 'run' && !paused) { event.preventDefault(); learnedSteering(); keys.add(event.code); }
       return;
     }
     if (event.code === 'Space' || event.code === 'Enter') {
@@ -222,7 +241,8 @@
     PixelDisplay.fullscreenHint(false);
     full.textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
   });
-  window.addEventListener('resize',resize);
+  if ('ResizeObserver' in window) new ResizeObserver(resize).observe(game);
+  else window.addEventListener('resize',resize);
   window.addEventListener('blur',pause);
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); previous = null; });
   Course.reset();

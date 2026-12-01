@@ -113,7 +113,8 @@ const PixelDisplay = (() => {
     const left = safe.left+7;
     const available = Math.max(1, scoreX-left-9);
     // Keep lettering on the same pixel grid as the score, including narrow phones.
-    const short = {'MARKET DISTRICT':'MARKET', 'MARKET EXPRESS':'EXPRESS', 'RIVERSIDE LOCAL':'LOCAL', 'MAIN STREET':'MAIN ST'};
+    const short = {'MARKET DISTRICT':'MARKET', 'MARKET EXPRESS':'EXPRESS', 'RIVERSIDE LOCAL':'LOCAL',
+      'FREIGHT DISTRICT':'FREIGHT', 'RIVER WORKS':'RIVER WORKS', 'MAIN STREET':'MAIN ST'};
     const caption = measure(label,1,false)>available ? (short[label] || label) : label;
     g.save();
     g.translate(left,y+4);
@@ -171,10 +172,10 @@ const PixelDisplay = (() => {
     for (const side of Object.keys(safe)) safe[side]=Math.ceil((parseFloat(style.getPropertyValue('--safe-'+side))||0)/(side==='top'||side==='bottom'?scaleY:scaleX));
     lastKey='';
   }
-  function draw(mode,course,best,areaName) {
+  function draw(mode,course,best,areaName,steeringHint) {
     const age=course.lastBonus ? course.elapsed-course.lastBonus.time : Infinity;
     const showBonus=mode==='run' && age>=0 && age<1.15;
-    const key=[mode,course.score,areaName,best,showBonus?Math.floor(age*30):-1,hover,document.activeElement?.id,
+    const key=[mode,course.score,areaName,best,steeringHint,showBonus?Math.floor(age*30):-1,hover,document.activeElement?.id,
       buttons.sound.getAttribute('aria-pressed'),deniedFull,document.fullscreenElement!==null,touch.matches].join('|');
     if(key===lastKey) return;
     lastKey=key;
@@ -189,6 +190,7 @@ const PixelDisplay = (() => {
     else {
       instruments(mode,course,areaName);
       if(showBonus) bonus(course,age);
+      if(mode==='run' && steeringHint) centered(touch.matches?'TAP EITHER SIDE TO STEER':'ARROW KEYS TO STEER',screen.height-safe.bottom-17,bone,1,false,0);
     }
   }
   function fullscreenHint(value) {deniedFull=value; lastKey='';}
