@@ -438,7 +438,13 @@ const Scene = (() => {
       }
       ink(g,southEnd-3,py,1,1,'#bc9e6e'); ink(g,northStart+2,py,1,1,'#bc9e6e');
     }
-    if(roads.length===3) {
+    if(roads.length===3 && roads[2].id==='service') {
+      const start=roads[2].left,end=roads[1].right;
+      if(start>end) {
+        ink(g,end,py,2,1,curb); ink(g,start-2,py,2,1,curb);
+        if(start-end<28 && y%16<2) ink(g,end+2,py,start-end-4,1,'#a7a387');
+      }
+    } else if(roads.length===3) {
       const west=Math.round(roads[1].right),east=Math.round(roads[2].left);
       const width=east-west;
       if(width>3) {
@@ -605,6 +611,13 @@ const Scene = (() => {
   }
 
   function freewayPlaces(g,c,t) {
+    const signY=t.far-18330;
+    if(signY>-20 && signY<TILE+20) {
+      ink(g,84,signY,3,13,'#849085'); ink(g,24,signY,63,2,'#97a598');
+      ink(g,24,signY-11,62,12,'#34584e'); ink(g,24,signY-11,62,1,'#a4b39a');
+      label(g,c.route==='river'?'LOCK ROAD':'FOUNDRY ROAD',27,signY-8,'#e9dcc1');
+      arrow(g,80,signY-6,.55,-.55,'#e9dcc1');
+    }
     if(!Number.isFinite(c.freewayStart)||t.far<c.freewayStart-620) return;
     const sy=y=>t.far-y;
     const starts=c.freewayStart,ends=c.freewayEnd;

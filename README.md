@@ -4,6 +4,8 @@ An endless pixel-art driving game from Spotless057. Your shopping cart has one s
 
 **[Play One Bad Wheel](https://spotless-ai.github.io/one-bad-wheel/)**
 
+Around 1,840 metres, follow the signed right-hand exit for Foundry Road or Lock Road. The service road rejoins the freeway at 2,250 metres. [Send playtest feedback](https://github.com/Spotless-ai/one-bad-wheel/issues).
+
 ## Controls
 
 | Action | Keyboard | Touch or mouse |

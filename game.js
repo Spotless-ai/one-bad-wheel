@@ -24,6 +24,7 @@
   function areaName() {
     if (Course.phase === 'lot') return 'Market lot';
     if (Course.phase === 'exit') return 'Driveway';
+    if (Course.onService) return Course.route==='river'?'Lock Road':'Foundry Road';
     if (Course.distance >= 14400) return Course.route === 'river' ? 'River Works' : 'Freight District';
     if (Course.distance >= Course.freewayStart) return Course.route === 'river' ? 'Riverside Local' : 'Market Express';
     if (Course.route === 'market') return 'Market district';

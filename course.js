@@ -8,6 +8,10 @@ const Course = (() => {
   const exitStart = 2180, gate = 2360, lotEnd = 2490, roadStart = 2520;
   const forkStart = 3600, forkEnd = 4080;
   const freewayStart = 9000, freewayEnd = 12000;
+  const serviceStart=18400, serviceEnd=22500;
+  function serviceOffset(y) {
+    return 108*smooth((y-serviceStart)/640)*smooth((serviceEnd-y)/640);
+  }
   const initialSpeed = 104, lotCruise = 131, accelerationTime = 12;
   const rampLength = (initialSpeed + lotCruise) * accelerationTime / 2;
   const openingTime = accelerationTime + (roadStart - rampLength) / lotCruise;
@@ -126,6 +130,14 @@ const Course = (() => {
   }
   function roads(y) {
     if (y<forkStart) return mainRoad;
+    if (y>serviceStart && y<serviceEnd) {
+      const offset=serviceOffset(y);
+      const x=56+offset;
+      const extra=offset*.36;
+      const lanes=[{x,facing:'up'}];
+      if(extra>28) lanes.push({x:x+extra,facing:'up'});
+      return [...freeway,{id:'service',left:x-26,right:x+26+extra,lanes}];
+    }
     if (y>=freewayEnd) return freeway;
     if (y>=freewayStart) {
       const t=smooth((y-freewayStart)/(freewayEnd-freewayStart));
@@ -187,7 +199,7 @@ const Course = (() => {
   function placeCart(state) {
     Object.assign(game,{x:90,velocity:0,turn:0,distance:0,distanceMetres:0,score:0,bonusTotal:0,
       lastBonus:null,impact:null,elapsed:0,forwardSpeed:initialSpeed,state,phase:'lot',route:null,
-      crashReason:'',cameraX:88});
+      crashReason:'',cameraX:88,onService:false});
     game.lotTraffic=layout.departures.map(d=>({...d}));
     game.traffic.length=0;
     moveDepartures(-2);
@@ -241,8 +253,8 @@ const Course = (() => {
     const occupied=game.traffic.some(other=>other!==car&&Math.abs(other.y-car.y)<160&&
       (Math.abs(other.x-targetX)<48 || other.laneChange));
     if (playerNear || occupied) { car.nextChange=time+1.35+random(); return; }
-    car.laneChange={from:[car.lane,car.branchLane],to:codes[target],start:time,duration:1.2+random()*.55};
-    car.turnSignal=target>current?'right':'left';
+    car.laneChange={from:[car.lane,car.branchLane],to:codes[target],start:time+.55,duration:1.2+random()*.55};
+    car.turnSignal=(target>current)===(car.facing==='up')?'right':'left';
   }
   function addWave() {
     const y=distanceAt(nextEncounter);
@@ -301,6 +313,7 @@ const Course = (() => {
         blendChange=smooth((time-car.laneChange.start)/car.laneChange.duration);
         if (blendChange>=1) {
           [car.lane,car.branchLane]=car.laneChange.to;
+          lane=car.lane; branch=car.branchLane;
           car.changed=true; car.laneChange=null; car.turnSignal=null;
           car.nextChange=time+7+random()*8;
         } else {
@@ -312,7 +325,15 @@ const Course = (() => {
       car.x=blend(from,to,blendChange)+car.offset;
       const slope=(laneX(lane,branch,car.y+1)-laneX(lane,branch,car.y-1))/2;
       car.vx=slope*car.speed;
-      car.angle=Math.atan(slope)+(car.laneChange?(to-from)*6/(car.laneChange.duration*Math.abs(car.speed||1)):0);
+      if (car.lane===3 && car.branchLane===1 && car.model===1) {
+        car.x+=serviceOffset(car.y);
+        car.vx+=(serviceOffset(car.y+1)-serviceOffset(car.y-1))*car.speed/2;
+      }
+      if (car.laneChange) {
+        const p=Math.max(0,Math.min(1,(time-car.laneChange.start)/car.laneChange.duration));
+        car.vx+=(to-from)*6*p*(1-p)/car.laneChange.duration;
+      }
+      car.angle=Math.atan(car.vx/car.speed);
       if (car.y<game.distance-600) game.traffic.splice(i,1);
     }
   }
@@ -401,7 +422,9 @@ const Course = (() => {
     if (game.distance>=forkStart) {
       const paths=roads(game.distance);
       const route=game.route|| (game.x>=-78?'river':'market');
-      const branch=paths.find(r=>r.id===route) || paths.find(r=>r.id==='northbound');
+      const occupied=paths.find(r=>game.x>=r.left && game.x<=r.right);
+      const branch=occupied || paths.find(r=>r.id===route) || paths.find(r=>r.id==='northbound');
+      game.onService=branch.id==='service';
       let center=(branch.left+branch.right)/2;
       if (route==='market' && game.distance>=freewayStart && game.distance<freewayEnd) {
         center=blend(-180,center,smooth((game.distance-freewayStart)/460));
@@ -412,7 +435,7 @@ const Course = (() => {
       }
       pan=blend(-120,center,smooth((game.distance-forkStart)/280));
       const follow=.73*smooth((game.distance-freewayStart)/(freewayEnd-freewayStart));
-      pan=blend(pan,game.x,follow);
+      pan=branch.id==='southbound' || game.onService ? game.x : blend(pan,game.x,follow);
     }
     const targetCameraX=Math.max(game.x-78,Math.min(game.x+78,pan));
     game.cameraX+= (targetCameraX-game.cameraX)*Math.min(1,dt*8);
