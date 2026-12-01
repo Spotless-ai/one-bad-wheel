@@ -80,16 +80,24 @@ const Scene = (() => {
     }
   }
 
-  function car(g, cx, cy, color, facing = 'up', model = 0, angle = 0, impact = null, signal = false) {
+  function car(g, cx, cy, color, facing = 'up', model = 0, angle = 0, impact = null, signal = false, patrol=null, time=0) {
     const trim = mix(color, '#192a33', .4);
     const lit = mix(color, '#ebdfae', .34);
     const body = model % 3, stretch = body === 2 ? 2 : 0;
+    const pulse=time%1.1;
+    const red=patrol?.lights && (pulse<.11 || pulse>.18 && pulse<.29);
+    const blue=patrol?.lights && (pulse>.55 && pulse<.66 || pulse>.74 && pulse<.85);
     g.save();
     g.translate(Math.round(cx), Math.round(cy));
     g.save(); g.translate(2,3); g.rotate(angle);
     bevel(g, -10, -21, 23, 43 + stretch, 3, '#293439');
     g.restore();
     g.rotate(angle + (facing === 'down' ? Math.PI : 0));
+    if(red || blue) {
+      const edge=red?-18:10;
+      ink(g,edge,-7,8,4,red?'#654b4c':'#455c71');
+      ink(g,edge+2,-6,5,2,red?'#855855':'#57768d');
+    }
     if (impact) {
       // Cut a kink out of the actual struck panel (the ground shows through).
       g.beginPath(); g.rect(-18,-28,36,56);
@@ -143,6 +151,20 @@ const Scene = (() => {
     ink(g, -8, 16 + stretch, 2, 1, '#e59a70'); ink(g, 6, 16 + stretch, 2, 1, '#e59a70');
     ink(g, -2, 18 + stretch, 5, 2, '#ccbf99');
     ink(g, -5, 20 + stretch, 11, 1, '#596664');
+    if(patrol) {
+      ink(g,-9,-4,3,13,'#b5bbaf');ink(g,8,-4,2,13,'#b5bbaf');
+      ink(g,-6,-4,13,11,'#cad0c4');label(g,'7',-1,-1,'#45505b');
+      ink(g,-8,-6,16,3,'#202c34');
+      ink(g,-7,-6,6,2,red?'#ff7b65':'#8e4e50');ink(g,1,-6,6,2,blue?'#8bcbff':'#456884');
+      if(red || blue) {
+        const lens=red?-7:1;
+        ink(g,lens,-7,6,1,red?'#d66958':'#6697bd');
+        ink(g,lens+1,-6,3,1,red?'#ffe1be':'#e1f5ff');
+        ink(g,red?-8:6,-9,3,2,red?'#c58d7c':'#8dabbc');
+      }
+      ink(g,-8,-20,16,1,'#212c30');ink(g,-6,-22,2,4,'#677375');ink(g,4,-22,2,4,'#677375');
+      if(patrol.phase==='brake') {ink(g,-8,17,4,2,'#fd745a');ink(g,5,17,4,2,'#fd745a');}
+    }
     if (signal) {
       const side = signal < 0 ? -9 : 7;
       ink(g,side,-18,3,2,'#f3bd65'); ink(g,side,16+stretch,3,2,'#f3bd65');
@@ -396,6 +418,10 @@ const Scene = (() => {
     riverBank(g,highwayBank(c,y,right),py,t.left+TILE);
     ink(g,left-westWidth,py,westWidth,1,shoulder);
     ink(g,right,py,eastWidth,1,shoulder);
+    if(y>12010 && y<14450) {
+      const apron=Math.round(34*eased((y-12010)/100)*eased((14450-y)/120));
+      ink(g,right,py,apron,1,'#555f60');ink(g,left-apron,py,apron,1,'#555f60');
+    }
     if(y%45===0) {
       ink(g,left-13,py,12,1,mix('#7c887d','#5e6b66',tint));
       ink(g,right+2,py,11,1,mix('#7c887d','#5e6b66',tint));
@@ -633,16 +659,18 @@ const Scene = (() => {
       const wy=starts+offset;
       if(wy<t.near-40||wy>t.far+40) continue;
       const roads=c.roads(wy),west=Math.round(roads[0].left),east=Math.round(roads[roads.length-1].right);
-      gantry(g,west-9,sy(wy),true); gantry(g,east+6,sy(wy+8),false);
+      const setback=wy>12010 && wy<14450?34:0;
+      gantry(g,west-9-setback,sy(wy),true); gantry(g,east+6+setback,sy(wy+8),false);
     }
     for(let k=Math.floor((t.near-170)/340);k<=Math.ceil((t.far+170)/340);k++) {
       const wy=k*340+45;
       if(wy<starts+240) continue;
       const roads=c.roads(wy),left=Math.round(roads[0].left),right=Math.round(roads[roads.length-1].right);
       const y=sy(wy),dy=k%2===0?0:14;
-      lightMast(g,left-12,y,1); lightMast(g,right+12,y+dy,-1);
+      const setback=wy>12010 && wy<14530?34:0;
+      lightMast(g,left-12-setback,y,1); lightMast(g,right+12+setback,y+dy,-1);
       grate(g,left-8,y+15,4,12); grate(g,right+5,y+dy+15,4,12);
-      if(k%4===1) gantry(g,right+6,y+82,false);
+      if(k%4===1) gantry(g,right+6+setback,y+82,false);
       if(k%4===3) tree(g,left-54,y-57,k+6);
       if(k%5===0) {
         const bank=highwayBank(c,wy,right);
@@ -994,7 +1022,6 @@ const Scene = (() => {
   function cart(g,x,y,c,angle=c.turn,broken=false) {
     const rolling=c.state==='run';
     const shimmy=rolling ? Math.sin(c.elapsed*28)*.75+Math.sin(c.elapsed*13)*.25 : .6;
-    const skew=shimmy>.38?1:shimmy<-.38?-1:0;
     const wheelX=6, wheelY=-7;
     g.save(); g.translate(Math.round(x),Math.round(y));
     g.rotate(Math.round(angle*28)/28);
@@ -1014,8 +1041,17 @@ const Scene = (() => {
     ink(g,-7,-9,2,5,'#17252a');
     ink(g,-7,6,2,5,'#17252a'); ink(g,5,6,2,5,'#17252a');
     if(!broken) {
-      ink(g,5,-9,2,5,'#1c292d');
-      ink(g,6+(skew===1?1:0),-8,1,2,'#414f50');
+      // The swivel pin stays bolted under the front lip. The trailing tire
+      // sweeps around that pin and is partly hidden by the basket drawn next.
+      const swivel=rolling?.32+shimmy*.52:.24;
+      g.save();g.translate(5,-8);g.rotate(-swivel);
+      ink(g,0,0,2,3,'#788a82');ink(g,1,0,2,5,'#1d282b');
+      ink(g,2,2,1,2,'#495454');g.restore();
+    }
+    ink(g,-5,8,1,5,'#718480');ink(g,5,8,1,5,'#718480');
+    ink(g,-5,12,11,1,'#899994');
+    if(c.spilledOrange===null && !broken) {
+      bevel(g,1,8,4,5,1,'#bd763e');ink(g,2,11,2,1,'#de9b54');
     }
     if(broken) {
       // The leading corner folds inward where the caster tears out.
@@ -1057,7 +1093,7 @@ const Scene = (() => {
   }
 
   function tornCaster(g,x,y,c,t,motion) {
-    const a=c.turn, baseX=x+8*Math.cos(a)+7*Math.sin(a), baseY=y+8*Math.sin(a)-7*Math.cos(a);
+    const a=c.turn, baseX=x+5*Math.cos(a)+8*Math.sin(a), baseY=y+5*Math.sin(a)-8*Math.cos(a);
     const flight=Math.max(0,Math.min(1,(t-.09)/.74));
     const progress=1-(1-flight)*(1-flight);
     const side=motion.nx<0?-1:1;
@@ -1137,7 +1173,7 @@ const Scene = (() => {
       const coast=impact ? (struck?.34*(1-Math.exp(-4*Math.max(0,crashSeconds-.06))):Math.min(2,crashSeconds)*.55) : 0;
       const signal=v.turnSignal&&Math.floor((c.elapsed+crashSeconds)*3)%2===0?(v.turnSignal==='left'?-1:1):0;
       car(g,x+(struck?motion.nx*jolt:0)+(v.vx||0)*coast,y+(struck?motion.ny*jolt:0)-(v.vy||v.speed||0)*coast,
-        v.color,face,v.model??(index%3),angle,damage,signal);
+        v.color,face,v.model??(index%3),angle,damage,signal,v===c.patrol?v:null,c.elapsed+crashSeconds);
     }
     if(c.distance<c.lotEnd+height) {
       c.parked.forEach(actor);
@@ -1145,6 +1181,7 @@ const Scene = (() => {
       if(c.lotTraffic) c.lotTraffic.forEach(actor);
     }
     c.traffic.forEach(actor);
+    if(c.patrol && c.patrol.phase!=='gone') actor(c.patrol,0);
     // The loose orange rolls out on the turn. Its shadow stays on the asphalt.
     const fruit=c.spilledOrange;
     if(fruit && c.distance<height+160) {
@@ -1156,9 +1193,6 @@ const Scene = (() => {
     }
     cart(g,c.x-left+(motion?motion.dx:0),anchor+(motion?motion.dy:0),c,
       c.turn+(motion?motion.spin:0),broken);
-    if(!fruit && !impact) {
-      bevel(g,c.x-left+1,anchor-3,4,4,1,'#bf783d'); ink(g,c.x-left+2,anchor-3,2,1,'#e3aa61');
-    }
     if(impact) fragments(g,impact.x-left,far-impact.y,impact,crashSeconds,motion);
     if(broken) tornCaster(g,c.x-left,anchor,c,crashSeconds,motion);
     // The sign is mounted over the two approach lanes; traffic passes underneath.

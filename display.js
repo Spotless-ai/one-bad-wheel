@@ -145,7 +145,7 @@ const PixelDisplay = (() => {
   }
   function afterRun(course,best) {
     const h=screen.height, size=screen.width>250?3:2, y=Math.round(h*.29);
-    centered('WRECKED',y,bone,size,true,.35);
+    centered(course.impact?.vehicleId==='highway-patrol'?'STOPPED':'WRECKED',y,bone,size,true,.35);
     centered(course.score+' PTS',y+size*7+10,red,2,true,.37);
     centered('BEST '+best,y+size*7+31,silver,1);
     centered(touch.matches?'TAP TO RETRY':'SPACE TO RETRY',y+size*7+50,bone,1);

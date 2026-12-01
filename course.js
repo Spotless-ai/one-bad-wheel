@@ -210,7 +210,7 @@ const Course = (() => {
   function placeCart(state) {
     Object.assign(game,{x:133,velocity:-116,turn:-.84,distance:0,distanceMetres:0,score:0,bonusTotal:0,
       lastBonus:null,impact:null,elapsed:0,forwardSpeed:initialSpeed,state,phase:'lot',route:null,
-      crashReason:'',cameraX:132,onService:false,spilledOrange:null});
+      crashReason:'',cameraX:132,onService:false,spilledOrange:null,patrol:null});
     game.lotTraffic=layout.departures.map(d=>({...d}));
     for(const car of game.parked) {car.close=false;car.bonusAwarded=false;}
     game.traffic.length=0;
@@ -243,7 +243,8 @@ const Course = (() => {
     return randomState/4294967296;
   }
   function addTraffic(lane,time,branchLane=0) {
-    const speed=laneSpeeds[lane], n=carNumber++;
+    const base=laneSpeeds[lane], pace=smooth((distanceAt(time)-forkEnd)/2600);
+    const speed=base+Math.sign(base)*35*pace, n=carNumber++;
     game.traffic.push({id:'street-'+n,model:Math.floor(random()*3),lane,branchLane,
       district:lane===3?'river':'market',offset:Math.round(random()*4-2),x:0,y:0,speed,vy:speed,
       vx:0,angle:0,encounterTime:time,encounterY:distanceAt(time),color:colors[Math.floor(random()*6)],
@@ -270,13 +271,15 @@ const Course = (() => {
       (Math.abs(other.x-targetX)<48 || other.laneChange));
     if (playerNear || occupied) { car.nextChange=time+1.35+random(); return; }
     // Length in world pixels sets the steering angle for both slow and fast cars.
-    const length=4.4*Math.abs(targetX-freewayPosition(codes[current],car.y));
-    if(riverside && time+.85+length/Math.abs(car.speed)>car.encounterTime-.5) return;
-    car.laneChange={from:codes[current],to:codes[target],start:time+.85,duration:length/Math.abs(car.speed)};
+    const duration=2.35+random()*.55;
+    if(riverside && car.y+car.speed*(duration+.7)>freewayStart-120) return;
+    car.laneChange={from:codes[current],to:codes[target],start:time+.7,duration};
     car.turnSignal=(target>current)===(car.facing==='up')?'right':'left';
   }
   function addWave() {
     const y=distanceAt(nextEncounter);
+    // A break between packs gives the cruiser room to come off the shoulder.
+    if(y>=12870 && y<14350) { nextEncounter+=.8; return; }
     if (!streetWaves) {
       addTraffic(Math.floor(random()*4),nextEncounter);
       nextEncounter+=2.25+random()*.8;
@@ -325,7 +328,7 @@ const Course = (() => {
       car.y=car.encounterY+car.speed*(time-car.encounterTime);
       // Change while the car is approaching, where its indicator and lateral
       // move are readable. A change after encounter would happen off screen.
-      if (!car.nextChange) car.nextChange=car.encounterTime-(car.y<freewayStart?9.8:3.4)-random()*2.2;
+      if (!car.nextChange) car.nextChange=car.encounterTime-2.3-random()*1.4;
       maybeBeginLaneChange(car,time);
       let lane=car.lane, branch=car.branchLane, blendChange=0;
       if (car.laneChange) {
@@ -352,7 +355,7 @@ const Course = (() => {
         const p=Math.max(0,Math.min(1,(time-car.laneChange.start)/car.laneChange.duration));
         car.vx+=(to-from)*6*p*(1-p)/car.laneChange.duration;
       }
-      car.angle=Math.atan(car.vx/car.speed);
+      car.angle=Math.atan2(car.vx*Math.sign(car.speed),Math.abs(car.speed));
       if (car.y<game.distance-600) game.traffic.splice(i,1);
     }
   }
@@ -438,6 +441,48 @@ const Course = (() => {
       // marker never arrives after the car has vanished below the camera.
     }
   }
+  function movePatrol(dt) {
+    const d=game.distance,station=12180;
+    if(d<station-650) return;
+    if(!game.patrol) {
+      const west=game.x<-142,shoulder=west?-366:98;
+      game.patrol={id:'highway-patrol',phase:'parked',x:shoulder,y:station,shoulder,west,
+        color:'#35424c',model:0,facing:'up',speed:0,vy:0,vx:0,angle:0,lights:false};
+    }
+    const p=game.patrol;
+    if(p.phase==='gone') return;
+    if(p.phase==='parked') {
+      if(d<p.y+12) return;
+      p.phase='pursuit';p.lights=true;p.trigger=game.elapsed;
+    }
+    const lead=p.y-d,age=game.elapsed-p.trigger;
+    let targetX=p.shoulder,targetSpeed=game.forwardSpeed+78;
+    if(p.phase==='pursuit' && lead>100) {
+      const road=freeway[p.west?0:1];
+      const aim=Math.max(road.left+16,Math.min(road.right-16,game.x+game.velocity*.28));
+      // Commit to one interception line only when the traffic gap is long enough.
+      const clear=game.traffic.every(v=>v.x<Math.min(aim,p.x)-24 || v.x>Math.max(aim,p.x)+24 ||
+        v.y<p.y-55 || v.y>p.y+52+2.2*(game.forwardSpeed-v.speed));
+      if(clear) {p.phase='intercept';p.aim=aim;p.commit=game.elapsed;}
+      else targetSpeed=game.forwardSpeed+Math.max(-20,Math.min(20,(115-lead)*.8));
+    }
+    if(p.phase==='intercept') {
+      targetX=p.aim;
+      targetSpeed=game.forwardSpeed+(100-lead)*.65;
+      if(Math.abs(p.x-p.aim)<7 || game.elapsed-p.commit>2.15) p.phase='brake';
+    }
+    if(p.phase==='brake') {targetX=p.aim;targetSpeed=game.forwardSpeed*.56;}
+    if(age>11 || (p.phase==='brake' && lead< -47)) p.phase='escaped';
+    if(p.phase==='escaped') {targetX=p.shoulder;targetSpeed=game.forwardSpeed*.46;}
+    const accel=targetSpeed>p.speed?84:100;
+    p.speed+=Math.max(-accel*dt,Math.min(accel*dt,targetSpeed-p.speed));
+    const lateralLimit=Math.min(106,p.speed*.56);
+    const desired=Math.max(-lateralLimit,Math.min(lateralLimit,(targetX-p.x)*2.8));
+    p.vx+=Math.max(-142*dt,Math.min(142*dt,desired-p.vx));
+    p.x+=p.vx*dt;p.y+=p.speed*dt;p.vy=p.speed;
+    p.angle=Math.atan2(p.vx,Math.max(1,p.speed));
+    if(p.phase==='escaped' && p.y<d-300) p.phase='gone';
+  }
   function advance(dt,direction) {
     game.elapsed+=dt;
     const t=game.elapsed,roadTime=t-openingTime;
@@ -448,13 +493,14 @@ const Course = (() => {
       lotCruise+roadGain*Math.min(1,roadTime/roadRampTime)+
       freewayGain*Math.min(1,Math.max(0,(roadTime-freewayTime)/freewayRampTime));
     game.phase=game.distance<exitStart?'lot':game.distance<roadStart?'exit':'road';
-    moveTraffic(t); moveDepartures(t);
+    moveTraffic(t); moveDepartures(t); movePatrol(dt);
     const desired=132*direction+17+6*Math.sin(t*9);
     game.velocity+=(desired-game.velocity)*(direction===0?2.8:2.15)*dt;
     game.x+=game.velocity*dt;
     game.turn=blend(Math.atan2(game.velocity,game.forwardSpeed),game.velocity/250,smooth(t/1.2));
     if(!game.spilledOrange && t>=.24) {
-      game.spilledOrange={x:game.x+5,y:game.distance,time:t,vx:game.velocity*.32};
+      const ca=Math.cos(game.turn),sa=Math.sin(game.turn);
+      game.spilledOrange={x:game.x+3*ca-11*sa,y:game.distance-3*sa-11*ca,time:t,vx:game.velocity*.32};
     }
     if (game.distance>=forkStart+12 && !game.route) game.route=game.x<-78?'market':'river';
     let pan=132-44*smooth(game.distance/160)-208*smooth((game.distance-2070)/475);
@@ -476,7 +522,11 @@ const Course = (() => {
       const follow=.73*smooth((game.distance-freewayStart)/(freewayEnd-freewayStart));
       pan=branch.id==='southbound' || game.onService ? game.x : blend(pan,game.x,follow);
     }
-    const targetCameraX=Math.max(game.x-78,Math.min(game.x+78,pan));
+    if(game.patrol?.phase==='parked') {
+      const reveal=smooth((game.distance-11650)/300);
+      pan=blend(pan,(game.x+game.patrol.x)*.5,reveal);
+    }
+    const targetCameraX=Math.max(game.x-88,Math.min(game.x+88,pan));
     game.cameraX+= (targetCameraX-game.cameraX)*Math.min(1,dt*8);
     if (!fitsPavement(game.distance+6) || !fitsPavement(game.distance-6)) {
       contact('curb',null,0,0);return;
@@ -486,6 +536,9 @@ const Course = (() => {
     }
     for (const car of game.lotTraffic) { checkCar(car,'lotTraffic'); if (game.state==='crash') return; }
     for (const car of game.traffic) { checkCar(car,'traffic'); if (game.state==='crash') return; }
+    if(game.patrol?.lights && game.patrol.phase!=='gone') {
+      checkCar(game.patrol,'traffic'); if(game.state==='crash') return;
+    }
     settlePasses(game.lotTraffic);
     settlePasses(game.traffic);
     game.score=game.distanceMetres+game.bonusTotal;

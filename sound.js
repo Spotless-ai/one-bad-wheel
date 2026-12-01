@@ -4,7 +4,7 @@ const WheelSound = (() => {
   const setting = 'one-bad-wheel.audio.v1';
   let enabled = true;
   try { enabled = localStorage.getItem(setting) !== 'off'; } catch { /* Use the default. */ }
-  let ctx, master, tire, air, traffic, engine, engineLevel, pan;
+  let ctx, master, tire, air, traffic, engine, engineLevel, pan, siren, sirenLevel;
   let nextMix = 0, nextSeam = 0;
   let catches = [], strikes = {};
 
@@ -60,6 +60,8 @@ const WheelSound = (() => {
     engine=ctx.createOscillator(); engine.type='sine'; engine.frequency.value=64;
     engineLevel=ctx.createGain(); engineLevel.gain.value=0;
     engine.connect(engineLevel).connect(pan); engine.start();
+    siren=ctx.createOscillator(); siren.type='triangle';sirenLevel=ctx.createGain();
+    sirenLevel.gain.value=0;siren.connect(sirenLevel).connect(master);siren.start();
     catches=Array.from({length:4},(_,i) => clip(.085,t => {
       const envelope=Math.exp(-t*(70+i*8))*Math.min(1,t/.002);
       return ((Math.random()*2-1)*.16+Math.sin(t*2*Math.PI*(670+i*83))*.17
@@ -86,7 +88,7 @@ const WheelSound = (() => {
   }
   function silence() {
     if(!ctx || !engineLevel) return;
-    for(const param of [tire.level,air.level,traffic.level,engineLevel.gain])
+    for(const param of [tire.level,air.level,traffic.level,engineLevel.gain,sirenLevel.gain])
       param.setTargetAtTime(0,ctx.currentTime,.026);
     nextMix=0;
   }
@@ -100,6 +102,10 @@ const WheelSound = (() => {
     if(!enabled || !ctx || ctx.state!=='running' || ctx.currentTime<nextMix) return;
     const now=ctx.currentTime;
     nextMix=now+.045;
+    const p=c.patrol, audible=p?.lights && p.phase!=='gone';
+    const proximity=audible?Math.max(0,1-Math.hypot(p.x-c.x,p.y-c.distance)/430):0;
+    if(audible) siren.frequency.setTargetAtTime(590+205*Math.sin((c.elapsed-p.trigger)*3.9),now,.06);
+    sirenLevel.gain.setTargetAtTime(.07*proximity,now,.12);
     const speed=Math.min(1,c.forwardSpeed/165), skid=Math.min(1,Math.abs(c.velocity)/165);
     tire.level.setTargetAtTime(.23+speed*.22,now,.07);
     tire.frequency.setTargetAtTime(290+speed*240+skid*110,now,.10);
