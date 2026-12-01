@@ -245,25 +245,32 @@ const Course = (() => {
     game.traffic.push({id:'street-'+n,model:Math.floor(random()*3),lane,branchLane,
       district:lane===3?'river':'market',offset:Math.round(random()*4-2),x:0,y:0,speed,vy:speed,
       vx:0,angle:0,encounterTime:time,encounterY:distanceAt(time),color:colors[Math.floor(random()*6)],
-      facing:speed<0?'down':'up'});
+      mergeCandidate:n%5===2 || n%11===4,facing:speed<0?'down':'up'});
   }
   function freewayCodes(facing) {
     return facing==='down' ? [[6,0],[5,0],[0,0],[1,0]] : [[2,0],[4,0],[3,0],[3,1]];
   }
   function freewayPosition(code,y) { return laneX(code[0],code[1],y); }
   function maybeBeginLaneChange(car,time) {
-    if (car.facing!=='down' || car.laneChange || car.changed || car.y<freewayEnd+160 || time<car.nextChange) return;
-    const codes=freewayCodes(car.facing);
+    if (!car.mergeCandidate || car.laneChange || car.changed || time<car.nextChange || time>car.encounterTime-.7) return;
+    const riverside=car.lane===3 && car.y>forkEnd+340 && car.y<freewayStart-400;
+    if (!riverside && car.y<freewayEnd+380) return;
+    // Keep exit traffic on its ramp through the fork and taper.
+    if(car.y>serviceStart-500 && car.y<serviceEnd+500) return;
+    const codes=riverside?[[3,0],[3,1]]:freewayCodes(car.facing);
     const current=codes.findIndex(([lane,branch])=>lane===car.lane&&branch===car.branchLane);
     if (current<0) return;
-    const direction=random()<.5?-1:1, target=Math.max(0,Math.min(codes.length-1,current+direction));
-    if (target===current) { car.nextChange=time+1.1; return; }
+    const direction=current===0?1:current===codes.length-1?-1:random()<.5?-1:1;
+    const target=current+direction;
     const targetX=freewayPosition(codes[target],car.y);
-    const playerNear=Math.abs(car.y-game.distance)<380 && Math.abs(targetX-game.x)<65;
+    const playerNear=Math.abs(car.y-game.distance)<135 && Math.abs(targetX-game.x)<36;
     const occupied=game.traffic.some(other=>other!==car&&Math.abs(other.y-car.y)<160&&
       (Math.abs(other.x-targetX)<48 || other.laneChange));
     if (playerNear || occupied) { car.nextChange=time+1.35+random(); return; }
-    car.laneChange={from:[car.lane,car.branchLane],to:codes[target],start:time+.55,duration:1.2+random()*.55};
+    // Length in world pixels sets the steering angle for both slow and fast cars.
+    const length=4.4*Math.abs(targetX-freewayPosition(codes[current],car.y));
+    if(riverside && time+.85+length/Math.abs(car.speed)>car.encounterTime-.5) return;
+    car.laneChange={from:codes[current],to:codes[target],start:time+.85,duration:length/Math.abs(car.speed)};
     car.turnSignal=(target>current)===(car.facing==='up')?'right':'left';
   }
   function addWave() {
@@ -316,7 +323,7 @@ const Course = (() => {
       car.y=car.encounterY+car.speed*(time-car.encounterTime);
       // Change while the car is approaching, where its indicator and lateral
       // move are readable. A change after encounter would happen off screen.
-      if (!car.nextChange) car.nextChange=car.encounterTime-1.8-random()*1.5;
+      if (!car.nextChange) car.nextChange=car.encounterTime-(car.y<freewayStart?9.8:3.4)-random()*2.2;
       maybeBeginLaneChange(car,time);
       let lane=car.lane, branch=car.branchLane, blendChange=0;
       if (car.laneChange) {

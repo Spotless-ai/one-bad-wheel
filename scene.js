@@ -171,9 +171,9 @@ const Scene = (() => {
 
   function tree(g, x, y, seed) {
     const warm = hash(seed) % 3 === 0;
-    const shade = warm ? '#4d6254' : '#485f55';
-    const leaf = warm ? '#667b60' : '#607966';
-    const light = warm ? '#80916c' : '#79917a';
+    const shade = warm ? '#414e44' : '#394d48';
+    const leaf = warm ? '#657050' : '#566e5a';
+    const light = warm ? '#919264' : '#849677';
     // A single stepped canopy and its offset shadow read at the scale of the cars.
     bevel(g, x - 8, y - 5, 24, 20, 6, '#506455');
     ink(g, x + 2, y + 6, 3, 6, '#545e4e');
@@ -183,6 +183,10 @@ const Scene = (() => {
     bevel(g, x - 11, y - 8, 9, 8, 2, light);
     bevel(g, x - 6, y - 12, 9, 8, 2, light);
     ink(g, x - 7, y - 10, 3, 1, '#91a185');
+    const lean=hash(seed,8)%6-3;
+    bevel(g,x+lean+3,y-10,9,8,3,leaf);
+    trace(g,x+lean-8,y-5,x+lean-4,y-7,light);
+    ink(g,x+lean-2,y-5,3,2,light);
     ink(g, x - 2, y + 2, 4, 1, shade);
     ink(g, x + 5, y - 2, 2, 1, shade);
   }
@@ -208,7 +212,7 @@ const Scene = (() => {
   function building(g,x,y,w,h,seed,name) {
     const roofs=['#9d9e89','#a19a83','#8b9690','#b0a28c'];
     const awnings=['#97765d','#6c8983','#ab725d','#858857'];
-    const id=hash(seed), roof=roofs[id%4], awning=awnings[(id>>>3)%4];
+    const id=hash(seed), roof=roofs[id%4], awning=name==='MARKET'?'#995c48':awnings[(id>>>3)%4];
     const front=y+h-15;
     ink(g,x+5,y+7,w+2,h+2,'#4d5850');
     ink(g,x,front-3,w,21,'#666c60');
@@ -232,13 +236,14 @@ const Scene = (() => {
       bevel(g,x+w-41,y+13,26,13,2,'#707f7b');
       for(let p=0;p<3;p++) { ink(g,x+w-38+p*7,y+15,6,8,'#91a8a1'); ink(g,x+w-37+p*7,y+15,4,2,'#b6c3b1'); }
     }
+    ink(g,x,front+3,w,4,'#4e514b');
     ink(g,x-1,front-3,w+2,6,awning);
     for (let p=x+2;p<x+w-3;p+=8) ink(g,p,front-3,4,6,mix(awning,'#d6c8a0',.43));
     ink(g,x-1,front+3,w+2,2,mix(awning,'#334b4d',.45));
     if (name) {
       const width=name.length*4+7, signX=x+Math.floor((w-width)/2);
       ink(g,signX+1,front-14,width,10,'#687168');
-      ink(g,signX,front-15,width,10,'#405c5b'); ink(g,signX,front-15,width,1,'#b6b8a0');
+      ink(g,signX,front-15,width,10,'#344e4c'); ink(g,signX,front-15,width,1,'#b6b8a0');
       label(g,name,signX+4,front-12,'#eadfbb');
     }
   }
@@ -393,7 +398,7 @@ const Scene = (() => {
       const l=Math.round(r.left),rr=Math.round(r.right);
       if(rr<=l) continue;
       const approach=r.id==='river'?'#424d50':'#3a454a';
-      const finished=c.route==='market'?'#4c4e4c':'#46535a';
+    const finished=c.route==='market'?'#49474b':'#414e57';
       ink(g,l,py,rr-l,1,mix(mix(approach,'#40494e',tint),finished,destTone));
       for(let i=1;i<r.lanes.length;i++) {
         const a=r.lanes[i-1],b=r.lanes[i];
@@ -547,7 +552,7 @@ const Scene = (() => {
     }
     for(let block=Math.floor((t.near-LATE_DISTRICT-170)/534);block<=Math.ceil((t.far-LATE_DISTRICT+170)/534);block++) {
       if(block<0) continue;
-      const wy=LATE_DISTRICT+156+block*534,y=sy(wy),style=block%4,right=vergeAt(wy);
+      const wy=LATE_DISTRICT+156+block*534+(hash(block,9)%79),y=sy(wy),style=hash(block,43)%6,right=vergeAt(wy);
       if(river) {
         const bank=highwayBank(c,wy,right),x=Math.round(bank+4);
         if(style===0) {
@@ -580,7 +585,7 @@ const Scene = (() => {
             const xx=x+7+crate*11;ink(g,xx+1,y+42,10,9,'#716756');
             ink(g,xx,y+40,9,9,'#ad936f');trace(g,xx,y+41,xx+7,y+47,'#89765c');
           }
-        } else {
+        } else if(style===1||style===4) {
           // A short run of weathered freight wagons on the siding.
           const rail=right+25+Math.round(270*(1-eased((wy-LATE_DISTRICT)/640))**2+5*Math.sin(wy/168));
           for(let wagon=0;wagon<2;wagon++) {
@@ -721,6 +726,58 @@ const Scene = (() => {
       }
     }
     const forkEnd=c.forkEnd;
+    // The block between the market frontage and the levee has a single
+    // fenced half-court. Repairs in the asphalt follow its original key.
+    const courtY=sy(5750);
+    if(courtY>-100 && courtY<TILE+20) {
+      const x=-90,y=courtY;
+      ink(g,x-12,y+65,14,12,'#959481');
+      ink(g,x-8,y+65,1,12,'#777c72');
+      ink(g,x+3,y+4,78,85,'#4a544c'); ink(g,x,y,78,85,'#74756a');
+      ink(g,x+3,y+3,72,78,'#585c5b');
+      ink(g,x+9,y+8,60,1,'#b1ab90'); ink(g,x+9,y+8,1,65,'#a6a58e');
+      ink(g,x+68,y+8,1,65,'#aba994'); ink(g,x+9,y+72,60,1,'#aca992');
+      ink(g,x+29,y+9,20,24,'#8a6658');
+      for(const xx of [28,49]) ink(g,x+xx,y+9,1,25,'#c2b898');
+      trace(g,x+28,y+34,x+33,y+40,'#bcb198'); ink(g,x+34,y+40,10,1,'#bcb198');
+      trace(g,x+44,y+40,x+49,y+34,'#bcb198');
+      ink(g,x+38,y+3,2,11,'#323d3e'); ink(g,x+31,y+10,16,2,'#c6c1a7');
+      bevel(g,x+36,y+12,6,5,1,'#b97653');ink(g,x+37,y+13,4,2,'#4d5350');
+      for(let p=0;p<78;p+=13) ink(g,x+p,y-1,2,5,'#4d5b55');
+      ink(g,x,y,78,1,'#9aa599'); surfaceWear(g,x+60,y+51,6);
+    }
+    const blockY=sy(5820);
+    if(blockY>-190 && blockY<TILE+20) {
+      // Across from the court: a corner lunch counter, back steps and a service alley.
+      const x=-375,y=blockY;
+      ink(g,x-4,y-4,107,177,'#939184');
+      building(g,x,y,88,67,83,'LUNCH');
+      ink(g,x+7,y+48,69,6,'#994f3f');
+      for(let p=0;p<68;p+=10) ink(g,x+7+p,y+48,4,5,'#c8a184');
+      ink(g,x+7,y+54,69,2,'#664d4a');
+      ink(g,x,y+79,97,15,'#59595b');
+      ink(g,x+5,y+97,85,64,'#675854');
+      ink(g,x+7,y+99,81,49,'#7e7572');
+      for(let p=0;p<3;p++) {
+        ink(g,x+11+p*23,y+108,15,24,'#645f60');
+        ink(g,x+10+p*23,y+106,15,22,'#4b5960');
+        ink(g,x+11+p*23,y+107,13,1,'#bab2a0');
+        for(let k=0;k<3;k++) ink(g,x+11+p*23,y+109+k*6,13,2,'#79878a');
+      }
+      for(let step=0;step<4;step++) ink(g,x+64,y+158+step*2,17,1,'#a09a86');
+    }
+    // A tied-up skiff belongs to the boathouse landing.
+    const boatY=sy(forkEnd+410)+65;
+    if(boatY>-30 && boatY<TILE+20) {
+      trace(g,227,boatY-11,231,boatY-4,'#b5ac8b');
+      for(let row=0;row<23;row++){
+        const half=Math.min(5,2+Math.floor(row/2),2+Math.floor((22-row)/2));
+        ink(g,232-half,boatY-5+row,half*2+1,1,'#364e51');
+        ink(g,232-half,boatY-6+row,half*2,1,'#aa7058');
+        if(row>2&&row<20) ink(g,233-half,boatY-6+row,half*2-3,1,'#655e50');
+      }
+      for(const yy of [1,9]) ink(g,229,boatY+yy,6,2,'#b49a76');
+    }
     for(let i=Math.floor((t.near-300)/290);i<=Math.ceil(t.far/290);i++) {
       const wy=i*290+hash(i,2)%130;
       if(wy<forkEnd+12||wy>=c.freewayStart-95) continue;
