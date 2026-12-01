@@ -7,6 +7,7 @@ const WheelSound = (() => {
   let ctx, master, tire, air, traffic, engine, engineLevel, pan, siren, sirenLevel, backupSiren, backupLevel;
   let nextMix = 0, nextSeam = 0;
   let catches = [], strikes = {};
+  let rotor;
 
   function clip(seconds, sample) {
     const buffer = ctx.createBuffer(1,Math.ceil(seconds*ctx.sampleRate),ctx.sampleRate);
@@ -54,6 +55,10 @@ const WheelSound = (() => {
     const noise=clip(2.5,() => Math.random()*2-1);
     tire=noiseVoice(noise,'lowpass',430,.58,master);
     air=noiseVoice(noise,'bandpass',1200,.39,master);
+    const blades=ctx.createGain(),beat=ctx.createOscillator(),depth=ctx.createGain();
+    blades.gain.value=.58;blades.connect(master);beat.frequency.value=13;depth.gain.value=.40;
+    beat.connect(depth).connect(blades.gain);beat.start();
+    rotor=noiseVoice(noise,'lowpass',420,1.1,blades);
     pan=ctx.createStereoPanner?ctx.createStereoPanner():ctx.createGain();
     pan.connect(master);
     traffic=noiseVoice(noise,'lowpass',850,.56,pan);
@@ -91,7 +96,7 @@ const WheelSound = (() => {
   }
   function silence() {
     if(!ctx || !engineLevel) return;
-    for(const param of [tire.level,air.level,traffic.level,engineLevel.gain,sirenLevel.gain,backupLevel.gain])
+    for(const param of [tire.level,air.level,rotor.level,traffic.level,engineLevel.gain,sirenLevel.gain,backupLevel.gain])
       param.setTargetAtTime(0,ctx.currentTime,.026);
     nextMix=0;
   }
@@ -105,6 +110,8 @@ const WheelSound = (() => {
     if(!enabled || !ctx || ctx.state!=='running' || ctx.currentTime<nextMix) return;
     const now=ctx.currentTime;
     nextMix=now+.045;
+    const overhead=c.air?Math.max(0,1-Math.hypot(c.air.x-c.x,c.air.lead)/400):0;
+    rotor.level.setTargetAtTime(.94*overhead,now,.20);
     const p=c.patrol, audible=p?.lights;
     const proximity=audible?Math.max(0,1-Math.hypot(p.x-c.x,p.y-c.distance)/430):0;
     const blocking=p?.phase==='intercept' || p?.phase==='brake' || p?.phase==='flank' || p?.phase==='pit';

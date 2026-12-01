@@ -8,6 +8,8 @@ An endless pixel-art driving game from Spotless057. Your shopping cart has one s
 
 Watch the highway shoulder. If a patrol car lights up behind you, dodge its braking pass. Dodge three brake checks and it starts coming at you from the side. Survive the first swipe and a second unit joins the chase.
 
+Take Route 26 toward Millhaven or follow Exit 4 to Port Alder. Stay ahead of both cruisers and a helicopter joins the search. Lingering in its light brings federal convoys sooner. The first vans leave wide gaps. Later formations come in staggered rows.
+
 ## Controls
 
 | Action | Keyboard | Touch or mouse |

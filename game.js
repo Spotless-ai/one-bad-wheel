@@ -10,6 +10,7 @@
   const minHold = {left:0, right:0};
   const bestKey = 'one-bad-wheel.best-points.v2';
   let best = 0, paused = false, crashMenu = false, impactTime = 0;
+  let readingHelp=false;
   let previous = null, idleTime = 0, visibleScore = -1, visibleArea = '';
   let previousWidth = 0;
   let lastBonus = null, remainder = 0;
@@ -26,13 +27,13 @@
     if (Course.phase === 'exit') return 'Driveway';
     if (Course.onService) return Course.route==='river'?'Lock Road':'Foundry Road';
     if (Course.distance >= 14400) return Course.route === 'river' ? 'River Works' : 'Freight District';
-    if (Course.distance >= Course.freewayStart) return Course.route === 'river' ? 'Riverside Local' : 'Market Express';
-    if (Course.route === 'market') return 'Market district';
-    if (Course.route === 'river') return 'Riverside';
+    if (Course.distance >= Course.freewayStart) return 'Route 26';
+    if (Course.route === 'market') return 'Millhaven';
+    if (Course.route === 'river') return 'Port Alder';
     return 'Main Street';
   }
   function display() {
-    const mode = paused ? 'pause' : Course.state === 'crash' && !crashMenu ? 'impact' : Course.state;
+    const mode = readingHelp?'help':paused ? 'pause' : Course.state === 'crash' && !crashMenu ? 'impact' : Course.state;
     PixelDisplay.draw(mode,Course,best,areaName(),needsSteeringHint && Course.elapsed < 3);
   }
   function learnedSteering() {
@@ -88,12 +89,14 @@
     overlay.hidden = false;
     byId('hud').hidden = true;
     byId('retry').hidden = mode !== 'pause';
+    byId('help').hidden=mode!=='ready';
     sound.hidden = mode !== 'pause';
     full.hidden = mode !== 'pause' || !document.fullscreenEnabled;
     byId('results').hidden = mode !== 'crash';
-    byId('start-text').textContent = {ready:'Start One Bad Wheel',pause:'Resume',crash:'Retry'}[mode];
-    byId('card-title').textContent = {ready:'One Bad Wheel',pause:'Paused',crash:Course.impact?.vehicle?.unit?'Stopped':'Wrecked'}[mode];
+    byId('start-text').textContent = {ready:'Tap to start',help:'Back to title',pause:'Resume',crash:'Retry'}[mode];
+    byId('card-title').textContent = {ready:'One Bad Wheel',help:'How to play',pause:'Paused',crash:Course.impact?.vehicle?.unit?'Stopped':'Wrecked'}[mode];
     byId('status').textContent = mode === 'crash' ? 'Run finished.' : mode === 'pause' ? 'Run paused.' : '';
+    if(mode==='help') byId('status').textContent='The cart pulls right. Skim traffic and pull away for 25 points. Evade the searchlight to delay reinforcements.';
     byId('run-distance').textContent = (Course.distanceMetres ?? Math.floor(Course.distance/10)) + ' m';
     byId('run-score').textContent = Course.score + ' points';
     byId('best').textContent = best + ' points';
@@ -102,6 +105,7 @@
     display();
   }
   function begin(fresh) {
+    if(readingHelp) {toggleHelp();return;}
     if (Course.state === 'crash' && impactTime < .45) return;
     clearInput();
     if (fresh) {
@@ -203,8 +207,17 @@
     game.addEventListener(type, event => event.preventDefault());
   }
   const steerKeys = new Set(['ArrowLeft','ArrowRight','KeyA','KeyD']);
+  function toggleHelp() {
+    readingHelp=!readingHelp;
+    menu(readingHelp?'help':'ready');
+    if(!readingHelp) byId('help').focus({preventScroll:true});
+  }
+  byId('help').addEventListener('click',toggleHelp);
   window.addEventListener('keydown', event => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if(Course.state==='ready' && (event.key==='?' || readingHelp && event.code==='Escape')) {
+      event.preventDefault();if(!event.repeat) toggleHelp();return;
+    }
     if (steerKeys.has(event.code)) {
       if (Course.state === 'run' && !paused) { event.preventDefault(); learnedSteering(); keys.add(event.code); }
       return;
@@ -224,7 +237,7 @@
   window.addEventListener('keyup', event => keys.delete(event.code));
   start.addEventListener('click', () => begin(!paused));
   overlay.addEventListener('click', event => {
-    if (event.target === overlay && !paused && Course.state !== 'run') begin(true);
+    if (event.target === overlay && !readingHelp && !paused && Course.state !== 'run') begin(true);
   });
   byId('retry').addEventListener('click', () => begin(true));
   byId('pause').addEventListener('click', pause);

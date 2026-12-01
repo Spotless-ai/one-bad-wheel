@@ -210,7 +210,7 @@ const Course = (() => {
   function placeCart(state) {
     Object.assign(game,{x:133,velocity:-116,turn:-.84,distance:0,distanceMetres:0,score:0,bonusTotal:0,
       lastBonus:null,impact:null,elapsed:0,forwardSpeed:initialSpeed,state,phase:'lot',route:null,
-      crashReason:'',cameraX:132,onService:false,spilledOrange:null,patrol:null,backup:null,attackingUnit:1});
+      crashReason:'',cameraX:132,onService:false,spilledOrange:null,patrol:null,backup:null,air:null,attackingUnit:1});
     game.lotTraffic=layout.departures.map(d=>({...d}));
     for(const car of game.parked) {car.close=false;car.bonusAwarded=false;}
     game.traffic.length=0;
@@ -245,10 +245,12 @@ const Course = (() => {
   function addTraffic(lane,time,branchLane=0) {
     const base=laneSpeeds[lane], pace=smooth((distanceAt(time)-forkEnd)/2600);
     const speed=base+Math.sign(base)*35*pace, n=carNumber++;
-    game.traffic.push({id:'street-'+n,model:Math.floor(random()*3),lane,branchLane,
+    const car={id:'street-'+n,model:Math.floor(random()*3),lane,branchLane,
       district:lane===3?'river':'market',offset:Math.round(random()*4-2),x:0,y:0,speed,vy:speed,
       vx:0,angle:0,encounterTime:time,encounterY:distanceAt(time),color:colors[Math.floor(random()*6)],
-      mergeCandidate:n%5===2 || n%11===4,facing:speed<0?'down':'up'});
+      mergeCandidate:n%5===2 || n%11===4,facing:speed<0?'down':'up'};
+    game.traffic.push(car);
+    return car;
   }
   function freewayCodes(facing) {
     return facing==='down' ? [[6,0],[5,0],[0,0],[1,0]] : [[2,0],[4,0],[3,0],[3,1]];
@@ -323,8 +325,29 @@ const Course = (() => {
       const ramp=Math.min(80,age), rate=1+.65*ramp/80;
       const cycles=(age+.65*(ramp*ramp/160+Math.max(0,age-80)))/22;
       const lull=cycles%1>1-6.8*rate/22;
-      const westOpen=!lull || game.patrol?.west===false;
-      const eastOpen=!lull || game.patrol?.west===true;
+      const air=game.air;
+      const convoy=air && (air.rowsLeft>0 || !lull && nextEncounter>=air.nextConvoy);
+      if(convoy) {
+        const codes=freewayCodes(game.patrol.west?'down':'up');
+        const heat=1-Math.exp(-(nextEncounter-air.start)/85);
+        if(air.rowsLeft===0) {
+          air.convoys++;
+          air.rowsLeft=air.convoys>=9?3:air.convoys>=5?2:1;
+          air.gap=(air.gap+1+Math.floor(random()*3))%4;
+        } else {
+          air.gap+=air.gap===0?1:air.gap===3?-1:random()<.5?-1:1;
+        }
+        const count=air.convoys>=2?3:2;
+        for(let i=1;i<=count;i++) {
+          const [lane,branch]=codes[(air.gap+i)%4];
+          const van=addTraffic(lane,nextEncounter+i*.10,branch);
+          Object.assign(van,{federal:true,unit:3,model:2,color:'#374342',offset:0,mergeCandidate:false});
+        }
+        air.rowsLeft--;
+        air.nextConvoy=nextEncounter+15-8*heat;
+      }
+      const westOpen=(!lull || game.patrol?.west===false) && !(convoy && game.patrol.west);
+      const eastOpen=(!lull || game.patrol?.west===true) && !(convoy && !game.patrol.west);
       if(westOpen) addTraffic(Math.floor(random()*2),nextEncounter);
       if (westOpen && y>freewayStart+1680 && random()<.82) {
         const extra=y>freewayEnd-100 && random()<.5 ? 6 : 5;
@@ -414,8 +437,8 @@ const Course = (() => {
     const cs=Math.cos(relative),sn=Math.sin(relative);
     const x=dx*ca-dy*sa,y=-dx*sa-dy*ca;
     const cart=basket.map(([u,v])=>[x+u*cs-v*sn,y+u*sn+v*cs]);
-    const end=car.model===2?23:21;
-    const body=[[-7,-22],[7,-22],[11,-18],[12,-5],[11,end-4],[7,end],[-7,end],[-11,end-4],[-12,-5],[-11,-18]];
+    const end=car.federal?26:car.model===2?23:21,front=car.federal?-25:-22,w=car.federal?12:11;
+    const body=[[-7,front],[7,front],[w,front+4],[w+1,-5],[w,end-4],[7,end],[-7,end],[-w,end-4],[-w-1,-5],[-w,front+4]];
     let gap=-Infinity;
     for(const [outline,other] of [[body,cart],[cart,body]]) {
       for(let i=0;i<outline.length;i++) {
@@ -433,7 +456,8 @@ const Course = (() => {
     if (Math.abs(dx)>45 || Math.abs(dy)>44) return;
     const a=car.angle||0, ca=Math.cos(a),sa=Math.sin(a);
     const side=dx*ca-dy*sa, along=dx*sa+dy*ca;
-    if (Math.abs(side)<15 && Math.abs(along)<28 && (Math.abs(side)<12 || Math.abs(along)<24)) {
+    const extra=car.federal?1:0;
+    if (Math.abs(side)<15+extra && Math.abs(along)<28+4*extra && (Math.abs(side)<12+extra || Math.abs(along)<24+4*extra)) {
       contact(kind,car,side,along);
     } else if (!car.bonusAwarded) {
       const clearance=panelGap(car,dx,dy);
@@ -638,6 +662,28 @@ const Course = (() => {
     p.angle=Math.atan2(p.vx,Math.max(1,p.vy));
   }
 
+  function moveAir(dt) {
+    if(!game.backup || game.elapsed-game.backup.trigger<14) return;
+    const t=game.elapsed,mid=game.patrol.west?-246:-22;
+    if(!game.air) game.air={start:t,x:mid+175,beamX:mid+92,exposure:0,
+      nextConvoy:t+45,convoys:0,rowsLeft:0,gap:0,taggedAt:-Infinity};
+    const a=game.air,age=t-a.start,heat=1-Math.exp(-age/90);
+    const approach=smooth(age/3.6),orbit=Math.sin(age*.49);
+    a.x=blend(mid+175,mid+orbit*85,approach);
+    a.lead=blend(-330,76+20*Math.cos(age*.66),approach);
+    const sweeping=Math.sin(age*(.85+.001*Math.min(age,180)));
+    const searching=t-a.taggedAt>5;
+    const aim=game.x+(searching && a.exposure>.05?4:44)*sweeping;
+    const speed=29+heat*17;
+    a.beamX+=Math.max(-speed*dt,Math.min(speed*dt,(aim-a.beamX)*dt*2.5));
+    a.beamLead=blend(-260,10*Math.cos(age*.77),approach);
+    const lit=searching && approach===1 && Math.hypot((a.beamX-game.x)/22,a.beamLead/29)<1;
+    a.exposure=Math.max(0,a.exposure+(lit?1:-2)*dt);
+    if(a.exposure>=1.45) {
+      a.taggedAt=t;a.nextConvoy-=3;a.exposure=0;
+    }
+  }
+
   function advance(dt,direction) {
     game.elapsed+=dt;
     const t=game.elapsed,roadTime=t-openingTime;
@@ -652,6 +698,7 @@ const Course = (() => {
     const desired=132*direction+17+6*Math.sin(t*9);
     game.velocity+=(desired-game.velocity)*(direction===0?2.8:2.15)*dt;
     game.x+=game.velocity*dt;
+    moveAir(dt);
     game.turn=blend(Math.atan2(game.velocity,game.forwardSpeed),game.velocity/250,smooth(t/1.2));
     if(!game.spilledOrange && t>=.24) {
       const ca=Math.cos(game.turn),sa=Math.sin(game.turn);

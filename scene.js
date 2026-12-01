@@ -151,7 +151,20 @@ const Scene = (() => {
     ink(g, -8, 16 + stretch, 2, 1, '#e59a70'); ink(g, 6, 16 + stretch, 2, 1, '#e59a70');
     ink(g, -2, 18 + stretch, 5, 2, '#ccbf99');
     ink(g, -5, 20 + stretch, 11, 1, '#596664');
-    if(patrol) {
+    if(patrol?.federal) {
+      bevel(g,-12,-25,25,52,4,'#252f31');
+      bevel(g,-11,-23,23,48,2,'#495652');
+      ink(g,-9,-22,19,5,'#64716a');ink(g,-8,-16,17,6,'#263e49');
+      ink(g,-7,-16,15,2,'#889e9d');ink(g,0,-16,1,6,'#50605f');
+      bevel(g,-9,-9,19,29,2,'#3b4948');
+      ink(g,-9,-6,1,22,'#768077');ink(g,8,-7,1,23,'#263638');
+      bevel(g,-5,7,11,8,1,'#56635e');ink(g,-4,8,9,1,'#849084');
+      label(g,'FED',-5,-3,'#c6c7ae');
+      ink(g,-9,-10,6,2,pulse<.16?'#99cded':'#384e60');ink(g,4,-10,5,2,pulse>.54&&pulse<.72?'#c1e3ef':'#384e60');
+      ink(g,-9,-23,4,2,'#e4dbb0');ink(g,6,-23,4,2,'#e4dbb0');
+      ink(g,-9,22,3,2,'#bd6150');ink(g,7,22,3,2,'#bd6150');
+      ink(g,-8,25,17,1,'#78847d');
+    } else if(patrol) {
       ink(g,-9,-4,3,13,'#b5bbaf');ink(g,8,-4,2,13,'#b5bbaf');
       ink(g,-6,-4,13,11,'#cad0c4');
       ink(g,-8,-6,16,3,'#202c34');
@@ -636,7 +649,8 @@ const Scene = (() => {
     if(signY>-20 && signY<TILE+20) {
       ink(g,84,signY,3,13,'#849085'); ink(g,24,signY,63,2,'#97a598');
       ink(g,24,signY-11,62,12,'#34584e'); ink(g,24,signY-11,62,1,'#a4b39a');
-      label(g,c.route==='river'?'LOCK ROAD':'FOUNDRY ROAD',27,signY-8,'#e9dcc1');
+      ink(g,58,signY-19,28,8,'#365c4c');label(g,'EXIT 7',60,signY-18,'#e9dcc1');
+      label(g,c.route==='river'?'LOCK RD':'FOUNDRY RD',27,signY-8,'#e9dcc1');
       arrow(g,80,signY-6,.55,-.55,'#e9dcc1');
     }
     if(!Number.isFinite(c.freewayStart)||t.far<c.freewayStart-620) return;
@@ -650,7 +664,7 @@ const Scene = (() => {
       {
         const x=Math.round(market.right)+5;
         ink(g,x+2,y+2,2,8,'#617066'); ink(g,x,y-11,39,17,'#405f55');
-        ink(g,x,y-11,39,1,'#b8bda1'); label(g,'EXPRESS',x+3,y-8,'#e0d6af');
+        ink(g,x,y-11,39,1,'#b8bda1'); label(g,'RTE 26',x+3,y-8,'#e0d6af');
         label(g,'NORTH',x+3,y-1,'#d4d8b7'); arrow(g,x+32,y-1,0,-.55,'#d4d8b7');
       }
     }
@@ -1139,6 +1153,54 @@ const Scene = (() => {
     }
   }
 
+  function airLight(g,a,left,anchor) {
+    const x=Math.round(a.beamX-left),y=Math.round(anchor-a.beamLead);
+    g.save();
+    g.fillStyle='#e7dfac';g.globalAlpha=.09;
+    g.beginPath();g.moveTo(a.x-left,anchor-a.lead);g.lineTo(x-20,y);g.lineTo(x+20,y);g.fill();
+    for(const [w,h,alpha] of [[23,29,.12],[18,23,.09]]) {
+      g.globalAlpha=alpha;
+      for(let i=-h;i<=h;i+=2) {
+        const span=Math.round(w*Math.sqrt(1-i*i/(h*h)));g.fillRect(x-span,y+i,2*span,2);
+      }
+    }
+    if(a.exposure>.18) {
+      g.globalAlpha=.65;g.fillStyle='#e2c177';
+      const marks=Math.min(12,Math.ceil(a.exposure*8));
+      for(let i=0;i<marks;i++) {
+        const angle=i*Math.PI/6;
+        g.fillRect(x+Math.round(23*Math.sin(angle)),y-Math.round(29*Math.cos(angle)),2,2);
+      }
+    }
+    g.restore();
+  }
+  function helicopter(g,a,left,anchor,time) {
+    const x=Math.round(a.x-left),y=Math.round(anchor-a.lead),age=time-a.start;
+    const yaw=.22*Math.cos(age*.49);
+    g.save();g.translate(x+12,y+18);g.rotate(yaw);g.globalAlpha=.20;
+    bevel(g,-8,-14,17,31,4,'#10191b');ink(g,-2,14,4,17,'#10191b');
+    trace(g,-22,0,23,0,'#172427');g.restore();
+    g.save();g.translate(x,y);g.rotate(yaw);
+    ink(g,-2,10,5,19,'#65746e');ink(g,0,26,3,9,'#53645e');
+    ink(g,1,14,2,16,'#394745');ink(g,-7,26,14,3,'#485855');
+    const tail=age*24;
+    trace(g,1-5*Math.cos(tail),33-5*Math.sin(tail),1+5*Math.cos(tail),33+5*Math.sin(tail),'#acb4a5');
+    for(const rail of [-10,9]) {ink(g,rail,-7,2,21,'#293839');ink(g,rail,-6,1,18,'#9aa69a');}
+    bevel(g,-8,-16,17,33,4,'#29363b');bevel(g,-7,-15,15,29,4,'#5a6d68');
+    bevel(g,-6,-14,13,11,3,'#324e5c');ink(g,-4,-13,8,2,'#9db1ac');ink(g,0,-12,1,8,'#6a827e');
+    ink(g,-7,1,2,8,'#d7cdb0');ink(g,6,1,1,8,'#acaf9b');
+    bevel(g,-4,4,9,9,2,'#394846');ink(g,-3,6,6,1,'#7d8980');ink(g,-3,9,6,1,'#78847b');
+    ink(g,-7,-13,3,2,'#f7edbe');ink(g,6,9,2,2,age%1.4<.2?'#f47764':'#83554e');
+    const angle=age*17;
+    for(let i=0;i<4;i++) {
+      const r=angle+i*Math.PI/2,dx=Math.cos(r),dy=Math.sin(r);
+      g.globalAlpha=.26;trace(g,3*dx,3*dy,29*Math.cos(r-.16),29*Math.sin(r-.16),'#a6b2a7');
+      g.globalAlpha=.88;trace(g,2*dx,2*dy,28*dx,28*dy,'#25363b');
+      trace(g,6*dx-dy,6*dy+dx,28*dx-dy,28*dy+dx,'#77867e');
+      trace(g,28*dx,28*dy,31*dx,31*dy,'#d4c8a3');
+    }
+    g.globalAlpha=1;ink(g,-2,-2,4,4,'#89968d');ink(g,-1,-1,2,2,'#455453');g.restore();
+  }
   function draw(g,c,crashSeconds=0) {
     const width=g.canvas.width,height=g.canvas.height;
     const anchor=Math.round(height*.7);
@@ -1150,6 +1212,7 @@ const Scene = (() => {
         g.drawImage(staticTile(g,c,col,row),col*TILE-left,far-(row+1)*TILE);
       }
     }
+    if(c.air) airLight(g,c.air,left,anchor);
     const impact=c.state==='crash'?c.impact:null;
     const motion=impact?recoil(c,crashSeconds):null;
     const broken=impact&&impact.vehicle&&crashSeconds>.09;
@@ -1197,16 +1260,25 @@ const Scene = (() => {
       c.turn+(motion?motion.spin:0),broken);
     if(impact) fragments(g,impact.x-left,far-impact.y,impact,crashSeconds,motion);
     if(broken) tornCaster(g,c.x-left,anchor,c,crashSeconds,motion);
+    if(c.air) helicopter(g,c.air,left,anchor,c.elapsed+crashSeconds);
     // The sign is mounted over the two approach lanes; traffic passes underneath.
-    const signY=far-(c.forkStart-175), sx=-128-left;
-    if(signY>=-18 && signY<height+22) {
-      ink(g,sx+96,signY-1,3,12,'#84948b');
-      ink(g,sx,signY,98,2,'#7d8c82');
-      ink(g,sx,signY-15,84,16,'#263e36');
-      ink(g,sx+1,signY-14,82,14,'#d4d6bf');
-      ink(g,sx+2,signY-13,80,12,'#355d4c');
-      label(g,'MARKET',sx+6,signY-10,'#efe9d4'); arrow(g,sx+35,signY-8,-.5,-.6,'#efe9d4');
-      label(g,'RIVER',sx+46,signY-10,'#efe9d4'); arrow(g,sx+74,signY-8,.5,-.6,'#efe9d4');
+    const signY=far-(c.forkStart-175), sx=-142-left;
+    if(signY>=-18 && signY<height+36) {
+      ink(g,sx+110,signY-1,3,12,'#84948b');
+      ink(g,sx,signY,112,2,'#7d8c82');
+      for(const [offset,dest] of [[0,'MILLHAVEN'],[53,'PORT ALDER']]) {
+        const x=sx+offset;
+        ink(g,x,signY-21,51,20,'#bac6b2');ink(g,x+1,signY-20,49,18,'#335947');
+        if(offset===0) {
+          bevel(g,x+3,signY-19,12,8,2,'#d9dfce');label(g,'26',x+5,signY-18,'#344339');
+          label(g,'NORTH',x+18,signY-17,'#e1e6d7');
+        } else {
+          ink(g,x+21,signY-30,30,10,'#bac6b2');ink(g,x+22,signY-29,28,8,'#335947');
+          label(g,'EXIT 4',x+24,signY-27,'#edf0df');
+        }
+        label(g,dest,x+4,signY-9,'#f1ecd8');
+        arrow(g,x+44,signY-15,offset?.55:0,-.6,'#ede7d3');
+      }
     }
     // Progressive late light warms the district; river air cools the open bank.
     const twilight=Math.min(1,Math.max(0,(c.distance-(c.forkStart||3600))/6500));

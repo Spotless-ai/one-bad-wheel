@@ -40,6 +40,7 @@ const PixelDisplay = (() => {
     U:[27,27,27,27,27,27,14], P:[30,27,27,30,24,24,24]
   });
   font['+'] = [0,4,4,31,4,4,0];
+  font['?'] = [14,17,1,2,4,0,4];
   const buttons = Object.fromEntries([...document.querySelectorAll('.layer button')].map(el => [el.id, el]));
   const safe = {top:0,bottom:0,left:0,right:0};
   let scaleX = 1, scaleY = 1, lastKey = '', hover = '', deniedFull = false;
@@ -101,7 +102,22 @@ const PixelDisplay = (() => {
     print('ONE',firstX,y,bone,topSize,true,.29);
     print('BAD',firstX+measure('ONE ',topSize,true)+topSize,y,red,topSize,true,.29);
     centered('WHEEL',y+8*topSize,bone,lowerSize,true,.29);
+    centered('TAP TO START',y+height+14,bone,1,false,0);
     target('start',0,0,w,h);
+    const hit=Math.max(23,Math.ceil(44/scaleX));
+    print('?',w-safe.right-hit/2-5,safe.top+8,active('help')?red:bone,2,true,0);
+    target('help',w-safe.right-hit,safe.top,hit,Math.max(26,Math.ceil(44/scaleY)));
+  }
+  function instructions() {
+    const y=Math.floor((screen.height-133)/2);
+    centered('HOW TO PLAY',y,bone,2,true,.18);
+    centered('THE CART PULLS RIGHT',y+25,silver,1);
+    centered('TAP OR HOLD EITHER SIDE',y+42,bone,1);
+    centered('OR STEER WITH A/D OR ARROWS',y+54,bone,1);
+    centered('SKIM TRAFFIC FOR +25',y+73,silver,1);
+    centered('EVADE THE SEARCHLIGHT',y+85,silver,1);
+    centered('BACK',y+116,active('start')?red:bone,1,true);
+    centeredTarget('start',y+105,80,Math.max(26,Math.ceil(44/scaleY)));
   }
   function instruments(mode,course,areaName) {
     const w=screen.width, y=safe.top+7, right=w-safe.right-7;
@@ -175,20 +191,28 @@ const PixelDisplay = (() => {
   function draw(mode,course,best,areaName,steeringHint) {
     const age=course.lastBonus ? course.elapsed-course.lastBonus.time : Infinity;
     const showBonus=mode==='run' && age>=0 && age<1.15;
+    let dispatch='';
+    if(mode==='run' && course.air) {
+      if(course.elapsed-course.air.taggedAt<1.35) dispatch='SPOTTED';
+      else if(course.elapsed-course.air.start<2.4) dispatch='AIR SUPPORT';
+      else if(course.traffic.some(v=>v.federal && v.y-course.distance>45 && v.y-course.distance<205)) dispatch='FEDERAL CONVOY';
+    }
     const key=[mode,course.score,areaName,best,steeringHint,showBonus?Math.floor(age*30):-1,hover,document.activeElement?.id,
-      buttons.sound.getAttribute('aria-pressed'),deniedFull,document.fullscreenElement!==null,touch.matches].join('|');
+      buttons.sound.getAttribute('aria-pressed'),deniedFull,document.fullscreenElement!==null,touch.matches,dispatch].join('|');
     if(key===lastKey) return;
     lastKey=key;
     g.clearRect(0,0,screen.width,screen.height);
-    if(mode==='ready' || mode==='pause' || mode==='crash') {
-      g.fillStyle=mode==='ready'?'#10181950':'#10181940';
+    if(mode==='ready' || mode==='pause' || mode==='crash' || mode==='help') {
+      g.fillStyle=mode==='help'?'#101819bb':mode==='ready'?'#10181950':'#10181940';
       g.fillRect(0,0,screen.width,screen.height);
     }
     if(mode==='ready') title();
+    else if(mode==='help') instructions();
     else if(mode==='crash') afterRun(course,best);
     else if(mode==='pause') pause();
     else {
       instruments(mode,course,areaName);
+      if(dispatch) print(dispatch,safe.left+7,safe.top+23,'#ebc681',1,false,0);
       if(showBonus) bonus(course,age);
       if(mode==='run' && steeringHint) centered(touch.matches?'TAP EITHER SIDE TO STEER':'ARROW KEYS TO STEER',screen.height-safe.bottom-17,bone,1,false,0);
     }
