@@ -1181,7 +1181,7 @@ const Scene = (() => {
       if(c.lotTraffic) c.lotTraffic.forEach(actor);
     }
     c.traffic.forEach(actor);
-    if(c.patrol && c.patrol.phase!=='gone') actor(c.patrol,0);
+    if(c.patrol) actor(c.patrol,0);
     // The loose orange rolls out on the turn. Its shadow stays on the asphalt.
     const fruit=c.spilledOrange;
     if(fruit && c.distance<height+160) {

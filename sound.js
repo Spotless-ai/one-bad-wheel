@@ -102,10 +102,15 @@ const WheelSound = (() => {
     if(!enabled || !ctx || ctx.state!=='running' || ctx.currentTime<nextMix) return;
     const now=ctx.currentTime;
     nextMix=now+.045;
-    const p=c.patrol, audible=p?.lights && p.phase!=='gone';
+    const p=c.patrol, audible=p?.lights;
     const proximity=audible?Math.max(0,1-Math.hypot(p.x-c.x,p.y-c.distance)/430):0;
-    if(audible) siren.frequency.setTargetAtTime(590+205*Math.sin((c.elapsed-p.trigger)*3.9),now,.06);
-    sirenLevel.gain.setTargetAtTime(.07*proximity,now,.12);
+    const blocking=p?.phase==='intercept' || p?.phase==='brake';
+    if(audible) {
+      const age=c.elapsed-p.trigger;
+      const sweep=blocking?Math.sin(age*7.6):Math.sin(age*2.7);
+      siren.frequency.setTargetAtTime(590+205*sweep,now,.08);
+    }
+    sirenLevel.gain.setTargetAtTime((blocking?.072:.044)*proximity,now,.12);
     const speed=Math.min(1,c.forwardSpeed/165), skid=Math.min(1,Math.abs(c.velocity)/165);
     tire.level.setTargetAtTime(.23+speed*.22,now,.07);
     tire.frequency.setTargetAtTime(290+speed*240+skid*110,now,.10);
