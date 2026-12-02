@@ -63,6 +63,7 @@
     const scale = Math.max(.75,Math.round(Math.min(width/viewWidth,height/278)*4)/4);
     canvas.width = Math.max(1,Math.round(width/scale));
     canvas.height = Math.max(1,Math.round(height/scale));
+    Course.viewHeight=canvas.height;
     // Browser bars can resize the view during a hold. Only a changed steering
     // axis needs to discard that gesture (for example after a rotation).
     if (previousWidth && previousWidth !== width) clearInput();

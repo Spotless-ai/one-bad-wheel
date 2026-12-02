@@ -1302,37 +1302,90 @@ const Scene = (() => {
     casterTire(g,0);g.restore();
   }
 
-  function fragments(g,x,y,hit,seconds,motion) {
-    const seed=hash(Math.round(hit.x*13),Math.round(hit.y));
-    const curb=hit.kind==='curb';
-    // The first few frames hold the two bodies together at the point of impact.
-    if(seconds<.12) {
-      const r=seconds<.075?2:4;
-      ink(g,x-r,y,2*r+1,1,'#efc780'); ink(g,x,y-r,1,2*r+1,'#f8e4ad');
-    }
-    const t=Math.max(0,seconds-.07);
-    if(!t) return;
-    for(let i=0;i<(curb?13:19);i++) {
-      const n=hash(seed,i),spark=i%3===0,life=.4+(n%40)/100;
-      if((spark&&t>.34)||(!spark&&i%2===0&&t>life)) continue;
-      const a=(n%628)/100, pace=9+((n>>>8)%16);
-      const p=Math.min(1,t/life),run=1-(1-p)*(1-p);
-      const dx=Math.cos(a)*pace+motion.nx*6,dy=Math.sin(a)*pace*.7+motion.ny*5;
-      const groundX=x+dx*run,groundY=y+dy*run;
-      const hop=p<.66 ? Math.sin(p/.66*Math.PI)*7 : Math.sin((p-.66)/.34*Math.PI)*2;
-      const yy=groundY-hop;
-      if(spark) {
-        trace(g,groundX-dx*.085,yy-dy*.06,groundX,yy,t<.17?'#f7d591':'#d4945c');
-      } else {
-        if(p<.9) ink(g,groundX,groundY,2,1,'#314043');
-        const shade=curb ? ['#b0ab94','#929786','#c0b495'] :
-          ['#afc7bb','#7f9f9d','#bdc4ab','#946e55'];
-        ink(g,groundX,yy,i%4===1?2:1,1,shade[i%shade.length]);
-        if(i===1&&!curb) ink(g,groundX+1,yy+1,2,1,'#c4ac7e');
-      }
+  const debrisArt=new WeakMap();
+  function piecesFor(spill) {
+    if(debrisArt.has(spill)) return debrisArt.get(spill);
+    const seed=hash(Math.round(spill.sourceX*13+spill.x),Math.round(spill.sourceY*7+spill.time*60));
+    const ca=Math.cos(spill.heading),sa=Math.sin(spill.heading);
+    const lateral=(spill.x-spill.sourceX)*ca-(spill.y-spill.sourceY)*sa;
+    const side=Math.sign(lateral)||(seed%2?1:-1);
+    const curb=spill.panel==='curb',rear=spill.panel==='rear';
+    const kinds=curb?['stone','stone','metal','stone']:['paint','metal','glass','paint'];
+    if(!curb && spill.force>45) kinds.push(rear?'lens':'glass','rubber');
+    if(spill.detached) kinds.push('bumper');
+    const pieces=kinds.map((kind,i)=>{
+      const n=hash(seed,i),large=kind==='bumper';
+      // A torn corner peels off the fender. Lighter chips fan out on either
+      // side of the contact, carrying a little of the car's incoming speed.
+      const across=large?side*(19+n%9):((n%31)-15)*(curb?.8:1)+side*6;
+      const along=(rear?-1:1)*(large?4+(n>>>8)%6:2+(n>>>8)%15);
+      const carry=large?.12:Math.min(.16,.055+i*.016);
+      const dx=ca*across+sa*along+Math.max(-24,Math.min(24,spill.vx*carry));
+      const dy=sa*across-ca*along-Math.max(-28,Math.min(28,spill.vy*carry));
+      return {kind,dx,dy,rear,hop:large?5+n%3:2+(n>>>10)%5,
+        duration:large?.88+(n%9)*.015:.46+((n>>>16)%30)*.01,
+        start:spill.heading+(large?0:(n%628)*.01),spin:side*(large?2.2+(n%17)*.12:1+(n%40)*.16),
+        paint:spill.color,edge:mix(spill.color,'#c6c4ad',.36),bright:n%3===0};
+    });
+    debrisArt.set(spill,pieces);
+    return pieces;
+  }
+
+  function drawPart(g,p,x,y,angle,inAir) {
+    const co=Math.cos(angle),si=Math.sin(angle);
+    // Rasterize directly on the native pixel grid so diagonal trim stays
+    // stepped and a resting piece keeps the same silhouette on every frame.
+    const stroke=(u,v,s,t,color)=>trace(g,x+u*co-v*si,y+u*si+v*co,x+s*co-t*si,y+s*si+t*co,color);
+    switch(p.kind) {
+      case 'bumper':
+        // Broken mounting tab, bent painted skin and the exposed black liner.
+        stroke(-5,0,-5,2,'#5d6460');stroke(-4,2,2,2,'#292f33');
+        stroke(2,2,5,0,'#2d3436');stroke(-4,1,2,1,p.paint);
+        stroke(2,1,5,-1,p.paint);stroke(-4,0,1,0,p.paint);
+        stroke(1,0,4,-2,p.edge);stroke(-3,0,-1,0,p.edge);
+        stroke(2,1,3,0,p.rear?'#985c52':'#4a5151');
+        stroke(-3,2,-2,2,'#7c8682');
+        break;
+      case 'metal':
+        stroke(-1,0,2,0,'#526064');stroke(-1,-1,0,-1,inAir?'#c9cfbc':'#9ca69e');break;
+      case 'paint':
+        stroke(-1,0,1,0,p.paint);stroke(0,-1,1,-1,p.bright?p.edge:p.paint);break;
+      case 'glass':
+        stroke(-1,0,1,0,'#6c8386');ink(g,x,y-1,1,1,inAir?'#c8d5c7':'#a2b5ac');break;
+      case 'lens':
+        stroke(-1,0,1,0,'#985750');ink(g,x,y-1,1,1,'#b37960');break;
+      case 'rubber':
+        stroke(-1,0,1,0,'#303739');stroke(1,0,2,1,'#424a49');break;
+      default:
+        ink(g,x,y,p.bright?2:1,1,p.bright?'#aaa791':'#858779');
     }
   }
 
+  function drawDebris(g,spills,left,far,clock,airborne) {
+    for(const spill of spills) {
+      const x=spill.x-left,y=far-spill.y,age=clock-spill.time;
+      if(age<0 || airborne && age>1.05 || x< -72 || x>g.canvas.width+72 || y< -72 || y>g.canvas.height+72) continue;
+      if(airborne && age<.24) {
+        const spread=age*61,sign=spill.sourceX<spill.x?1:-1;
+        for(let i=0;i<3;i++) {
+          const sx=sign*(1-i*.75),sy=i===1?.85:-.65;
+          trace(g,x+sx*spread,y+sy*spread,x+sx*(spread+2),y+sy*(spread+2)-1,age<.1?'#f0ce8d':'#b88253');
+        }
+      }
+      for(const p of piecesFor(spill)) {
+        const u=Math.min(1,age/p.duration);
+        const progress=u*(2-u),px=x+p.dx*progress,py=y+p.dy*progress;
+        const hop=u<.48?Math.sin(Math.PI*u/.48)*p.hop:u<.76?Math.sin(Math.PI*(u-.48)/.28)*p.hop*.3:0;
+        const lifted=hop>=.7,angle=p.start+p.spin*progress;
+        if(!airborne && p.kind!=='stone') {
+          const r=p.kind==='bumper'?3:1;
+          const reach=Math.cos(angle)*r,depth=Math.sin(angle)*r;
+          trace(g,px+1-reach,py+1-depth,px+1+reach,py+1+depth,lifted?'#384042':'#30383b');
+        }
+        if(airborne===lifted) drawPart(g,p,px,py-hop,angle,lifted);
+      }
+    }
+  }
   const jerseys=['#b26749','#588b91','#c39d56','#7983a2'];
   function bicycle(g,tilt,pedal) {
     // A wheel seen from above starts as a narrow tire. As the frame lays
@@ -1577,6 +1630,7 @@ const Scene = (() => {
         }
       }
     }
+    drawDebris(g,c.debris,left,far,c.elapsed+crashSeconds,false);
     for(const b of c.riders||[]) {
       if(b.y>far+165 || b.y<far-height-165 || Math.abs(b.x-c.cameraX)>width/2+96) continue;
       cyclist(g,b.x-left,far-b.y,b,c.elapsed+crashSeconds);
@@ -1603,17 +1657,6 @@ const Scene = (() => {
       if(damage) damage.heavy=(w?.force||0)>55 || (struck && Math.abs(impact.vy-(v.vy||0))>145);
       const signal=v.turnSignal&&Math.floor((c.elapsed+crashSeconds)*3)%2===0?(v.turnSignal==='left'?-1:1):0;
       car(g,x,y,v.color,face,v.model??(index%3),angle,damage,signal,v.unit?v:null,c.elapsed+crashSeconds,!!(v.brake || v.swerve && c.elapsed-v.swerve.start<v.swerve.out || v.avoid));
-      if(w) {
-        fragments(g,w.hitX-left,far-w.hitY,{x:w.hitX,y:w.hitY},age,{nx:Math.sign(w.vx),ny:-Math.sign(w.vy)});
-        if(w.force>70 && age<2.4 && Math.abs(damage?.y)>15) {
-          const p=Math.min(1,age/.7),progress=p*(2-p),side=Math.sign(w.spin)||1;
-          const bx=w.hitX-left+progress*(side*8+w.vx*.22),ground=far-w.hitY-progress*w.vy*.27;
-          const bounce=p<.68?Math.sin(p/.68*Math.PI)*8:Math.sin((p-.68)/.32*Math.PI)*2;
-          ink(g,bx-3,ground+1,8,2,'#303a3e');
-          g.save();g.translate(Math.round(bx),Math.round(ground-bounce));g.rotate(side*progress*4.9);
-          ink(g,-4,-1,9,3,'#354047');ink(g,-4,-1,7,1,'#a7aea7');ink(g,2,0,3,1,'#78847c');g.restore();
-        }
-      }
       const headOn=struck && impact.side==='front' && Math.abs(impact.vy-(v.vy||0))>154;
       const steaming=w && damage?.y < -11 && w.force>70 && age<3.3;
       if(w?.fire || headOn && crashSeconds<3.3 || steaming) {
@@ -1645,7 +1688,7 @@ const Scene = (() => {
     }
     cart(g,c.x-left+(motion?motion.dx:0),anchor+(motion?motion.dy:0),c,
       c.turn+(motion?motion.spin:0),broken);
-    if(impact) fragments(g,impact.x-left,far-impact.y,impact,crashSeconds,motion);
+    drawDebris(g,c.debris,left,far,c.elapsed+crashSeconds,true);
     if(broken) tornCaster(g,c.x-left,anchor,c,crashSeconds,motion);
     if(c.air) airLight(g,c.air,left,anchor);
     // The sign is mounted over the two approach lanes; traffic passes underneath.

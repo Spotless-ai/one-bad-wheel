@@ -228,7 +228,7 @@ const Course = (() => {
   }
   function placeCart(state) {
     Object.assign(game,{x:133,velocity:-116,turn:-.84,distance:0,distanceMetres:0,score:0,bonusTotal:0,
-      lastBonus:null,closeCalls:0,riders:[],lastBikeHit:null,lastPileup:null,impact:null,elapsed:0,forwardSpeed:initialSpeed,state,phase:'lot',route:null,
+      lastBonus:null,closeCalls:0,riders:[],debris:[],lastBikeHit:null,lastPileup:null,impact:null,elapsed:0,forwardSpeed:initialSpeed,state,phase:'lot',route:null,
       crashReason:'',cameraX:132,onService:false,spilledOrange:null,patrol:null,backup:null,air:null,attackingUnit:1});
     game.lotTraffic=layout.departures.map(d=>({...d}));
     for(const car of game.parked) {car.close=false;car.bonusAwarded=false;}
@@ -478,13 +478,24 @@ const Course = (() => {
   }
   function wreck(car,hitX,hitY,vx,vy,spin,force) {
     const a=(car.angle||0)+(car.facing==='down'?Math.PI:0);
-    const bonnet=(hitX-car.x)*Math.sin(a)+(hitY-car.y)*Math.cos(a)>11;
+    const along=(hitX-car.x)*Math.sin(a)+(hitY-car.y)*Math.cos(a);
+    const bonnet=along>11;
     const ignition=car.wreck?.ignition ?? (force>78 && bonnet && game.distance>freewayStart?game.elapsed:null);
+    const panel=along>15?'front':along< -15?'rear':'side';
+    const lost=car.wreck?.lostParts||0,bit=panel==='front'?1:panel==='rear'?2:0;
+    const detached=force>70 && bit!==0 && !(lost&bit);
+    if(force>8) shedParts(car,hitX,hitY,panel,force,detached);
     car.wreck={x:car.x,y:car.y,time:game.elapsed,angle:car.angle||0,
-      vx,vy,spin,hitX,hitY,force,ignition,fire:ignition!==null};
+      vx,vy,spin,hitX,hitY,force,ignition,fire:ignition!==null,lostParts:detached?lost|bit:lost};
     car.vx=vx;car.vy=vy;car.brake=null;
     car.turnSignal=null;car.laneChange=null;car.swerve=null;
     game.lastPileup={time:game.elapsed,x:car.x,y:car.y,force};
+  }
+  function shedParts(car,x,y,panel,force,detached) {
+    // Snapshot the impact. The parent vehicle can move, be hit again or leave.
+    game.debris.push({x,y,time:game.elapsed,panel,force,detached,color:car?.color||'#838b83',
+      sourceX:car?.x??game.x,sourceY:car?.y??game.distance,vx:car?.vx||0,vy:car?.vy||0,
+      heading:(car?.angle||0)+(car?.facing==='down'?Math.PI:0)});
   }
   function trafficReactions() {
     if(game.distance<roadStart) return;
@@ -583,6 +594,7 @@ const Course = (() => {
     } else y=lotEnd;
     game.impact={kind,vehicle:car,vehicleId:car?.id??null,side:hitSide,x,y,
       vx:game.velocity,vy:game.forwardSpeed,carX:car?.x??null,carY:car?.y??null};
+    shedParts(car,x,y,car?hitSide:'curb',Math.min(65,Math.hypot(game.velocity-(car?.vx||0),game.forwardSpeed-(car?.vy||0))),false);
     game.crashReason=kind==='lotTraffic'?'traffic':kind;
     game.state='crash';
   }
@@ -1023,6 +1035,10 @@ const Course = (() => {
     game.elapsed+=dt;
     const t=game.elapsed,roadTime=t-openingTime;
     game.distance=distanceAt(t);
+    // Even on a tall phone, clear a spill only after its furthest shard is
+    // beyond the trailing edge. A restart clears the entire run in placeCart.
+    const passed=game.distance-Math.max(600,(game.viewHeight||0)*.3+160);
+    for(let i=game.debris.length-1;i>=0;i--) if(game.debris[i].y<passed) game.debris.splice(i,1);
     game.distanceMetres=Math.floor(game.distance/10);
     game.score=game.distanceMetres+game.bonusTotal;
     game.forwardSpeed=roadTime<0?initialSpeed+(lotCruise-initialSpeed)*Math.min(1,t/accelerationTime):
