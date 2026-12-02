@@ -9,6 +9,7 @@
   const keys = new Set(), fingers = new Map();
   const minHold = {left:0, right:0};
   const bestKey = 'one-bad-wheel.best-points.v2';
+  const guideKey = 'one-bad-wheel.controls-seen';
   const query=new URLSearchParams(location.search);
   function readNumber(key,max) {
     const value=query.get(key);
@@ -21,15 +22,15 @@
   let newRecord=false, shareLabel='', resultId=0;
   let best = 0, paused = false, crashMenu = false, impactTime = 0;
   let readingHelp=false;
+  let guiding=false,guideTouch=false,guideSeen=false,guideAge=1;
   let previous = null, idleTime = 0, visibleScore = -1, visibleArea = '';
   let previousWidth = 0;
   let lastBonus = null, lastPileup=null, lastBikeHit=null, remainder = 0;
-  let needsSteeringHint = true;
   const tick = 1/120;
   try {
     const saved = Number(localStorage.getItem(bestKey));
     if (Number.isSafeInteger(saved) && saved > 0) best = saved;
-    needsSteeringHint = !localStorage.getItem('one-bad-wheel.steered') && best === 0;
+    guideSeen = !!localStorage.getItem(guideKey) || !!localStorage.getItem('one-bad-wheel.steered') || best>0;
   } catch { /* Local-file play can use a session high score. */ }
 
   function areaName() {
@@ -43,13 +44,8 @@
     return 'Main Street';
   }
   function display() {
-    const mode = readingHelp?'help':paused ? 'pause' : Course.state === 'crash' && !crashMenu ? 'impact' : Course.state;
-    PixelDisplay.draw(mode,Course,best,areaName(),needsSteeringHint && Course.elapsed < 4,challenge,newRecord,shareLabel);
-  }
-  function learnedSteering() {
-    if (!needsSteeringHint) return;
-    needsSteeringHint = false;
-    try { localStorage.setItem('one-bad-wheel.steered','1'); } catch { /* Session only. */ }
+    const mode = guiding?'guide':readingHelp?'help':paused ? 'pause' : Course.state === 'crash' && !crashMenu ? 'impact' : Course.state;
+    PixelDisplay.draw(mode,Course,best,areaName(),challenge,newRecord,shareLabel,guideTouch,guideAge);
   }
   function clearInput() {
     keys.clear();
@@ -110,17 +106,19 @@
     byId('hud').hidden = true;
     byId('retry').hidden = mode !== 'pause';
     byId('help').hidden=mode!=='ready';
+    byId('show-guide').hidden=mode!=='help';
     sound.hidden = mode !== 'pause';
     full.hidden = mode !== 'pause' || !document.fullscreenEnabled;
     byId('results').hidden = mode !== 'crash';
     byId('share').hidden = mode !== 'crash';
-    byId('start-text').textContent = {ready:'Tap to start',help:'Back to title',pause:'Resume',crash:'Retry'}[mode];
-    byId('card-title').textContent = {ready:'One Bad Wheel',help:'How to play',pause:'Paused',crash:Course.runoff?'Off road':Course.impact?.vehicle?.unit?'Stopped':'Wrecked'}[mode];
+    byId('start-text').textContent = {ready:'Tap to start',help:'Back to title',guide:'Start the run',pause:'Resume',crash:'Retry'}[mode];
+    byId('card-title').textContent = {ready:'One Bad Wheel',help:'How to play',guide:'Steering',pause:'Paused',crash:Course.runoff?'Off road':Course.impact?.vehicle?.unit?'Stopped':'Wrecked'}[mode];
     byId('status').textContent = mode === 'crash' ? 'Run finished.' : mode === 'pause' ? 'Run paused.' : '';
     if(mode==='ready' && challenge) byId('status').textContent='Challenge. Beat '+challenge.target+' points on this run.';
     if(mode==='crash') byId('status').textContent=(newRecord?'New personal best. ':'')+Course.closeCalls+
       ' close calls.'+(challenge?' Target score '+challenge.target+'.':'');
     if(mode==='help') byId('status').textContent='The cart pulls right. Skim traffic for 25 points. Chain passes within five seconds to earn up to 100 each. City sidewalks are rideable. Evade the searchlight to delay reinforcements.';
+    if(mode==='guide') byId('status').textContent=guideTouch?'Tap the left half to go left or the right half to go right. Your first tap starts the run.':'Steer with A and D or the left and right arrows. Press a steering key to start.';
     byId('run-distance').textContent = (Course.distanceMetres ?? Math.floor(Course.distance/10)) + ' m';
     byId('run-score').textContent = Course.score + ' points';
     byId('best').textContent = best + ' points';
@@ -128,11 +126,24 @@
     if (mode !== 'ready' && !document.hidden) start.focus({preventScroll:true});
     display();
   }
-  function begin(fresh) {
+  function showGuide(event) {
+    guideTouch=event?.pointerType ? event.pointerType==='touch' || event.pointerType==='pen' :
+      event?.type==='keydown'?false:matchMedia('(pointer:coarse)').matches;
+    guiding=true;readingHelp=false;guideAge=0;
+    menu('guide');
+  }
+  function begin(fresh,event) {
     if(readingHelp) {toggleHelp();return;}
+    if(fresh && Course.state==='ready' && !guideSeen && !guiding){showGuide(event);return;}
+    const fromGuide=guiding;
+    if(fromGuide){
+      guiding=false;guideSeen=true;guideAge=0;
+      try {localStorage.setItem(guideKey,'1');} catch { /* Remember for this page session. */ }
+    }
     if (Course.state === 'crash' && impactTime < .45) return;
     clearInput();
     if (fresh) {
+      if(!fromGuide)guideAge=1;
       Course.start(challenge?.seed);
       resultId++;
       newRecord=false;
@@ -174,6 +185,7 @@
   function frame(now) {
     const dt = previous === null ? 0 : Math.max(0,Math.min(.08,(now-previous)/1000));
     previous = now;
+    guideAge=Math.min(1,guideAge+dt);
     if (Course.state === 'run' && !paused) {
       remainder += dt;
       while (remainder >= tick && Course.state === 'run') {
@@ -212,11 +224,10 @@
     requestAnimationFrame(frame);
   }
 
-  canvas.addEventListener('pointerdown', event => {
+  function steerPointer(event) {
     if (event.button !== 0) return;
     if (paused || Course.state !== 'run') return;
     event.preventDefault();
-    learnedSteering();
     canvas.setPointerCapture(event.pointerId);
     const bounds = canvas.getBoundingClientRect();
     const side = event.clientX-bounds.left < bounds.width/2 ? 'left' : 'right';
@@ -225,6 +236,11 @@
     // same torque as a held arrow key; the broken wheel always pulls right.
     minHold[side === 'left' ? 'right' : 'left'] = 0;
     minHold[side] = Course.elapsed + .105;
+  }
+  canvas.addEventListener('pointerdown',steerPointer);
+  start.addEventListener('pointerdown',event=>{
+    if(!guiding || event.button!==0)return;
+    begin(true);steerPointer(event);
   });
   canvas.addEventListener('pointerup', event => fingers.delete(event.pointerId));
   function cancelFinger(event) {
@@ -245,19 +261,24 @@
     if(!readingHelp) byId('help').focus({preventScroll:true});
   }
   byId('help').addEventListener('click',toggleHelp);
+  byId('show-guide').addEventListener('click',showGuide);
   window.addEventListener('keydown', event => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
-    if(Course.state==='ready' && (event.key==='?' || readingHelp && event.code==='Escape')) {
+    if(guiding && event.code==='Escape'){
+      event.preventDefault();guiding=false;menu('ready');start.focus({preventScroll:true});return;
+    }
+    if(!guiding && Course.state==='ready' && (event.key==='?' || readingHelp && event.code==='Escape')) {
       event.preventDefault();if(!event.repeat) toggleHelp();return;
     }
     if (steerKeys.has(event.code)) {
-      if (Course.state === 'run' && !paused) { event.preventDefault(); learnedSteering(); keys.add(event.code); }
+      if(guiding && !event.repeat)begin(true);
+      if (Course.state === 'run' && !paused) { event.preventDefault(); keys.add(event.code); }
       return;
     }
     if (event.code === 'Space' || event.code === 'Enter') {
       if (event.target instanceof HTMLButtonElement && event.target !== start) return;
       event.preventDefault();
-      if (!event.repeat && (Course.state !== 'run' || paused)) begin(!paused);
+      if (!event.repeat && (Course.state !== 'run' || paused)) begin(!paused,event);
     } else if (!event.repeat && (event.code === 'Escape' || event.code === 'KeyP') && Course.state === 'run') {
       event.preventDefault();
       if (paused) begin(false); else pause();
@@ -267,9 +288,9 @@
     }
   });
   window.addEventListener('keyup', event => keys.delete(event.code));
-  start.addEventListener('click', () => begin(!paused));
+  start.addEventListener('click', event => {if(Course.state!=='run'||paused)begin(!paused,event);});
   overlay.addEventListener('click', event => {
-    if (event.target === overlay && !readingHelp && !paused && Course.state !== 'run') begin(true);
+    if (event.target === overlay && !readingHelp && !paused && Course.state !== 'run') begin(true,event);
   });
   byId('retry').addEventListener('click', () => begin(true));
   byId('share').addEventListener('click', async () => {

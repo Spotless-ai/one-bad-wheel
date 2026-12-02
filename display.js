@@ -110,7 +110,7 @@ const PixelDisplay = (() => {
     target('help',w-safe.right-hit,safe.top,hit,Math.max(26,Math.ceil(44/scaleY)));
   }
   function instructions() {
-    const y=Math.floor((screen.height-133)/2);
+    const y=Math.floor((screen.height-152)/2);
     centered('HOW TO PLAY',y,bone,2,true,.18);
     centered('THE CART PULLS RIGHT',y+25,silver,1);
     centered('TAP OR HOLD EITHER SIDE',y+42,bone,1);
@@ -118,8 +118,56 @@ const PixelDisplay = (() => {
     centered('CLOSE CALL +25',y+70,'#ffd36b',1);
     centered('CHAIN IN 5 SEC FOR UP TO X4',y+82,silver,1);
     centered('CITY SIDEWALKS ARE RIDEABLE',y+94,bone,1);
-    centered('BACK',y+116,active('start')?red:bone,1,true);
-    centeredTarget('start',y+105,80,Math.max(26,Math.ceil(44/scaleY)));
+    const pitch=Math.max(22,Math.ceil(44/scaleY));
+    centered('STEERING CONTROLS',y+115,active('show-guide')?red:bone,1,true);
+    centeredTarget('show-guide',y+108,116,pitch);
+    centered('BACK',y+115+pitch,active('start')?red:bone,1,true);
+    centeredTarget('start',y+108+pitch,80,pitch);
+  }
+  function steeringArrow(x,y,direction,size,color) {
+    g.fillStyle=color;
+    for(let row=-3;row<=3;row++){
+      const tip=4-Math.abs(row);
+      const tail=Math.abs(row)<=1?-4:0;
+      g.fillRect(x+(direction>0?tail:-tip)*size,y+row*size,(tip-tail+1)*size,size);
+    }
+  }
+  function keycap(x,y,label,direction) {
+    g.fillStyle='#1c292b';g.fillRect(x+1,y+1,21,21);
+    g.fillStyle='#8c9992';g.fillRect(x,y,21,18);
+    g.fillStyle='#374548';g.fillRect(x+1,y+1,19,16);
+    g.fillStyle='#63716e';g.fillRect(x+1,y+18,19,2);
+    if(label)letters(label,x+8,y+6,bone,1,false,0);
+    else steeringArrow(x+10,y+8,direction,1,bone);
+  }
+  function steeringGuide(onTouch,alpha,entering=false) {
+    const w=screen.width,h=screen.height,mid=Math.round(w/2);
+    const cy=Math.round((h+safe.top-safe.bottom)*.5);
+    g.save();g.globalAlpha=entering ? .31+.35*alpha : .66*alpha;
+    g.fillStyle='#111b20';g.fillRect(0,0,w,h);
+    g.globalAlpha=alpha;
+    if(onTouch) {
+      const reach=Math.round((h-safe.top-safe.bottom)*.34);
+      for(let y=cy-reach;y<cy+reach;y+=9){
+        g.fillStyle=Math.abs(cy-y)>reach*.75?'#b8b6a352':'#c8c6aa99';
+        g.fillRect(mid,y,1,4);
+      }
+    }
+    const separation=onTouch?0:Math.min(63,Math.floor(w*.22));
+    for(const side of [-1,1]){
+      const x=onTouch?Math.round(side<0?(safe.left+mid)/2:(mid+w-safe.right)/2):mid+side*separation;
+      const word=side<0?'LEFT':'RIGHT';
+      if(onTouch){
+        steeringArrow(x+1,cy-17,side,2,ink);steeringArrow(x,cy-19,side,2,red);
+        print('TAP TO GO',x-measure('TAP TO GO',1,false)/2,cy,silver,1,false,0);
+        print(word,x-measure(word,2,true)/2-2,cy+13,bone,2,true,.25);
+      }else{
+        keycap(x-25,cy-21,side<0?'A':'D',side);keycap(x+3,cy-21,'',side);
+        print(word,x-measure(word,2,true)/2-2,cy+9,bone,2,true,.25);
+      }
+    }
+    if(!onTouch)centered('PRESS A STEERING KEY TO ROLL',cy+46,silver,1,false,0);
+    g.restore();
   }
   function instruments(mode,course,areaName) {
     const w=screen.width, y=safe.top+7, right=w-safe.right-7;
@@ -212,7 +260,7 @@ const PixelDisplay = (() => {
     for (const side of Object.keys(safe)) safe[side]=Math.ceil((parseFloat(style.getPropertyValue('--safe-'+side))||0)/(side==='top'||side==='bottom'?scaleY:scaleX));
     lastKey='';
   }
-  function draw(mode,course,best,areaName,steeringHint,challenge,newRecord,shareLabel) {
+  function draw(mode,course,best,areaName,challenge,newRecord,shareLabel,guideTouch,guideAge) {
     const age=course.lastBonus ? course.elapsed-course.lastBonus.time : Infinity;
     const showBonus=mode==='run' && age>=0 && age<1.15;
     let dispatch='';
@@ -220,7 +268,8 @@ const PixelDisplay = (() => {
       if(course.elapsed-course.air.taggedAt<1.35) dispatch='SPOTTED';
       else if(course.elapsed-course.air.start<2.4) dispatch='AIR SUPPORT';
     }
-    const key=[mode,course.score,areaName,best,steeringHint,newRecord,shareLabel,challenge?.target,
+    const fade=reduced.matches?1:Math.min(1,Math.floor(guideAge*60)/12);
+    const key=[mode,course.score,areaName,best,fade,guideTouch,newRecord,shareLabel,challenge?.target,
       mode==='run' && age<=5?Math.floor(age*(showBonus?30:8)):-1,hover,document.activeElement?.id,
       buttons.sound.getAttribute('aria-pressed'),deniedFull,document.fullscreenElement!==null,touch.matches,dispatch].join('|');
     if(key===lastKey) return;
@@ -230,7 +279,11 @@ const PixelDisplay = (() => {
       g.fillStyle=mode==='help'?'#101819bb':mode==='ready'?'#10181950':'#10181940';
       g.fillRect(0,0,screen.width,screen.height);
     }
-    if(mode==='ready') title(challenge);
+    if(mode==='guide'){
+      steeringGuide(guideTouch,fade,true);
+      target('start',0,0,screen.width,screen.height);
+    }
+    else if(mode==='ready') title(challenge);
     else if(mode==='help') instructions();
     else if(mode==='crash') afterRun(course,best,challenge,newRecord,shareLabel);
     else if(mode==='pause') pause();
@@ -238,7 +291,7 @@ const PixelDisplay = (() => {
       instruments(mode,course,areaName);
       if(dispatch) print(dispatch,safe.left+7,safe.top+23,'#ebc681',1,false,0);
       if(showBonus) bonus(course,age);
-      if(mode==='run' && steeringHint) centered(touch.matches?'TAP EITHER SIDE TO STEER':'ARROW KEYS TO STEER',screen.height-safe.bottom-17,bone,1,false,0);
+      if(mode==='run' && fade<1)steeringGuide(guideTouch,1-fade);
     }
   }
   function fullscreenHint(value) {deniedFull=value; lastKey='';}

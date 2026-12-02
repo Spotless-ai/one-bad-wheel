@@ -16,6 +16,8 @@ The sidewalks on Main Street, Millhaven and Port Alder are rideable. Rolling ont
 
 ## Controls
 
+On your first run, the title opens a short steering guide. Tap either half of the screen or press a steering key to start moving. Open **? → Steering controls** to see it again.
+
 | Action | Keyboard | Touch or mouse |
 | --- | --- | --- |
 | Start | Space or Enter | Tap the title screen |
