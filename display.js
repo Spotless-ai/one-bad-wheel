@@ -117,7 +117,7 @@ const PixelDisplay = (() => {
     centered('OR STEER WITH A/D OR ARROWS',y+54,bone,1);
     centered('CLOSE CALL +25',y+70,'#ffd36b',1);
     centered('CHAIN IN 5 SEC FOR UP TO X4',y+82,silver,1);
-    centered('EVADE THE SEARCHLIGHT',y+96,silver,1);
+    centered('BIKES +75 / ROAD BIKES +300',y+94,bone,1);
     centered('BACK',y+116,active('start')?red:bone,1,true);
     centeredTarget('start',y+105,80,Math.max(26,Math.ceil(44/scaleY)));
   }
@@ -141,8 +141,8 @@ const PixelDisplay = (() => {
     letters(caption,0,0,bone,1,false,0);
     g.restore();
     print(str,scoreX,y,red,size,true,.40);
-    if(mode==='run' && course.lastBonus) {
-      const left=1-(course.elapsed-course.lastBonus.time)/5;
+    if(mode==='run' && course.lastPass) {
+      const left=1-(course.elapsed-course.lastPass.time)/5;
       if(left>0) {
         const width=Math.min(31,measure(str,size,true));
         g.fillStyle='#33393a'; g.fillRect(right-space-width-2,y+17,width,2);
@@ -162,11 +162,13 @@ const PixelDisplay = (() => {
     const event=course.lastBonus, w=screen.width, h=screen.height;
     const text='+'+event.amount+(event.multiplier>1?' X'+event.multiplier:'');
     const offset=(event.x-course.cameraX)*w/world.width;
-    const x=Math.max(6,Math.min(w-measure(text,1,true)-6,w/2+offset+7));
+    const caption=event.kind==='bike'?(event.amount===300?'ROAD BIKE':'BIKE'):'';
+    const x=Math.max(6,Math.min(w-Math.max(measure(text,1,true),measure(caption,1,false))-6,w/2+offset+7));
     const y=h*.70-20-(reduced.matches?0:age*14);
     g.save();
     g.globalAlpha=Math.min(1,(1.15-age)*3);
     print(text,x,y,age<.18?'#fff497':'#ffd33f',1,true,.3);
+    if(caption) print(caption,x,y+10,bone,1,false,0);
     g.restore();
   }
   function afterRun(course,best,challenge,newRecord,shareLabel) {
@@ -179,7 +181,9 @@ const PixelDisplay = (() => {
     const record=newRecord?'NEW BEST':'BEST '+best;
     centered(record,y+size*7+29,newRecord?'#ffd36b':silver,1);
     const calls=course.closeCalls;
-    centered(course.distanceMetres+' M / '+calls+(calls===1?' CLOSE CALL':' CLOSE CALLS'),y+size*7+41,bone,1);
+    const detail=course.bikeHits?calls+' SKIM'+(calls===1?'':'S')+' / '+course.bikeHits+' BIKE'+(course.bikeHits===1?'':'S'):
+      calls+(calls===1?' CLOSE CALL':' CLOSE CALLS');
+    centered(course.distanceMetres+' M / '+detail,y+size*7+41,bone,1);
     if(challenge) {
       const delta=course.score-challenge.target;
       centered(delta===0?'TARGET TIED':delta>0?'TARGET BEATEN BY '+delta:Math.abs(delta)+' SHORT OF TARGET',

@@ -110,6 +110,18 @@ const WheelSound = (() => {
         + Math.sin(2*Math.PI*1152*echo)*Math.exp(-echo*64)*.12;
     });
     strikes={car:makeStrike('car'),curb:makeStrike('curb')};
+    let spokeNoise=0;
+    strikes.bike=clip(.61,t=>{
+      spokeNoise+=.29*(Math.random()*2-1-spokeNoise);
+      let value=0;
+      for(const at of [0,.26,.45]){
+        const d=t-at;if(d<0) continue;
+        const ring=Math.sin(d*2*Math.PI*487)+.36*Math.sin(d*2*Math.PI*918);
+        value+=(at===0?.64:at===.26?.85:.33)*Math.min(1,d/.002)*
+          (spokeNoise*Math.exp(-d*65)+.28*ring*Math.exp(-d*34));
+      }
+      return value;
+    });
     let grit=0,previousGrit=0;
     strikes.scrape=clip(.38,t=>{
       previousGrit=grit;grit+=.18*(Math.random()*2-1-grit);
@@ -186,7 +198,7 @@ const WheelSound = (() => {
       presence=intensity;side=Math.tanh(dx/44);
       relative=(c.forwardSpeed-(car.vy??car.speed??0))*dy/Math.max(24,range);
     }
-    for(const car of c.traffic) hear(car);
+    for(const car of c.traffic) if(!car.wreck && !(car.brake && car.vy===0)) hear(car);
     for(const car of c.lotTraffic) if(car.moving) hear(car);
     traffic.level.setTargetAtTime(presence*presence*.65,now,.075);
     traffic.frequency.setTargetAtTime(480+presence*760+relative*.75,now,.09);
@@ -212,5 +224,12 @@ const WheelSound = (() => {
   function closeCall(multiplier) {
     if(enabled && ctx?.state==='running' && passSound) play(passSound,.72,1+(multiplier-1)*.1);
   }
-  return {start,silence,move,crash,closeCall,toggle,get enabled(){return enabled;}};
+  function bikeHit() {
+    if(!enabled || ctx?.state!=='running') return;
+    play(strikes.bike,.92);play(strikes.scrape,.66,1.15);
+  }
+  function pileup(hit) {
+    if(enabled && ctx?.state==='running') play(strikes.car,.42+Math.min(1,hit.force/115)*.43,.84);
+  }
+  return {start,silence,move,crash,closeCall,bikeHit,pileup,toggle,get enabled(){return enabled;}};
 })();

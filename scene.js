@@ -136,7 +136,7 @@ const Scene = (() => {
     }
   }
 
-  function car(g, cx, cy, color, facing = 'up', model = 0, angle = 0, impact = null, signal = false, patrol=null, time=0) {
+  function car(g, cx, cy, color, facing = 'up', model = 0, angle = 0, impact = null, signal = false, patrol=null, time=0, braking=false) {
     const trim = mix(color, '#192a33', .4);
     const lit = mix(color, '#ebdfae', .34);
     const body = model % 3, stretch = body === 2 ? 2 : 0;
@@ -221,6 +221,10 @@ const Scene = (() => {
     ink(g, -8, 16 + stretch, 4, 2, '#b7594d'); ink(g, 5, 16 + stretch, 3, 2, '#b7594d');
     ink(g, -8, 16 + stretch, 2, 1, '#e59a70'); ink(g, 6, 16 + stretch, 2, 1, '#e59a70');
     ink(g, -2, 18 + stretch, 5, 2, '#ccbf99');
+    if(braking) {
+      for(const x of [-8,5]) ink(g,x,16+stretch,4,2,'#ff8267');
+      ink(g,-2,13+stretch,5,1,'#ee765e');
+    }
     ink(g, -5, 20 + stretch, 11, 1, '#596664');
     if(patrol) {
       ink(g,-9,-4,3,13,'#b5bbaf');ink(g,8,-4,2,13,'#b5bbaf');
@@ -245,6 +249,16 @@ const Scene = (() => {
       const bumper=Math.abs(y)>15;
       const creaseX=bumper?x:side*8;
       const creaseY=bumper?(y<0?-17:16):y;
+      if(impact.heavy) {
+        const end=y<0?-1:1;
+        bevel(g,side<0?-9:1,end<0?-20:13,9,7,2,'#364146');
+        trace(g,side*8,19*end,side*3,15*end,lit);
+        trace(g,side*3,15*end,-side,16*end,trim);
+        // A short star in the glass follows the corner that took the load.
+        trace(g,side*6,top+2,side*3,top+5,'#c3c7ae');
+        trace(g,side*3,top+5,side*5,top+7,'#829a9c');
+        trace(g,side*3,top+5,-side,top+4,'#9aacaa');
+      }
       trace(g,creaseX-2,creaseY-2,creaseX+2,creaseY+2,'#4c5857');
       trace(g,creaseX+2,creaseY+2,creaseX+side,creaseY+4,'#a9aa96');
       if (bumper) {
@@ -556,6 +570,11 @@ const Scene = (() => {
     riverBank(g,highwayBank(c,y,right),py,t.left+TILE,y);
     ink(g,left-westWidth,py,westWidth,1,shoulder);
     ink(g,right,py,eastWidth,1,shoulder);
+    if(y<c.freewayStart+500) {
+      const west=c.walkWidth(y,true),east=c.walkWidth(y,false);
+      ink(g,left-westWidth,py,westWidth,1,'#79857a');ink(g,right,py,eastWidth,1,'#79857a');
+      ink(g,left-west,py,west,1,shoulder);ink(g,right,py,east,1,shoulder);
+    }
     if(y>12010 && y<14450) {
       const apron=Math.round(34*eased((y-12010)/100)*eased((14450-y)/120));
       ink(g,right,py,apron,1,'#555f60');ink(g,left-apron,py,apron,1,'#555f60');
@@ -869,14 +888,15 @@ const Scene = (() => {
         const river=r.id==='river', left=Math.round(r.left), right=Math.round(r.right);
         if(river) {
           riverBank(g,shoreline(wy,right,c.forkEnd),py,t.left+TILE,wy);
-          ink(g,right,py,14,1,'#929888');
+          ink(g,right,py,c.walkWidth(wy,false),1,'#929888');
         } else {
-          const walk=Math.round(14+blend*5);
+          const walk=c.walkWidth(wy,true);
           ink(g,left-walk,py,walk,1,'#929888');
         }
         if(wy%45===0) {
-          if(river) ink(g,right+2,py,11,1,'#7c887d');
-          else ink(g,left-13,py,12,1,'#7c887d');
+          const seam=c.walkWidth(wy,!river)-3;
+          if(river) ink(g,right+2,py,seam,1,'#7c887d');
+          else ink(g,left-seam-1,py,seam,1,'#7c887d');
         }
         ink(g,left,py,right-left,1,mix('#3c484b',river?'#424d50':'#3a454a',blend));
         const width=roads[1].left-roads[0].right;
@@ -1303,6 +1323,102 @@ const Scene = (() => {
     }
   }
 
+  const jerseys=['#b26749','#588b91','#c39d56','#7983a2'];
+  function bicycle(g,tilt,pedal) {
+    // A wheel seen from above starts as a narrow tire. As the frame lays
+    // over, the open rims, spokes and the two triangles become visible.
+    const spread=1+Math.round(tilt*3);
+    for(const axle of [-7,7]) {
+      for(let row=-4;row<=4;row++) {
+        const edge=Math.max(0,Math.round(spread*Math.sqrt(1-row*row/17)));
+        ink(g,-edge,axle+row,1,1,'#222c30');ink(g,edge,axle+row,1,1,'#222c30');
+        if(edge>1) ink(g,-edge+1,axle+row,1,1,'#93a6a2');
+      }
+      if(tilt>.36) trace(g,-spread,axle+1,spread,axle-1,'#708486');
+      ink(g,0,axle,1,2,'#a2aaa1');
+    }
+    const crank=Math.round(tilt*4)+1;
+    trace(g,0,-8,-1,-3,'#afa683');trace(g,-1,-3,crank,2,'#b97d49');
+    trace(g,crank,2,0,7,'#cec09a');trace(g,0,7,-2,0,'#576c71');
+    trace(g,-2,0,-1,-4,'#e2b97d');
+    ink(g,-3,0,4,2,'#333d3f');
+    trace(g,-4,-6,4,-5,'#b9c4b7');
+    ink(g,-5,-6,2,2,'#344146');ink(g,4,-5,2,2,'#344146');
+    ink(g,crank-2,2+pedal,4,1,'#687876');
+  }
+  function cyclist(g,wx,wy,b,clock) {
+    const f=b.fall,t=f?Math.max(0,clock-f.time):0;
+    const heading=(b.angle||0)+(b.west?Math.PI:0);
+    const pedal=Math.sin(clock*10+b.phase),side=f?.side||1;
+    const travel=(rate)=>(1-Math.exp(-rate*t))/rate;
+    const ride=travel(1.65), slide=travel(2.25);
+    const bx=wx+(f?f.vx*ride:0),by=wy-(f?f.vy*ride:0);
+    const rx=wx+(f?(f.vx*.4-side*34)*slide:0),ry=wy-(f?f.vy*1.27*slide:0);
+    const hop=(start,duration,height)=>{
+      const u=(t-start)/duration;
+      return u>0 && u<1 ? 4*height*u*(1-u) : 0;
+    };
+    const bikeLift=hop(0,.26,4)+hop(.26,.19,1.5);
+    const riderLift=hop(0,.39,10)+hop(.39,.24,3.2)+hop(.63,.16,1);
+    const lean=Math.min(1,t*3.2);
+    const bikeAngle=heading+side*(2.8*ride+.18*hop(.26,.19,1));
+    const riderAngle=heading-side*(2.35*slide+.45*lean);
+    g.save();g.globalAlpha=.35;
+    bevel(g,bx-3,by-6,9,18,3,'#18282a');bevel(g,rx-4,ry-1,11,8,3,'#18282a');g.restore();
+    g.save();g.translate(Math.round(bx),Math.round(by-bikeLift));g.rotate(bikeAngle);
+    bicycle(g,lean,Math.round(pedal));g.restore();
+    if(f && t>.21 && t<.91) {
+      for(let i=0;i<7;i++) {
+        const n=hash(i,Math.floor(f.time*30)),u=((t-.21)*4+i/7)%1;
+        const dx=(side*(3+n%10)-f.vx*.08)*u,dy=(5+(n>>>4)%15)*u;
+        const x=bx+Math.cos(bikeAngle)*4,y=by+Math.sin(bikeAngle)*4;
+        trace(g,x+dx*.77,y+dy*.77-6*u*(1-u),x+dx,y+dy-6*u*(1-u),u<.46?'#ffdb86':'#c58c55');
+      }
+    }
+    g.save();g.translate(Math.round(rx),Math.round(ry-riderLift));g.rotate(riderAngle);
+    const loose=Math.min(1,t*7),tuck=f?hop(.24,.39,1):0;
+    // Bent knees tuck on landing, then the outside boot and forearm settle.
+    for(const s of [-1,1]) {
+      const knee=Math.round(s*(2+loose*(3-2*tuck)));
+      const foot=Math.round(4+s*pedal*(1-loose)*2+loose*(s===side?5:1)-3*tuck);
+      trace(g,s,2,knee,3,'#303e4b');trace(g,s+1,2,knee+1,3,'#48596a');
+      trace(g,knee,3,knee-s,foot,'#566675');ink(g,knee-s-1,foot,3,2,'#d0c9af');
+      const elbow=s*(4+loose*(2-tuck)),hand=s*(4+loose*(3-3*tuck));
+      trace(g,s*2,-2,elbow,-1+s*loose,'#374850');
+      trace(g,elbow,-1+s*loose,hand,-5+loose*(s===side?6:1),'#b58f72');
+    }
+    const roll=f?Math.sin(Math.min(1,t/.8)*Math.PI*2):0;
+    const width=7-Math.round(Math.abs(roll)*2);
+    bevel(g,-3,-4,width,8,1,'#31414a');bevel(g,-3,-4,width-1,6,1,jerseys[b.paint]);
+    ink(g,-2,-3,1,4,'#d1b998');ink(g,-2,1,width-2,1,'#48565a');
+    if(b.road) ink(g,-2,-2,width-2,1,'#d9cf9f');
+    const head=Math.round(roll*2);
+    bevel(g,head-2,-8,5,5,1,'#495660');bevel(g,head-2,-9,5,4,1,'#d7d6bf');
+    ink(g,head-1,-9,1,3,'#819394');ink(g,head+1,-8,1,2,'#9ca8a0');
+    g.restore();
+  }
+  function engineFire(g,x,y,t,seed) {
+    if(t<.24) return;
+    const strength=Math.min(1,(t-.24)*3.5);
+    // Smoke lifts off the hot panel and drifts after the vehicle slows.
+    for(let i=0;i<6;i++) {
+      const age=(t-.24)-i*.12;
+      if(age<0) continue;
+      const p=(age%1.05)/1.05,n=hash(seed,i+Math.floor(age/1.05)*7);
+      const r=3+Math.floor(p*5);
+      g.save();g.globalAlpha=(1-p)*.73*strength;
+      bevel(g,x+p*(7+n%8)-r,y-p*30-r,r*2+2,r*2,r-1,i%2?'#747975':'#42494b');g.restore();
+    }
+    for(let i=0;i<5;i++) {
+      const phase=t*5+i*.73,n=hash(seed+i,Math.floor(phase));
+      const h=Math.round((7+n%7+3*Math.sin(phase*4))*strength),xx=x-4+i*2;
+      if(h<2) continue;
+      bevel(g,xx,y-h,4,h+2,1,'#c45932');
+      ink(g,xx+1,y-h*.62,2,Math.max(1,h*.62),'#f4b457');
+      ink(g,xx+1,y-1,2,2,'#ffe1a0');
+    }
+  }
+
   let lightPool;
   function airLight(g,a,left,anchor) {
     // A high lamp leaves a bright core and a feathered edge on every surface below.
@@ -1368,6 +1484,7 @@ const Scene = (() => {
     const broken=impact&&impact.vehicle&&crashSeconds>.09;
     function coast(v) {
       if(!impact) return 0;
+      if(v.wreck) return (1-Math.exp(-2.8*crashSeconds))/2.8;
       return v===impact.vehicle ? .34*(1-Math.exp(-4*Math.max(0,crashSeconds-.06))) : Math.min(2,crashSeconds)*.55;
     }
     // At dusk the paired lamps pick out lane paint ahead of each vehicle.
@@ -1377,7 +1494,7 @@ const Scene = (() => {
       for(const v of [...c.traffic,c.patrol,c.backup]) {
         if(!v || v.phase==='parked') continue;
         const slide=coast(v);
-        const x=v.x-left+(v.vx||0)*slide,y=far-v.y-(v.vy||v.speed||0)*slide;
+        const x=v.x-left+(v.vx||0)*slide,y=far-v.y-(v.vy??v.speed??0)*slide;
         if(x>=-55 && x<=width+55 && y>=-60 && y<=height+60) headlights(g,v,x,y,lamps);
       }
     }
@@ -1386,12 +1503,21 @@ const Scene = (() => {
       trace(g,x,y,x+motion.dx*.86,y+motion.dy*.86,'#303a3d');
       trace(g,x+1,y,x+motion.dx*.45+1,y+motion.dy*.45,'#6e736b');
     }
+    for(const v of c.traffic) {
+      const w=v.wreck;
+      if(!w || Math.abs(v.y-c.distance)>height+70) continue;
+      for(const offset of [-8,8]) trace(g,w.x-left+offset,far-w.y,v.x-left+offset,far-v.y,'#333b3d');
+    }
+    for(const b of c.riders||[]) {
+      if(b.y>far+165 || b.y<far-height-165 || Math.abs(b.x-c.cameraX)>width/2+96) continue;
+      cyclist(g,b.x-left,far-b.y,b,c.elapsed+crashSeconds);
+    }
     function actor(v,index) {
       const angle=v.angle||0, face=v.facing||'up';
       const struck=impact&&v===impact.vehicle;
       const slide=coast(v);
       const x=v.x-left+(v.vx||0)*slide+(struck?motion.nx*motion.carJolt:0);
-      const y=far-Math.round(v.y)-(v.vy||v.speed||0)*slide+(struck?motion.ny*motion.carJolt:0);
+      const y=far-Math.round(v.y)-(v.vy??v.speed??0)*slide+(struck?motion.ny*motion.carJolt:0);
       if(x<-32||x>width+32||y<-32||y>height+32) return;
       let damage=null;
       if(struck && crashSeconds>.045) {
@@ -1399,8 +1525,30 @@ const Scene = (() => {
         damage={x:Math.round(Math.max(-9,Math.min(9,dx*Math.cos(a)+dy*Math.sin(a)))),
           y:Math.round(Math.max(-20,Math.min(20,dy*Math.cos(a)-dx*Math.sin(a))))};
       }
+      const w=v.wreck,age=w?c.elapsed+crashSeconds-w.time:0;
+      if(w && !damage) {
+        const a=w.angle+(face==='down'?Math.PI:0),dx=w.hitX-w.x,dy=w.y-w.hitY;
+        damage={x:Math.round(dx*Math.cos(a)+dy*Math.sin(a)),y:Math.round(dy*Math.cos(a)-dx*Math.sin(a))};
+      }
+      if(damage) damage.heavy=(w?.force||0)>55 || (struck && Math.abs(impact.vy-(v.vy||0))>145);
       const signal=v.turnSignal&&Math.floor((c.elapsed+crashSeconds)*3)%2===0?(v.turnSignal==='left'?-1:1):0;
-      car(g,x,y,v.color,face,v.model??(index%3),angle,damage,signal,v.unit?v:null,c.elapsed+crashSeconds);
+      car(g,x,y,v.color,face,v.model??(index%3),angle,damage,signal,v.unit?v:null,c.elapsed+crashSeconds,!!(v.swerve||v.brake));
+      if(w) {
+        fragments(g,w.hitX-left,far-w.hitY,{x:w.hitX,y:w.hitY},age,{nx:Math.sign(w.vx),ny:-Math.sign(w.vy)});
+        if(w.force>55 && age<2.4) {
+          const p=Math.min(1,age/.7),progress=p*(2-p),side=Math.sign(w.spin)||1;
+          const bx=w.hitX-left+side*progress*14,ground=far-w.hitY-progress*w.vy*.32;
+          const bounce=p<.68?Math.sin(p/.68*Math.PI)*8:Math.sin((p-.68)/.32*Math.PI)*2;
+          ink(g,bx-3,ground+1,8,2,'#303a3e');
+          g.save();g.translate(Math.round(bx),Math.round(ground-bounce));g.rotate(side*progress*4.9);
+          ink(g,-4,-1,9,3,'#354047');ink(g,-4,-1,7,1,'#a7aea7');ink(g,2,0,3,1,'#78847c');g.restore();
+        }
+      }
+      const headOn=struck && impact.side==='front' && Math.abs(impact.vy-(v.vy||0))>154;
+      if(w?.fire || headOn) {
+        const a=angle+(face==='down'?Math.PI:0);
+        engineFire(g,x+15*Math.sin(a),y-15*Math.cos(a),w?.fire?age:crashSeconds,v.model||0);
+      }
     }
     if(c.distance<c.lotEnd+height) {
       c.parked.forEach(actor);
