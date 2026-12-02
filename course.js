@@ -476,11 +476,13 @@ const Course = (() => {
     car.x=w.x+w.vx*travel;car.y=w.y+w.vy*travel;
     car.vx=w.vx*drag;car.vy=w.vy*drag;car.angle=w.angle+w.spin*travel;
   }
-  function wreck(car,awayX,awayY,vx,vy,force) {
+  function wreck(car,hitX,hitY,vx,vy,spin,force) {
+    const a=(car.angle||0)+(car.facing==='down'?Math.PI:0);
+    const bonnet=(hitX-car.x)*Math.sin(a)+(hitY-car.y)*Math.cos(a)>11;
+    const ignition=car.wreck?.ignition ?? (force>78 && bonnet && game.distance>freewayStart?game.elapsed:null);
     car.wreck={x:car.x,y:car.y,time:game.elapsed,angle:car.angle||0,
-      vx,vy,spin:(awayX||awayY)*Math.min(4.2,1+force*.027),
-      hitX:car.x-awayX*10,hitY:car.y-awayY*17,force,
-      fire:force>67 && game.distance>freewayStart};
+      vx,vy,spin,hitX,hitY,force,ignition,fire:ignition!==null};
+    car.vx=vx;car.vy=vy;car.brake=null;
     car.turnSignal=null;car.laneChange=null;car.swerve=null;
     game.lastPileup={time:game.elapsed,x:car.x,y:car.y,force};
   }
@@ -496,9 +498,7 @@ const Course = (() => {
         const ahead=game.traffic.find(blocks) || (blocks(game.patrol)?game.patrol:null) || (blocks(game.backup)?game.backup:null);
         if(ahead) {
           const gap=(ahead.y+ahead.vy/2.8-car.y)*Math.sign(car.speed)-50;
-          if(gap<4 && Math.abs(ahead.y-car.y)<41) {
-            wreck(car,0,-Math.sign(car.speed),0,car.speed*.23,Math.min(60,Math.abs(car.vy-ahead.vy)));
-          } else {
+          if(!(gap<4 && collideVehicles(car,ahead))) {
             car.brake={time,y:car.y,speed:car.speed,duration:Math.max(.07,2*Math.max(2,gap)/Math.abs(car.speed))};
           }
           continue;
@@ -537,17 +537,12 @@ const Course = (() => {
          section.left===freeway[1].left && wanted<section.left+12);
       if(solidMedian) {
         const force=Math.hypot(velocity,car.vy*.9);
-        wreck(car,-s.side,0,-s.side*24,car.vy*.72,force);
+        wreck(car,car.x+s.side*10,car.y+Math.sign(car.vy)*15,-s.side*Math.abs(velocity)*.14,car.vy*.72,-s.side*Math.sign(car.vy)*.68,force);
         continue;
       }
       for(const other of game.traffic) {
         if(other===car || other.unit || other.wreck || Math.abs(car.x-other.x)>21 || Math.abs(car.y-other.y)>38) continue;
-        const sx=Math.sign(car.x-other.x)||-s.side,sy=Math.sign(car.y-other.y);
-        const force=Math.hypot(car.vx-other.vx,car.vy-other.vy);
-        const drift=(car.vy+other.vy)*.37;
-        wreck(car,sx,sy,sx*17,drift+sy*16,force);
-        wreck(other,-sx,-sy,-sx*17,drift-sy*16,force*.85);
-        break;
+        if(collideVehicles(car,other)) break;
       }
     }
   }
@@ -798,14 +793,67 @@ const Course = (() => {
   }
 
   // Test the actual rotated car bodies. A spun wreck can lie across two lanes.
-  function vehicleContact(a,b) {
-    if(Math.abs(a.y-b.y)>54 || Math.abs(a.x-b.x)>54) return false;
+  function contactAxis(a,b) {
+    if(Math.abs(a.y-b.y)>60 || Math.abs(a.x-b.x)>60) return null;
     const aa=a.angle||0,bb=b.angle||0;
+    let shallowest=Infinity,nx=0,ny=0;
     for(const axis of [aa,aa+Math.PI/2,bb,bb+Math.PI/2]) {
-      const distance=Math.abs((a.x-b.x)*Math.cos(axis)-(a.y-b.y)*Math.sin(axis));
-      const radius=(car,heading)=>11*Math.abs(Math.cos(axis-heading))+
-        (car.federal?25:21)*Math.abs(Math.sin(axis-heading));
-      if(distance>=radius(a,aa)+radius(b,bb)) return false;
+      const x=Math.cos(axis),y=-Math.sin(axis),distance=(b.x-a.x)*x+(b.y-a.y)*y;
+      const overlap=bodyRadius(a,x,y)+bodyRadius(b,x,y)-Math.abs(distance);
+      if(overlap<=0) return null;
+      if(overlap<shallowest) {
+        shallowest=overlap;
+        const sign=distance<0?-1:1; nx=sign*x;ny=sign*y;
+      }
+    }
+    return {nx,ny,depth:shallowest};
+  }
+  function bodyRadius(car,x,y) {
+    const a=car.angle||0,co=Math.cos(a),si=Math.sin(a);
+    return (car.federal?12:11)*Math.abs(x*co-y*si)+(car.federal?25:21)*Math.abs(x*si+y*co);
+  }
+  function vehicleContact(a,b) {return !!contactAxis(a,b);}
+  function collideVehicles(a,b) {
+    const normal=contactAxis(a,b);
+    if(!normal) return false;
+    const {nx,ny,depth}=normal,tx=-ny,ty=nx;
+    // Midpoint of the shared bumper or side patch, measured relative to a.
+    const offset=(b.x-a.x)*tx+(b.y-a.y)*ty,ra=bodyRadius(a,tx,ty),rb=bodyRadius(b,tx,ty);
+    const edgeLow=Math.max(-ra,offset-rb),edgeHigh=Math.min(ra,offset+rb);
+    const across=(edgeLow+edgeHigh)*.5;
+    const nose=bodyRadius(a,nx,ny)-depth*.5;
+    const hitX=a.x+nx*nose+tx*across,hitY=a.y+ny*nose+ty*across;
+    // Past the flat middle of a bumper, the rounded fender redirects some
+    // momentum across the lane. This lets offset vehicles glance apart.
+    const shoulder=Math.sign(offset)*Math.max(0,Math.abs(offset)/(ra+rb)-.30)*.75;
+    const length=Math.hypot(1,shoulder),ix=(nx+tx*shoulder)/length,iy=(ny+ty*shoulder)/length;
+    const armA=(hitY-a.y)*ix-(hitX-a.x)*iy,armB=(hitY-b.y)*ix-(hitX-b.x)*iy;
+    const massA=a.federal?1.85:1,massB=b.federal?1.85:1;
+    const invA=1/massA,invB=1/massB;
+    const inertiaA=massA*(a.federal?270:195),inertiaB=massB*(b.federal?270:195);
+    const angularRate=car=>car.wreck?car.wreck.spin*Math.exp(-2.8*(game.elapsed-car.wreck.time)):0;
+    let spinA=angularRate(a),spinB=angularRate(b);
+    const relative=(a.vx-b.vx)*ix+(a.vy-b.vy)*iy;
+    const closing=Math.max(0,relative+spinA*armA-spinB*armB);
+    const impulse=closing*1.12/(invA+invB+armA*armA/inertiaA+armB*armB/inertiaB);
+    let push=impulse;
+    spinA-=impulse*armA/inertiaA;spinB+=impulse*armB/inertiaB;
+    // If a broad bumper catches, its other corner also takes load as the
+    // cars start to rotate. A narrow corner strike stays free to glance off.
+    for(const edge of [edgeLow,edgeHigh]){
+      const leverA=armA+(edge-across)/length,leverB=armB+(edge-across)/length;
+      const approach=relative-push*(invA+invB)+spinA*leverA-spinB*leverB;
+      const extra=Math.max(0,approach)/(invA+invB+leverA*leverA/inertiaA+leverB*leverB/inertiaB);
+      push+=extra;spinA-=extra*leverA/inertiaA;spinB+=extra*leverB/inertiaB;
+    }
+    const alreadyBurning=a.wreck?.fire || b.wreck?.fire;
+    const split=(depth+.5)/(invA+invB);
+    a.x-=nx*split*invA;a.y-=ny*split*invA;b.x+=nx*split*invB;b.y+=ny*split*invB;
+    wreck(a,hitX,hitY,a.vx-ix*push*invA,a.vy-iy*push*invA,spinA,closing);
+    wreck(b,hitX,hitY,b.vx+ix*push*invB,b.vy+iy*push*invB,spinB,closing);
+    if(!alreadyBurning && a.wreck.fire && b.wreck.fire) {
+      const cooler=Math.abs(armA)>Math.abs(armB)?a:b;
+      cooler.wreck.fire=false;cooler.wreck.ignition=null;
     }
     return true;
   }
@@ -875,17 +923,10 @@ const Course = (() => {
         if(!followAcross(p,activePartner,dt)) sideChase(p,activePartner,dt);
       } else pursueLead(p,dt);
     }
-    const hit=game.traffic.find(v=>vehicleContact(p,v)) || (partner && vehicleContact(p,partner)?partner:null);
+    const hit=game.traffic.find(v=>collideVehicles(p,v)) || (partner && collideVehicles(p,partner)?partner:null);
     if(hit) {
-      const force=Math.hypot(p.vy-hit.vy,p.vx-hit.vx),side=Math.sign(p.x-hit.x);
-      // Settle on this side of the contact point; retain a glancing slide
-      // on a corner hit instead of coasting the cruiser through the wreck.
-      wreck(p,side,Math.sign(p.y-hit.y),side*Math.min(24,force*.18),hit.vy*.35,force);
       p.lights=false;p.phase='wreck';p.plan=null;p.avoid=null;
-      if(!hit.wreck) {
-        wreck(hit,-side,Math.sign(hit.y-p.y),-side*Math.min(20,force*.15),hit.vy*.48,force*.8);
-        if(hit===partner) {hit.lights=false;hit.phase='wreck';hit.plan=null;hit.avoid=null;}
-      }
+      if(hit===partner) {hit.lights=false;hit.phase='wreck';hit.plan=null;hit.avoid=null;}
       if(partner?.plan?.partner===p) {partner.plan=null;partner.phase='pursuit';}
       if(partner) game.attackingUnit=partner.unit;
     }

@@ -158,13 +158,21 @@ const Scene = (() => {
     if (impact) {
       // Cut a kink out of the actual struck panel (the ground shows through).
       g.beginPath(); g.rect(-18,-28,36,56);
+      const side=impact.x<0?-1:1,depth=impact.heavy?4:2;
       if (Math.abs(impact.y) > 15) {
-        const front = impact.y < 0;
-        const lip=patrol?.federal?(front?-26:23):(front?-23:19+stretch);
-        g.rect(impact.x - 3, lip, 6, 4);
+        const end=impact.y<0?-1:1;
+        const tip=end*(patrol?.federal?26:end<0?22:21+stretch);
+        const x=Math.max(-7,Math.min(7,impact.x));
+        g.moveTo(x-6,tip+end*4);g.lineTo(x-6,tip);
+        g.lineTo(x+side,tip-end*depth);g.lineTo(x+6,tip-end);
+        g.lineTo(x+6,tip+end*4);
       } else {
-        g.rect(impact.x < 0 ? -13 : 9, impact.y - 3, 5, 6);
+        const edge=side*(patrol?.federal?13:12),y=impact.y;
+        g.moveTo(edge+side*2,y-5);g.lineTo(edge,y-5);
+        g.lineTo(edge-side*depth,y-1);g.lineTo(edge-side*2,y+3);
+        g.lineTo(edge+side*2,y+5);
       }
+      g.closePath();
       g.clip('evenodd');
     }
     if(patrol?.federal) {
@@ -249,15 +257,13 @@ const Scene = (() => {
       const bumper=Math.abs(y)>15;
       const creaseX=bumper?x:side*8;
       const creaseY=bumper?(y<0?-17:16):y;
-      if(impact.heavy) {
+      if(impact.heavy && bumper) {
         const end=y<0?-1:1;
-        bevel(g,side<0?-9:1,end<0?-20:13,9,7,2,'#364146');
-        trace(g,side*8,19*end,side*3,15*end,lit);
-        trace(g,side*3,15*end,-side,16*end,trim);
-        // A short star in the glass follows the corner that took the load.
-        trace(g,side*6,top+2,side*3,top+5,'#c3c7ae');
-        trace(g,side*3,top+5,side*5,top+7,'#829a9c');
-        trace(g,side*3,top+5,-side,top+4,'#9aacaa');
+        const fold=Math.max(-6,Math.min(6,x));
+        trace(g,fold-5,end*18,fold,end*15,trim);
+        trace(g,fold,end*15,fold+4,end*17,lit);
+        trace(g,fold-4,end*19,fold,end*17,'#354044');
+        trace(g,fold,end*17,fold+3,end*18,'#8b928c');
       }
       trace(g,creaseX-2,creaseY-2,creaseX+2,creaseY+2,'#4c5857');
       trace(g,creaseX+2,creaseY+2,creaseX+side,creaseY+4,'#a9aa96');
@@ -1271,9 +1277,13 @@ const Scene = (() => {
     const slow=1-Math.pow(1-t,2.8);
     const curb=hit.kind==='curb';
     const clipped=hit.vehicle?.phase==='pit' || hit.vehicle?.phase==='disengage';
-    const travel=curb?13:clipped?27:19;
-    const spin=(nx<0?-1:1)*(curb?.92:clipped?4.2:1.7)+c.turn*.3;
-    return {nx,ny,dx:nx*slow*travel,dy:ny*slow*travel+3*Math.sin(t*Math.PI),
+    const travel=curb?13:clipped?24:14;
+    const spin=curb?(nx<0?-.92:.92):Math.max(-2.8,Math.min(2.8,(dx*.19-nx*.45)*(clipped?1.45:1)))+c.turn*.3;
+    const coast=.63*(1-Math.exp(-2.5*seconds));
+    const vehicle=hit.vehicle;
+    const carry=vehicle?Math.max(0,(vehicle.vx||0)*nx-(vehicle.vy||0)*ny)*coast:0;
+    const tangent=vehicle?(hit.vx*ny+hit.vy*nx)*.085*slow:0;
+    return {nx,ny,coast,dx:nx*(slow*travel+carry)+ny*tangent,dy:ny*(slow*travel+carry)-nx*tangent+2*Math.sin(t*Math.PI),
       spin:spin*slow, carJolt:-Math.sin(Math.PI*t*4)*Math.exp(-7*t)*3};
   }
 
@@ -1403,50 +1413,70 @@ const Scene = (() => {
     ink(g,head-1,-9,1,3,'#819394');ink(g,head+1,-8,1,2,'#9ca8a0');
     g.restore();
   }
-  // Six silhouette poses share the same base; one pointed tongue folds over
-  // as the next one uncurls. Each character is one native canvas pixel.
-  const flamePoses=[
-    ['..r....','..o..r.','..or.r.','.roo.o.','.oyo.or','royooor','.oyyyor','..yhyyr'],
-    ['...r...','..rr...','..oo..r','.roo.rr','.oyorro','royooor','.oyyyor','..yhyyr'],
-    ['.......','...r..r','..rr.r.','..oo.or','.oyoror','.oyooyr','royyyor','.yyhhyr'],
-    ['.....r.','....r..','..r.or.','.r..or.','.oooyo.','royoyo.','.oyyyor','.yyhyyr'],
-    ['.......','....r..','.r..or.','.o..or.','ro.oyor','rooyyor','.oyyyor','..yhhyr'],
-    ['.r.....','.r.....','.or..r.','.oo.or.','.yoror.','royooor','.oyyyor','..yhyyr']
-  ];
-  const flameInk={r:'#a7472b',o:'#df6d32',y:'#ffad50',h:'#ffe29b'};
-  function engineFire(g,x,y,t,seed) {
-    if(t<.16) return;
-    const age=t-.16, growth=Math.min(1,.18+age*2.4);
-    const clock=age+seed*.17;
+  const heatColors=['#913c29','#c65029','#ec752c','#f9a740','#ffd978','#fff2bc'];
+  function engineFire(g,x,y,t,seed,vx,vy,angle,smokeOnly) {
+    if(t<.09) return;
+    const growth=eased((t-.38)/1.05),clock=t+seed*.17;
+    const windX=10-vx*.13,windY=-17+vy*.13;
+    const co=Math.cos(angle),si=Math.sin(angle);
     g.save();
-    // Low, layered smoke drifts off the bonnet. Older puffs rise and dissolve.
-    for(let i=4;i>=0;i--) {
-      const birth=Math.floor(age/.18)-i;
-      if(birth<0) continue;
-      const p=(age-birth*.18)/.92;
-      if(p>=1) continue;
-      const n=hash(birth,seed),px=x-1+p*(9+n%6),py=y-4-p*(16+(n>>>4)%6);
-      const r=2+Math.floor(4*p);
-      g.globalAlpha=.55*Math.min(1,p*9)*(1-p);
-      bevel(g,px-r,py-r,2*r+2,2*r,r-1,'#383c3d');
-      bevel(g,px-r+1,py-r-1,r+3,r+2,2,'#676b68');
-    }
-    g.globalAlpha=.20*growth;
-    bevel(g,x-7,y-3,15,7,3,'#df773b');g.globalAlpha=1;
-    for(let i=0;i<2;i++){
-      const rows=flamePoses[(Math.floor(clock*(i?8:10))+i*3)%6];
-      const baseX=Math.round(x+(i?1:-5)),height=Math.max(2,Math.round(growth*(i?8:11)));
-      for(let row=0;row<height;row++){
-        const line=rows[Math.floor(row*8/height)];
-        for(let k=0;k<line.length;k++){
-          const color=flameInk[line[k]];
-          if(color) ink(g,baseX+(i?6-k:k),y+row-height+1,1,1,color);
+    if(!smokeOnly && growth>0) {
+      // The folded hood seam chars first. Reflected light follows its bent
+      // lip and the body angle even when the vehicle spins.
+      g.save();g.translate(Math.round(x),Math.round(y));g.rotate(angle);
+      g.globalAlpha=.86*growth;
+      bevel(g,-5,-2,11,6,2,'#3e3936');trace(g,-5,1,-1,-1,'#6c4936');
+      trace(g,-1,-1,4,1,'#533b31');trace(g,-5,2,-1,0,'#cb7950');
+      trace(g,-1,0,4,2,'#e29654');g.restore();
+      // Sample hot gas escaping along the seam. Turbulence travels up the
+      // plume, opening holes and peeling small tips off its downwind edge.
+      const roll=Math.sin(clock*5.3+.8*Math.sin(clock*2.6));
+      const reach=growth*(9+2.8*roll),spread=growth*(4.3+.65*Math.sin(clock*6.5));
+      const bend=Math.max(-.5,Math.min(.75,.34-vx*.006));
+      const tail=Math.max(-.55,Math.min(.6,vy*.004));
+      for(let row=0;row<=Math.ceil(reach+3);row++){
+        const u=row/Math.max(1,reach);
+        const ripple=Math.sin(clock*9-row*.63)+.6*Math.sin(clock*13.7-row*.88);
+        const center=row*bend+u*(1.3*ripple)+si*1.3;
+        for(let dx=-10;dx<=15;dx++){
+          const d=dx-center;
+          const edge=Math.abs(d)/(spread+.25);
+          const wave=Math.sin(d*1.19+clock*2.2+.55*ripple);
+          const fold=Math.sin(row*.83+d*.52-clock*11);
+          const heat=1-u*.90-edge*(.87+.13*u)+(.02+.26*u)*fold+.18*wave;
+          if(heat<=0 || u>1.4) continue;
+          const k=Math.min(5,Math.floor(heat*5.5));
+          ink(g,x+dx,y-row+row*tail+d*si*.28,1,tail<-.15?2:1,heatColors[k]);
         }
+      }
+      trace(g,x-3*co,y-3*si,x,y-1,roll>0?'#ffe6a4':'#f5b564');
+    }
+    // Puffs expand into overlapping lobes. The rising edge catches daylight,
+    // the underside stays dark, and the lowest smoke can veil the flame tips.
+    for(let i=8;i>=0;i--){
+      const birth=Math.floor((t-.09)/.165)-i;
+      if(birth<0 || smokeOnly && birth>10) continue;
+      const age=t-.09-birth*.165,p=age/1.42;
+      if(p<0 || p>=1) continue;
+      const n=hash(seed,birth),phase=(n%628)*.01;
+      const r=(smokeOnly?1.1:2)+p*(smokeOnly?4:7);
+      const px=x+windX*age+Math.sin(phase+age*2.7)*r*.64;
+      const py=y-1+windY*age-age*age*5;
+      const opacity=(smokeOnly?.42:.85)*Math.min(1,age*5)*(1-p*p);
+      for(let row=-Math.ceil(r);row<=r;row++) {
+        const h=row/r;
+        if(Math.abs(h)>=1) continue;
+        const width=r*Math.sqrt(1-h*h)*(1+.24*Math.sin(phase+h*4.3));
+        const left=px-width+h*r*.31;
+        g.globalAlpha=opacity;
+        ink(g,left,py+row,width*2+1,1,smokeOnly?'#899093':'#343437');
+        g.globalAlpha=opacity*.85;
+        ink(g,left+.3*width,py+row,width*(1.2-.7*h),1,smokeOnly?'#afb2aa':'#514e4d');
+        if(h<-.28) ink(g,left+width*.55,py+row,width*.74,1,smokeOnly?'#bec0b7':'#6c6761');
       }
     }
     g.restore();
   }
-
   let lightPool;
   function airLight(g,a,left,anchor) {
     // A high lamp leaves a bright core and a feathered edge on every surface below.
@@ -1497,8 +1527,10 @@ const Scene = (() => {
   }
   function draw(g,c,crashSeconds=0) {
     const width=g.canvas.width,height=g.canvas.height;
-    const anchor=Math.round(height*.7);
-    const left=Math.round(c.cameraX-width/2);
+    const impact=c.state==='crash'?c.impact:null;
+    const motion=impact?recoil(c,crashSeconds):null;
+    const anchor=Math.round(height*.7-(motion?.dy||0)*.45);
+    const left=Math.round(c.cameraX-width/2+(motion?.dx||0)*.45);
     const far=Math.round(c.distance)+anchor;
     g.imageSmoothingEnabled=false;
     for(let row=Math.floor((far-height)/TILE);row<=Math.floor((far-1)/TILE);row++) {
@@ -1507,26 +1539,18 @@ const Scene = (() => {
       }
     }
 
-    const impact=c.state==='crash'?c.impact:null;
-    const motion=impact?recoil(c,crashSeconds):null;
     const broken=impact&&impact.vehicle&&crashSeconds>.09;
     function coast(v) {
       if(!impact) return 0;
-      if(v===impact.vehicle) {
-        const run=.34*(1-Math.exp(-4*Math.max(0,crashSeconds-.06)));
-        const toward=(v.vx||0)*motion.nx-(v.vy||0)*motion.ny;
-        // A struck oncoming car sheds its closing speed at the same contact
-        // plane as the rebounding cart. Its bumper cannot coast over the basket.
-        return toward>0?Math.min(run,Math.max(0,motion.dx*motion.nx+motion.dy*motion.ny-1)/toward):run;
-      }
-      return v.wreck?(1-Math.exp(-2.8*crashSeconds))/2.8:Math.min(2,crashSeconds)*.55;
+      if(v.wreck) return (1-Math.exp(-2.8*crashSeconds))/2.8;
+      return v===impact.vehicle?motion.coast:Math.min(2,crashSeconds)*.76;
     }
     // At dusk the paired lamps pick out lane paint ahead of each vehicle.
     // Cast onto the ground before drawing any vehicle or its shadow.
     const lamps=eased((c.distance-c.freewayStart)/4700);
     if(lamps>0) {
       for(const v of [...c.traffic,c.patrol,c.backup]) {
-        if(!v || v.phase==='parked') continue;
+        if(!v || v.phase==='parked' || v.wreck?.fire) continue;
         const slide=coast(v);
         const x=v.x-left+(v.vx||0)*slide,y=far-v.y-(v.vy??v.speed??0)*slide;
         if(x>=-55 && x<=width+55 && y>=-60 && y<=height+60) headlights(g,v,x,y,lamps);
@@ -1537,19 +1561,32 @@ const Scene = (() => {
       trace(g,x,y,x+motion.dx*.86,y+motion.dy*.86,'#303a3d');
       trace(g,x+1,y,x+motion.dx*.45+1,y+motion.dy*.45,'#6e736b');
     }
-    for(const v of c.traffic) {
+    for(const v of [...c.traffic,c.patrol,c.backup]) {
+      if(!v) continue;
       const w=v.wreck;
       if(!w || Math.abs(v.y-c.distance)>height+70) continue;
-      for(const offset of [-8,8]) trace(g,w.x-left+offset,far-w.y,v.x-left+offset,far-v.y,'#333b3d');
+      const travel=(1-Math.exp(-2.8*Math.max(0,c.elapsed+crashSeconds-w.time)))/2.8;
+      for(const offset of [-8,8]) {
+        let px,py;
+        for(let i=0;i<=4;i++) {
+          const step=travel*i/4,a=w.angle+w.spin*step;
+          const x=w.x-left+w.vx*step+offset*Math.cos(a)-11*Math.sin(a);
+          const y=far-w.y-w.vy*step+offset*Math.sin(a)+11*Math.cos(a);
+          if(i) trace(g,px,py,x,y,'#383d3e');
+          px=x;py=y;
+        }
+      }
     }
     for(const b of c.riders||[]) {
       if(b.y>far+165 || b.y<far-height-165 || Math.abs(b.x-c.cameraX)>width/2+96) continue;
       cyclist(g,b.x-left,far-b.y,b,c.elapsed+crashSeconds);
     }
     function actor(v,index) {
-      const angle=v.angle||0, face=v.facing||'up';
+      const face=v.facing||'up';
       const struck=impact&&v===impact.vehicle;
       const slide=coast(v);
+      const w=v.wreck,age=w?c.elapsed+crashSeconds-w.time:0;
+      const angle=w?w.angle+w.spin*(1-Math.exp(-2.8*age))/2.8:v.angle||0;
       const x=v.x-left+(v.vx||0)*slide+(struck?motion.nx*motion.carJolt:0);
       const y=far-Math.round(v.y)-(v.vy??v.speed??0)*slide+(struck?motion.ny*motion.carJolt:0);
       if(x<-32||x>width+32||y<-32||y>height+32) return;
@@ -1559,7 +1596,6 @@ const Scene = (() => {
         damage={x:Math.round(Math.max(-9,Math.min(9,dx*Math.cos(a)+dy*Math.sin(a)))),
           y:Math.round(Math.max(-20,Math.min(20,dy*Math.cos(a)-dx*Math.sin(a))))};
       }
-      const w=v.wreck,age=w?c.elapsed+crashSeconds-w.time:0;
       if(w && !damage) {
         const a=w.angle+(face==='down'?Math.PI:0),dx=w.hitX-w.x,dy=w.y-w.hitY;
         damage={x:Math.round(dx*Math.cos(a)+dy*Math.sin(a)),y:Math.round(dy*Math.cos(a)-dx*Math.sin(a))};
@@ -1569,9 +1605,9 @@ const Scene = (() => {
       car(g,x,y,v.color,face,v.model??(index%3),angle,damage,signal,v.unit?v:null,c.elapsed+crashSeconds,!!(v.brake || v.swerve && c.elapsed-v.swerve.start<v.swerve.out || v.avoid));
       if(w) {
         fragments(g,w.hitX-left,far-w.hitY,{x:w.hitX,y:w.hitY},age,{nx:Math.sign(w.vx),ny:-Math.sign(w.vy)});
-        if(w.force>55 && age<2.4) {
+        if(w.force>70 && age<2.4 && Math.abs(damage?.y)>15) {
           const p=Math.min(1,age/.7),progress=p*(2-p),side=Math.sign(w.spin)||1;
-          const bx=w.hitX-left+side*progress*14,ground=far-w.hitY-progress*w.vy*.32;
+          const bx=w.hitX-left+progress*(side*8+w.vx*.22),ground=far-w.hitY-progress*w.vy*.27;
           const bounce=p<.68?Math.sin(p/.68*Math.PI)*8:Math.sin((p-.68)/.32*Math.PI)*2;
           ink(g,bx-3,ground+1,8,2,'#303a3e');
           g.save();g.translate(Math.round(bx),Math.round(ground-bounce));g.rotate(side*progress*4.9);
@@ -1579,9 +1615,15 @@ const Scene = (() => {
         }
       }
       const headOn=struck && impact.side==='front' && Math.abs(impact.vy-(v.vy||0))>154;
-      if(w?.fire || headOn) {
+      const steaming=w && damage?.y < -11 && w.force>70 && age<3.3;
+      if(w?.fire || headOn && crashSeconds<3.3 || steaming) {
         const a=angle+(face==='down'?Math.PI:0);
-        engineFire(g,x+15*Math.sin(a),y-15*Math.cos(a),w?.fire?age:crashSeconds,v.model||0);
+        const corner=Math.max(-5,Math.min(5,damage?.x||0));
+        const heatAge=w?.fire?c.elapsed+crashSeconds-(w.ignition??w.time):w?age:crashSeconds;
+        const seed=hash(Math.round(w?.y??v.y),Math.round(w?.x??v.x))%377;
+        const drift=w?Math.exp(-2.8*age):Math.exp(-2.5*crashSeconds);
+        engineFire(g,x+15*Math.sin(a)+corner*Math.cos(a),y-15*Math.cos(a)+corner*Math.sin(a),
+          heatAge,seed,(w?.vx??v.vx??0)*drift,(w?.vy??v.vy??0)*drift,a,!w?.fire);
       }
     }
     if(c.distance<c.lotEnd+height) {
