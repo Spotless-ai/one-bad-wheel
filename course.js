@@ -9,6 +9,13 @@ const Course = (() => {
   const forkStart = 3600, forkEnd = 4080;
   const freewayStart = 9000, freewayEnd = 12000;
   const serviceStart=18400, serviceEnd=22500;
+  // Signed distance to the nearest end of a paved median crossover.
+  function crossoverClearance(y) {
+    const along=y-(freewayEnd+620),period=1680,length=308;
+    if(along<0) return along;
+    const pos=along%period;
+    return pos<=length?Math.min(pos,length-pos):-Math.min(pos-length,period-pos);
+  }
   function serviceOffset(y) {
     return 108*smooth((y-serviceStart)/640)*smooth((serviceEnd-y)/640);
   }
@@ -34,7 +41,7 @@ const Course = (() => {
   const game = {
     roadLeft, roadRight, exitStart, gate, lotEnd, roadStart, forkStart, forkEnd, freewayStart, freewayEnd,
     parked: layout.parked, marketBays: layout.marketBays, obstacles: [],
-    lotTraffic: [], traffic: [], roads, spans, edges, routeX, driveway,
+    lotTraffic: [], traffic: [], roads, spans, edges, routeX, driveway, crossoverClearance,
     reset, start, idle, step
   };
   let randomState, nextEncounter, wave, safeLane, streetWaves, carNumber, freewayPackStart;
@@ -168,7 +175,8 @@ const Course = (() => {
       for(const r of roads(y)) {
         const last=surface[surface.length-1];
         // Hairline paint at the nose is traversable until the island has two curbs.
-        if(last && Math.round(r.left)-Math.round(last.right)<=5) last.right=Math.max(last.right,r.right);
+        const crossover=r.id==='northbound' && crossoverClearance(y)>=0;
+        if(last && (crossover || Math.round(r.left)-Math.round(last.right)<=5)) last.right=Math.max(last.right,r.right);
         else surface.push({left:r.left,right:r.right});
       }
       return surface;
@@ -268,12 +276,11 @@ const Course = (() => {
     const direction=current===0?1:current===codes.length-1?-1:random()<.5?-1:1;
     const target=current+direction;
     const targetX=freewayPosition(codes[target],car.y);
-    const patrol=game.patrol;
-    if(patrol?.lights && Math.abs(car.y-patrol.y)<1500 && (car.x<-142)===patrol.west) {
+    for(const patrol of [game.patrol,game.backup]) {
+      if(!patrol?.lights || Math.abs(car.y-patrol.y)>=1500 ||
+        (!patrol.plan?.transfer && (car.x<-142)!==patrol.west)) continue;
       const left=Math.min(car.x,targetX)-25,right=Math.max(car.x,targetX)+25;
-      const backup=game.backup;
-      if(patrol.plan || patrol.homeX>=left && patrol.homeX<=right ||
-        backup && (backup.plan || backup.homeX>=left && backup.homeX<=right)) return;
+      if(patrol.plan || patrol.homeX>=left && patrol.homeX<=right) return;
     }
     const playerNear=Math.abs(car.y-game.distance)<135 && Math.abs(targetX-game.x)<36;
     const occupied=game.traffic.some(other=>other!==car&&Math.abs(other.y-car.y)<160&&
@@ -289,6 +296,13 @@ const Course = (() => {
     const y=distanceAt(nextEncounter);
     // A break between packs gives the cruiser room to come off the shoulder.
     if(y>=12870 && y<14650) { nextEncounter+=.8; return; }
+    // When pursuit is split by the divider, leave a break between the next
+    // packs at a crossover. Already-visible traffic continues on its course.
+    const cartWest=game.x<-134;
+    if(game.patrol?.lights && !game.air?.rowsLeft && crossoverClearance(y)>-300 &&
+      (game.patrol.west!==cartWest || game.backup && game.backup.west!==cartWest)) {
+      nextEncounter+=.7;return;
+    }
     if (!streetWaves) {
       addTraffic(Math.floor(random()*4),nextEncounter);
       nextEncounter+=2.25+random()*.8;
@@ -328,7 +342,7 @@ const Course = (() => {
       const air=game.air;
       const convoy=air && (air.rowsLeft>0 || !lull && nextEncounter>=air.nextConvoy);
       if(convoy) {
-        const codes=freewayCodes(game.patrol.west?'down':'up');
+        const codes=freewayCodes(game.x<-134?'down':'up');
         const heat=1-Math.exp(-(nextEncounter-air.start)/85);
         if(air.rowsLeft===0) {
           air.convoys++;
@@ -346,8 +360,9 @@ const Course = (() => {
         air.rowsLeft--;
         air.nextConvoy=nextEncounter+15-8*heat;
       }
-      const westOpen=(!lull || game.patrol?.west===false) && !(convoy && game.patrol.west);
-      const eastOpen=(!lull || game.patrol?.west===true) && !(convoy && !game.patrol.west);
+      const pursuedWest=game.distance>=freewayEnd?cartWest:game.patrol?.west;
+      const westOpen=(!lull || pursuedWest===false) && !(convoy && pursuedWest);
+      const eastOpen=(!lull || pursuedWest===true) && !(convoy && !pursuedWest);
       if(westOpen) addTraffic(Math.floor(random()*2),nextEncounter);
       if (westOpen && y>freewayStart+1680 && random()<.82) {
         const extra=y>freewayEnd-100 && random()<.5 ? 6 : 5;
@@ -521,6 +536,12 @@ const Course = (() => {
     for(let t=0;t<plan.duration+.12;t+=.12) {
       const pose=patrolPose(plan,Math.min(t,plan.duration));
       const time=plan.start+t, y=distanceAt(time)+pose.lead;
+      if(plan.transfer) {
+        // Check the whole cruiser against both barrier ends along its path.
+        if(pose.x>-161 && pose.x<-107 && crossoverClearance(y)<36) return false;
+        const other=plan.partner;
+        if(other && Math.abs(pose.x-other.x)<30 && Math.abs(pose.lead-(other.y-game.distance))<64) return false;
+      }
       for(const car of game.traffic) {
         const cy=car.encounterY+car.speed*(time-car.encounterTime);
         if(Math.abs(cy-y)>67) continue;
@@ -554,6 +575,27 @@ const Course = (() => {
     p.y+=p.speed*dt;p.vy=p.speed;p.vx=0;p.angle=0;
   }
 
+  function followAcross(p,partner,dt) {
+    if(!p.plan?.transfer) {
+      const headingWest=game.x<-148,headingEast=game.x>-120;
+      if(p.plan || partner?.plan || (p.west?!headingEast:!headingWest) ||
+        game.elapsed<(p.nextTransfer||0) || Math.abs(p.speed-game.forwardSpeed)>22) return false;
+      p.nextTransfer=game.elapsed+.14;
+      const west=!p.west,mid=west?-246:-22;
+      let aim=mid+(west?52:-52);
+      if(partner?.west===west) aim=partner.homeX<mid?mid+52:mid-52;
+      const cross=Math.max(1.3,Math.abs(aim-p.x)/91);
+      const plan={transfer:true,shift:true,partner,partnerLead:partner?partner.y-game.distance:0,start:game.elapsed,startX:p.x,aim,
+        lead:p.y-game.distance,entrySpeed:p.speed-game.forwardSpeed,cross,duration:cross};
+      if(!clearPatrolPath(plan,freeway[west?0:1])) return false;
+      p.plan=plan;
+    }
+    if(advancePlan(p,dt)) {
+      p.homeX=p.plan.aim;p.west=!p.west;p.plan=null;p.phase='pursuit';
+    }
+    return true;
+  }
+
   function callBackup(p) {
     const road=freeway[p.west?0:1],mid=(road.left+road.right)/2;
     const x=p.homeX>mid?mid-52:mid+52;
@@ -573,14 +615,16 @@ const Course = (() => {
       }
       return;
     }
-    const attacking=p.unit===game.attackingUnit;
+    if(partner?.plan?.transfer) {paceCart(p,dt,partner.plan.partnerLead,72);return;}
+    const together=partner && p.west===partner.west;
+    const attacking=!together || p.unit===game.attackingUnit;
     const onRoad=game.x>=road.left-4 && game.x<=road.right+4;
     const trail=partner?-53:-64;
-    const target=attacking || (!onRoad && !partner?.plan)?trail:70;
+    const target=partner && !together && !onRoad?-134:attacking || (!onRoad && !partner?.plan)?trail:70;
     // The supporting car holds its own passing line. Wait until the two
     // bodies are staggered before allowing a cross-lane move.
     if(attacking && onRoad && Math.abs(lead-trail)<8 && time>=p.nextTry &&
-        (!partner || partner.y-game.distance>63)) {
+        (!together || partner.y-game.distance>63)) {
       p.nextTry=time+.16;
       const aim=Math.max(road.left+15,Math.min(road.right-15,game.x+game.velocity*.22));
       const side=p.x<aim?-1:1;
@@ -612,10 +656,11 @@ const Course = (() => {
       p.phase='pursuit';p.lights=true;p.trigger=time;
     }
     if(p.brakesDodged>=3) {
-      sideChase(p,game.backup,dt);
-      if(game.backup) sideChase(game.backup,p,dt);
+      if(!followAcross(p,game.backup,dt)) sideChase(p,game.backup,dt);
+      if(game.backup && !followAcross(game.backup,p,dt)) sideChase(game.backup,p,dt);
       return;
     }
+    if(followAcross(p,null,dt)) return;
     const heat=smooth((time-p.trigger)/85);
     const road=freeway[p.west?0:1],lead=p.y-d;
     const trail=blend(-77,-58,heat),ahead=p.attempts===0?82:blend(105,77,heat);
@@ -664,7 +709,7 @@ const Course = (() => {
 
   function moveAir(dt) {
     if(!game.backup || game.elapsed-game.backup.trigger<14) return;
-    const t=game.elapsed,mid=game.patrol.west?-246:-22;
+    const t=game.elapsed,mid=game.x<-134?-246:-22;
     if(!game.air) game.air={start:t,x:mid+175,beamX:mid+92,exposure:0,
       nextConvoy:t+45,convoys:0,rowsLeft:0,gap:0,taggedAt:-Infinity};
     const a=game.air,age=t-a.start,heat=1-Math.exp(-age/90);
@@ -723,6 +768,10 @@ const Course = (() => {
       pan=blend(-120,center,smooth((game.distance-forkStart)/280));
       const follow=.73*smooth((game.distance-freewayStart)/(freewayEnd-freewayStart));
       pan=branch.id==='southbound' || game.onService ? game.x : blend(pan,game.x,follow);
+      if(game.distance>=freewayEnd && !game.onService) {
+        const nearMedian=1-smooth(Math.abs(game.x+134)/62);
+        pan=blend(pan,game.x,nearMedian);
+      }
     }
     if(game.patrol?.phase==='parked') {
       const reveal=smooth((game.distance-11650)/300);

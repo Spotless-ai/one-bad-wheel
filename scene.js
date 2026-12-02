@@ -577,7 +577,14 @@ const Scene = (() => {
     }
     const southEnd=Math.round(roads[0].right),northStart=Math.round(roads[1].left);
     const medianWidth=northStart-southEnd;
-    if(medianWidth<=5) {
+    const clearance=c.crossoverClearance(y);
+    if(clearance>=0) {
+      const deck=mix('#40494e',c.route==='market'?'#49474b':'#414e57',destTone);
+      ink(g,southEnd,py,medianWidth,1,deck);
+      if(clearance<6) {
+        ink(g,southEnd-3,py,1,1,'#bc9e6e'); ink(g,northStart+2,py,1,1,'#bc9e6e');
+      }
+    } else if(medianWidth<=5) {
       const stripe=Math.round((southEnd+northStart)*.5);
       ink(g,stripe-2,py,1,1,'#c0a06e'); ink(g,stripe+1,py,1,1,'#c0a06e');
     } else {
@@ -592,6 +599,11 @@ const Scene = (() => {
         if(beyond>.04) ink(g,spine-2,py,4,1,mix('#a8a998',c.route==='market'?'#977866':'#93aaa5',destTone));
       }
       ink(g,southEnd-3,py,1,1,'#bc9e6e'); ink(g,northStart+2,py,1,1,'#bc9e6e');
+      if(clearance>=-8) {
+        const spine=Math.round((southEnd+northStart)*.5);
+        ink(g,spine-4,py,8,1,clearance>=-2?'#777663':'#a7a18b');
+        if(clearance===-3 || clearance===-6) ink(g,spine-3,py,6,1,'#e0bc75');
+      }
     }
     if(roads.length===3 && roads[2].id==='service') {
       const start=roads[2].left,end=roads[1].right;
@@ -888,7 +900,8 @@ const Scene = (() => {
         const n=hash(gx,gy),x=gx*10+n%10,y=gy*10+(n>>>8)%10;
         if(y<nose) continue;
         const r=c.roads(y),street=r.find(lane=>x>lane.left+5&&x<lane.right-4);
-        if(street) ink(g,x,sy(y),n%4===0?2:1,1,street.id==='river'?'#485454':'#414e51');
+        const inCrossover=c.crossoverClearance(y)>=0 && x>=r[0].right-4 && x<=r[1].left+5;
+        if(street || inCrossover) ink(g,x,sy(y),n%4===0?2:1,1,street?.id==='river'?'#485454':'#414e51');
         else if(x>(y>=c.freewayStart?highwayBank(c,y,r[r.length-1].right):
           shoreline(y,r[r.length-1].right,c.forkEnd))+9) {
           if(n%7===0) {

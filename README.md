@@ -10,6 +10,8 @@ Watch the highway shoulder. If a patrol car lights up behind you, dodge its brak
 
 Take Route 26 toward Millhaven or follow Exit 4 to Port Alder. Stay ahead of both cruisers and a helicopter joins the search. Lingering in its light brings federal convoys sooner. The first vans leave wide gaps. Later formations come in staggered rows.
 
+On the eight-lane expressway, look for the amber reflectors at the ends of the concrete divider. Steer through the paved openings to switch sides. Traffic on the other carriageway travels in the opposite direction.
+
 ## Controls
 
 | Action | Keyboard | Touch or mouse |
