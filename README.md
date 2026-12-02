@@ -12,7 +12,7 @@ Take Route 26 toward Millhaven or follow Exit 4 to Port Alder. Stay ahead of bot
 
 On the eight-lane expressway, look for the amber reflectors at the ends of the concrete divider. Steer through the paved openings to switch sides. Traffic on the other carriageway travels in the opposite direction.
 
-The sidewalks on Main Street, Millhaven and Port Alder are rideable. Watch for cyclists along the curb and occasionally in the road. A startled driver may steer wide or hit another vehicle. Cruisers can dodge wrecks, brake behind them or crash when caught too close.
+The sidewalks on Main Street, Millhaven and Port Alder are rideable. Rolling onto grass brings the cart to a stop and ends the run. Watch for cyclists along the curb and occasionally in the road. A startled driver may steer wide or hit another vehicle. Cruisers can dodge wrecks, brake behind them or crash when caught too close.
 
 ## Controls
 

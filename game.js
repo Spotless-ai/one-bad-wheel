@@ -115,7 +115,7 @@
     byId('results').hidden = mode !== 'crash';
     byId('share').hidden = mode !== 'crash';
     byId('start-text').textContent = {ready:'Tap to start',help:'Back to title',pause:'Resume',crash:'Retry'}[mode];
-    byId('card-title').textContent = {ready:'One Bad Wheel',help:'How to play',pause:'Paused',crash:Course.impact?.vehicle?.unit?'Stopped':'Wrecked'}[mode];
+    byId('card-title').textContent = {ready:'One Bad Wheel',help:'How to play',pause:'Paused',crash:Course.runoff?'Off road':Course.impact?.vehicle?.unit?'Stopped':'Wrecked'}[mode];
     byId('status').textContent = mode === 'crash' ? 'Run finished.' : mode === 'pause' ? 'Run paused.' : '';
     if(mode==='ready' && challenge) byId('status').textContent='Challenge. Beat '+challenge.target+' points on this run.';
     if(mode==='crash') byId('status').textContent=(newRecord?'New personal best. ':'')+Course.closeCalls+

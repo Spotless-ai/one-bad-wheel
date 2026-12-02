@@ -42,7 +42,7 @@ const Course = (() => {
     roadLeft, roadRight, exitStart, gate, lotEnd, roadStart, forkStart, forkEnd, freewayStart, freewayEnd,
     parked: layout.parked, marketBays: layout.marketBays, obstacles: [],
     lotTraffic: [], traffic: [], roads, spans, edges, routeX, driveway, crossoverClearance,
-    reset, start, idle, step, walkWidth
+    reset, start, idle, step, walkWidth, shoulderWidth, terrainAt, riverWall, bankX, medianContact
   };
   let randomState, nextEncounter, wave, safeLane, streetWaves, carNumber, freewayPackStart;
   let laneSpeeds = [];
@@ -51,6 +51,24 @@ const Course = (() => {
   function walkWidth(y,west) {
     const width=14+(west?5*forkAmount(y):0);
     return Math.round(width*(1-smooth((y-freewayStart)/500)));
+  }
+  function shoulderWidth(y,west) {
+    if(y<freewayStart) return y<forkStart?14:walkWidth(y,west);
+    const opening=smooth((y-freewayStart)/(freewayEnd-freewayStart));
+    const outer=west?19+Math.round(5*opening):14+Math.round(10*opening)-Math.round(16*smooth((y-14400)/640));
+    const layby=Math.round(34*smooth((y-12010)/100)*smooth((14450-y)/120));
+    return Math.max(outer,layby);
+  }
+  function riverWall(y) {return game.route==='river' && y>=15040;}
+  function bankX(y,edge) {
+    const inland=Math.max(0,(forkEnd-y)/470);
+    const shore=edge+36+Math.round(170*inland*inland+5*Math.sin(y/118));
+    if(y<freewayStart) return shore;
+    const floodplain=smooth((y-freewayStart)/(freewayEnd-freewayStart))*(36+28*Math.sin((y-freewayStart)/630));
+    const beyond=smooth((y-14400)/640),bank=shore+floodplain;
+    if(game.route==='market') return Math.round(bank+380*beyond);
+    if(game.route==='river') return Math.round(blend(bank,edge+12+4*Math.sin(y/89),beyond));
+    return Math.round(bank);
   }
 
   function smooth(t) {
@@ -229,7 +247,7 @@ const Course = (() => {
   function placeCart(state) {
     Object.assign(game,{x:133,velocity:-116,turn:-.84,distance:0,distanceMetres:0,score:0,bonusTotal:0,
       lastBonus:null,closeCalls:0,riders:[],debris:[],lastBikeHit:null,lastPileup:null,impact:null,elapsed:0,forwardSpeed:initialSpeed,state,phase:'lot',route:null,
-      crashReason:'',cameraX:132,onService:false,spilledOrange:null,patrol:null,backup:null,air:null,attackingUnit:1});
+      crashReason:'',runoff:null,cameraX:132,onService:false,spilledOrange:null,patrol:null,backup:null,air:null,attackingUnit:1});
     game.lotTraffic=layout.departures.map(d=>({...d}));
     for(const car of game.parked) {car.close=false;car.bonusAwarded=false;}
     game.traffic.length=0;
@@ -557,21 +575,43 @@ const Course = (() => {
       }
     }
   }
-  function fitsPavement(y) {
-    const x=game.x;
-    if(y>=exitStart && y<freewayStart+500) {
-      const sections=roads(y),left=sections[0],right=sections[sections.length-1];
-      if((x>=left.left-walkWidth(y,true)+6 && x<=left.left+8) ||
-         (x<=right.right+walkWidth(y,false)-6 && x>=right.right-8)) return true;
-    }
-    if (y<forkStart) {
-      if (x>=roadLeft+6 && x<=roadRight-6) return true;
-      if (y<=lotEnd && x>=18 && x<=174) return true;
-      if (!driveway(y)) return false;
-    }
-    return spans(y).some(s=>x>=s.left+6 && x<=s.right-6);
+  function terrainAt(x,y) {
+    const sections=roads(y),first=sections[0],last=sections.at(-1);
+    if(y>=freewayStart && sections[1].left-first.right>5 && crossoverClearance(y)<0 &&
+       x>=first.right && x<sections[1].left) return 'barrier';
+    if(riverWall(y) && x>last.right+shoulderWidth(y,false)-7) return 'barrier';
+    if(x>=first.left-shoulderWidth(y,true) && x<=first.left ||
+       x>=last.right && x<=last.right+shoulderWidth(y,false)) return 'paved';
+    if(y<forkStart && x>=roadLeft && x<=roadRight) return 'paved';
+    if(y<=lotEnd+2 && x>=10 && x<=182) return 'paved';
+    if(y>=forkStart && y<freewayStart && last.left-first.right<=16 &&
+       x>=first.right && x<=last.left) return 'paved';
+    if(y>=forkStart && sections.length===3 && sections[2].left-sections[1].right<=16 &&
+       x>=sections[1].right && x<=sections[2].left) return 'paved';
+    return spans(y).some(s=>x>=s.left && x<=s.right)?'paved':'grass';
   }
-  function contact(kind, car, side, along) {
+  function rollOff() {
+    // Sample the settling path once. On the narrow planting strip the wheels
+    // can continue along the grass without sliding into the next parking bay.
+    let x=game.x,y=game.distance,angle=game.turn;
+    const poses=[{x,y,angle}];
+    for(let i=1;i<=30;i++){
+      const speed=(1-(i-.5)/30)**2;
+      const dx=game.velocity*speed/30,dy=game.forwardSpeed*speed/30;
+      const nextX=x+dx,nextY=y+dy;
+      const safe=(px,py)=>terrainAt(px,py)==='grass' &&
+        !(py<lotEnd && px>190 && px<416) &&
+        (py<forkStart || px<=bankX(py,roads(py).at(-1).right)-5);
+      if(safe(nextX,nextY)){x=nextX;y=nextY;}
+      else if(safe(x,nextY))y=nextY;
+      else if(safe(nextX,y))x=nextX;
+      const prev=poses[i-1],tx=x-prev.x,ty=y-prev.y;
+      if(Math.hypot(tx,ty)>.018)angle+=(Math.atan2(tx,ty)-angle)*.14;
+      poses.push({x,y,angle});
+    }
+    game.runoff=poses;game.crashReason='grass';game.state='crash';
+  }
+  function contact(kind, car, side, along,wall=null) {
     let x=game.x,y=game.distance+7,hitSide='front';
     if (car) {
       const lateral=Math.abs(side)/16 > Math.abs(along)/29;
@@ -582,17 +622,10 @@ const Course = (() => {
       y=car.y-local*Math.sin(a)+longitudinal*Math.cos(a);
       hitSide=lateral?(side<0?'left':'right'):(along>0?'front':'rear');
       if (car.facing==='down') hitSide=({left:'right',right:'left',front:'rear',rear:'front'})[hitSide];
-    } else if (game.x<12 || game.distance<lotEnd-8 || game.distance>lotEnd+8) {
-      // Place the impact on the visible curb at the cart's leading or trailing
-      // corner. At the flat far end of the lot the contact stays straight ahead.
-      const row=fitsPavement(game.distance+6) ? game.distance-6 : game.distance+6;
-      const boundaries=spans(row).flatMap(s=>[s.left,s.right]);
-      const edge=boundaries.reduce((a,b)=>Math.abs(a-game.x)<Math.abs(b-game.x)?a:b);
-      if (Math.abs(edge-game.x)<12) {
-        x=edge;y=row;hitSide=edge<game.x?'left':'right';
-      }
-    } else y=lotEnd;
-    game.impact={kind,vehicle:car,vehicleId:car?.id??null,side:hitSide,x,y,
+    } else if(wall) {
+      x=wall.x;y=wall.y;hitSide=wall.nx>0?'left':wall.nx<0?'right':'front';
+    }
+    game.impact={kind,vehicle:car,vehicleId:car?.id??null,side:hitSide,x,y,wall,
       vx:game.velocity,vy:game.forwardSpeed,carX:car?.x??null,carY:car?.y??null};
     shedParts(car,x,y,car?hitSide:'curb',Math.min(65,Math.hypot(game.velocity-(car?.vx||0),game.forwardSpeed-(car?.vy||0))),false);
     game.crashReason=kind==='lotTraffic'?'traffic':kind;
@@ -600,6 +633,30 @@ const Course = (() => {
   }
   // Outline vertices in sprite space, excluding the cast shadow.
   const basket=[[-7,-9],[7,-9],[8,9],[8,11],[6,13],[-5,13],[-8,11],[-8,9]];
+  function medianContact(x,y,turn) {
+    if(y<freewayStart-16 || x< -174 || x> -106) return null;
+    const angle=Math.round(turn*28)/28,co=Math.cos(angle),si=Math.sin(angle);
+    const hull=basket.map(([u,v])=>[x+u*co-v*si,y-u*si-v*co]);
+    const low=Math.ceil(Math.min(...hull.map(p=>p[1]))-.5),high=Math.floor(Math.max(...hull.map(p=>p[1]))+.5);
+    for(let row=high;row>=low;row--){
+      if(row<freewayStart || crossoverClearance(row)>=0) continue;
+      const lanes=roads(row),l=Math.round(lanes[0].right),r=Math.round(lanes[1].left);
+      if(r-l<=5 || x<l-16 || x>r+16) continue;
+      let min=Infinity,max=-Infinity;
+      for(let i=0;i<hull.length;i++){
+        const a=hull[i],b=hull[(i+1)%hull.length];
+        if(row+.5<Math.min(a[1],b[1]) || row-.5>Math.max(a[1],b[1])) continue;
+        const f=a[1]===b[1]?0:Math.max(0,Math.min(1,(row-a[1])/(b[1]-a[1])));
+        const xx=a[0]+(b[0]-a[0])*f;min=Math.min(min,xx);max=Math.max(max,xx);
+      }
+      if(max<l-.5 || min>r+.5) continue;
+      if(x>=l-1 && x<=r+1 && crossoverClearance(y)>=0)
+        return {x:Math.max(l,Math.min(r,x)),y:row,nx:0,ny:Math.sign(y-row)||-1};
+      const nx=x<(l+r)/2?-1:1;
+      return {x:nx<0?l:r,y:row,nx,ny:0};
+    }
+    return null;
+  }
   function panelGap(car,dx,dy) {
     const angle=(car.angle||0)+(car.facing==='down'?Math.PI:0);
     const ca=Math.cos(angle),sa=Math.sin(angle),relative=Math.round(game.turn*28)/28-angle;
@@ -1085,8 +1142,12 @@ const Course = (() => {
     }
     const targetCameraX=Math.max(game.x-88,Math.min(game.x+88,pan));
     game.cameraX+= (targetCameraX-game.cameraX)*Math.min(1,dt*8);
-    if (!fitsPavement(game.distance+6) || !fitsPavement(game.distance-6)) {
-      contact('curb',null,0,0);return;
+    const median=medianContact(game.x,game.distance,game.turn);
+    if(median){contact('curb',null,0,0,median);return;}
+    if(riverWall(game.distance)) {
+      const edge=roads(game.distance).at(-1).right+shoulderWidth(game.distance,false)-2;
+      const extent=8*Math.abs(Math.cos(game.turn))+12*Math.abs(Math.sin(game.turn));
+      if(game.x+extent>=edge){contact('curb',null,0,0,{x:edge,y:game.distance,nx:-1,ny:0});return;}
     }
     if (game.distance<=lotEnd) {
       for (const car of game.parked) { checkCar(car,'parked'); if (game.state==='crash') return; }
@@ -1097,6 +1158,7 @@ const Course = (() => {
       checkCar(game.patrol,'traffic'); if(game.state==='crash') return;
     }
     if(game.backup) {checkCar(game.backup,'traffic'); if(game.state==='crash') return;}
+    if(terrainAt(game.x,game.distance)==='grass') {rollOff();return;}
     settlePasses(game.lotTraffic);
     settlePasses(game.traffic);
     moveRiders(dt);

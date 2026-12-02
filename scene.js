@@ -433,6 +433,26 @@ const Scene = (() => {
     ink(g,x+20,y+6,4,3,'#607b72');
   }
 
+  function boathouse(g,x,y) {
+    // The winch bay opens onto the landing. Two roof planes meet at a
+    // ridge, with standing seams on the lee side and a patched sheet.
+    ink(g,x+4,y+7,77,44,'#495d58');
+    ink(g,x+1,y+27,76,20,'#726d57');
+    for(let board=3;board<76;board+=5) ink(g,x+board,y+28,2,18,'#928972');
+    ink(g,x+12,y+29,29,18,'#394b48');ink(g,x+13,y+30,26,2,'#2f3f3e');
+    for(const post of [10,41,69]) ink(g,x+post,y+28,3,20,'#a39c80');
+    ink(g,x+48,y+31,13,9,'#42585a');ink(g,x+49,y+32,11,4,'#849e98');ink(g,x+54,y+32,1,7,'#5b6c64');
+    ink(g,x-2,y,81,15,'#8e8c78');ink(g,x-2,y+15,81,13,'#74796c');
+    for(let seam=2;seam<78;seam+=9) {
+      ink(g,x+seam,y+1,1,13,'#aba591');ink(g,x+seam,y+16,1,10,'#8a9080');
+    }
+    ink(g,x+46,y+17,16,8,'#7f8779');ink(g,x+47,y+17,14,1,'#969d89');
+    ink(g,x-2,y+13,81,2,'#b3ac94');ink(g,x-2,y+27,81,2,'#515f58');
+    for(const post of [3,70]){ink(g,x+post,y+46,3,8,'#525e51');ink(g,x+post,y+46,1,6,'#a19577');}
+    bevel(g,x+63,y+32,6,6,1,'#b87352');ink(g,x+65,y+34,2,2,'#646551');
+    ink(g,x+64,y+32,2,1,'#d5c4a3');ink(g,x+65,y+37,2,1,'#d5c4a3');
+  }
+
   function surfaceWear(g,x,y,n) {
     // A sealed hairline crack, a single flake and sunken road patches.
     const sign=n%2?1:-1;
@@ -494,10 +514,25 @@ const Scene = (() => {
       depot(g,215,y+1,true);
       for(let k=0;k<4;k++) trace(g,202+k*5,y+92,208+k*5,y+81,'#b2a575');
     }
-    if(visible(1310,110)) depot(g,c.roadLeft-139,sy(1310),false);
-    if(visible(545,32)) shelter(g,c.roadLeft-31,sy(545));
-    if(visible(3040,140)) building(g,c.roadRight+30,sy(3040),96,58,61,'CAFE');
-    if(visible(3260,30)) shelter(g,c.roadRight+14,sy(3260));
+    if(visible(1310,110)) {
+      const x=c.roadLeft-139,y=sy(1310);
+      ink(g,x+4,y+74,71,16,'#7b847a');ink(g,x+60,y+85,c.roadLeft-14-x-60,13,'#7b847a');
+      depot(g,x,y,false);
+    }
+    if(visible(545,48)) {
+      const x=c.roadLeft-48,y=sy(545);
+      ink(g,x,y+17,34,11,'#979b8a');shelter(g,x,y);
+    }
+    if(visible(3040,140)) {
+      const x=c.roadRight+48,y=sy(3040);
+      ink(g,c.roadRight+14,y+64,x+69-c.roadRight-14,8,'#999d8c');
+      for(let p=c.roadRight+25;p<x+50;p+=16) ink(g,p,y+64,1,8,'#828b7e');
+      ink(g,x+51,y+58,17,9,'#a3a592');building(g,x,y,96,58,61,'CAFE');
+    }
+    if(visible(3260,48)) {
+      const x=c.roadRight+35,y=sy(3260);
+      ink(g,c.roadRight+14,y+17,44,11,'#9b9f8e');shelter(g,x,y);
+    }
     for(const [x,wy] of [[152,114],[42,1584],[-88,2780],[-146,3320]]) {
       if(visible(wy,8)) utilityCover(g,x,sy(wy));
     }
@@ -510,11 +545,6 @@ const Scene = (() => {
       }
       surfaceWear(g,c.roadLeft+22+hash(k,13)%100,sy(wy-32),hash(k,9));
     }
-  }
-
-  function shoreline(worldY, roadRight, forkEnd) {
-    const inland = Math.max(0,(forkEnd-worldY)/470);
-    return roadRight+36+Math.round(170*inland*inland+5*Math.sin(worldY/118));
   }
 
   function riverBank(g,bank,row,tileRight,wy) {
@@ -531,17 +561,6 @@ const Scene = (() => {
   function eased(value) {
     const t=Math.max(0,Math.min(1,value));
     return t*t*(3-2*t);
-  }
-
-  function highwayBank(c,y,edge) {
-    const change=eased((y-c.freewayStart)/(c.freewayEnd-c.freewayStart));
-    // The river follows the outside shoulder, then bends across the floodplain.
-    const floodplain=change*(36+28*Math.sin((y-c.freewayStart)/630));
-    const beyond=eased((y-LATE_DISTRICT)/640);
-    const existing=shoreline(y,edge,c.forkEnd)+floodplain;
-    if(c.route==='market') return Math.round(existing+380*beyond);
-    if(c.route==='river') return Math.round(existing+(edge+12+4*Math.sin(y/89)-existing)*beyond);
-    return Math.round(existing);
   }
 
   const trackStart=15120, points=15620, sidingEnd=16260;
@@ -571,9 +590,9 @@ const Scene = (() => {
     const tint=Math.round(opening*32)/32;
     const left=Math.round(roads[0].left),right=Math.round(roads[roads.length-1].right);
     const beyond=eased((y-LATE_DISTRICT)/640),destTone=Math.round(beyond*16)/16;
-    const westWidth=19+Math.round(5*opening),eastWidth=14+Math.round(10*opening)-Math.round(16*beyond);
+    const westWidth=c.shoulderWidth(y,true),eastWidth=c.shoulderWidth(y,false);
     const shoulder=mix('#929888','#697571',tint);
-    riverBank(g,highwayBank(c,y,right),py,t.left+TILE,y);
+    riverBank(g,c.bankX(y,right),py,t.left+TILE,y);
     ink(g,left-westWidth,py,westWidth,1,shoulder);
     ink(g,right,py,eastWidth,1,shoulder);
     if(y<c.freewayStart+500) {
@@ -587,7 +606,7 @@ const Scene = (() => {
     }
     if(y%45===0) {
       ink(g,left-13,py,12,1,mix('#7c887d','#5e6b66',tint));
-      ink(g,right+2,py,11,1,mix('#7c887d','#5e6b66',tint));
+      ink(g,right+2,py,Math.min(11,eastWidth-2),1,mix('#7c887d','#5e6b66',tint));
     }
     for(const r of roads) {
       const l=Math.round(r.left),rr=Math.round(r.right);
@@ -661,7 +680,10 @@ const Scene = (() => {
       const start=roads[2].left,end=roads[1].right;
       if(start>end) {
         ink(g,end,py,2,1,curb); ink(g,start-2,py,2,1,curb);
-        if(start-end<28 && y%16<2) ink(g,end+2,py,start-end-4,1,'#a7a387');
+        if(start-end<=16) {
+          ink(g,end,py,start-end,1,'#515959');
+          const stripe=(y%16);if(stripe<start-end-2) ink(g,end+stripe,py,2,1,'#b3ad92');
+        }
       }
     } else if(roads.length===3) {
       const west=Math.round(roads[1].right),east=Math.round(roads[2].left);
@@ -669,13 +691,16 @@ const Scene = (() => {
       if(width>5) {
         ink(g,west,py,2,1,curb); ink(g,east-2,py,2,1,curb);
         ink(g,west-3,py,1,1,'#8e998d'); ink(g,east+2,py,1,1,'#8e998d');
-        if(width<34 && y%29<3) ink(g,west+2,py,width-4,1,'#b8ad88');
+        if(width<=16) {
+          ink(g,west,py,width,1,'#515959');
+          const stripe=y%16;if(stripe<width-2) ink(g,west+stripe,py,2,1,'#b3ad92');
+        }
       } else if(y%52===0 || y%52>34) ink(g,Math.round((east+west)*.5),py,2,1,'#c5c6ac');
     }
     if(beyond>0 && c.route==='market') {
       if(y>=trackStart) trackBed(g,y,py);
-      if(beyond>.6) {
-        const fence=right+eastWidth+3;
+      if(y>=trackStart) {
+        const fence=trackX(y)-12;
         ink(g,fence,py,1,1,'#69746b');if(y%33<2) ink(g,fence-1,py,3,1,'#8a9182');
       }
     }
@@ -686,7 +711,11 @@ const Scene = (() => {
         const road=roads[nearEdge];
         ink(g,road.left+3,py,road.right-road.left-6,1,nearEdge?'#536265':'#535f64');
       }
-      if(y%24<2) ink(g,right+3,py,4,1,'#a0aba0');
+      if(c.riverWall(y)) {
+        const wall=right+eastWidth-2;
+        ink(g,wall-1,py,4,1,'#5b6d69');ink(g,wall-1,py,2,1,y%56<2?'#819087':'#afb4a2');
+        if(y%80<3) ink(g,wall-1,py,2,1,'#c5ad7e');
+      }
     }
   }
 
@@ -775,7 +804,7 @@ const Scene = (() => {
       if(wy<LATE_DISTRICT) continue;
       for(let k=0;k<4+(seed%6);k++) {
         const n=hash(patch,k), reedY=wy+n%31, y=sy(reedY);
-        const right=c.roads(reedY).at(-1).right, x=highwayBank(c,reedY,right)+(n>>>6)%4;
+        const right=c.roads(reedY).at(-1).right, x=c.bankX(reedY,right)+(n>>>6)%4;
         const h=3+(n>>>10)%4;
         trace(g,x,y,x+(n%3)-1,y-h,'#829077');ink(g,x+(n%3)-1,y-h,1,2,'#a4a17e');
       }
@@ -783,7 +812,7 @@ const Scene = (() => {
     for(const wy of [15340,21850]) {
       if(!visible(wy,65)) continue;
       const y=sy(wy),right=Math.ceil(Math.max(...[-48,0,48].map(d=>c.roads(wy+d).at(-1).right)));
-      const x=highwayBank(c,wy,right)+4;
+      const x=c.bankX(wy,right)+4;
       if(wy===15340) {
         ink(g,right+7,y+7,x-right+31,11,'#9b9980');
         ink(g,x-4,y-20,41,43,'#717e71');ink(g,x-1,y-19,34,38,'#a3a38a');
@@ -796,11 +825,17 @@ const Scene = (() => {
           ink(g,xx+17,yy+3,9,1,'#99aaa0');
         }
       } else {
-        for(let gate=0;gate<3;gate++) {
-          const xx=x+2+gate*13;
-          ink(g,xx,y-5,4,24,'#8c9a88');ink(g,xx,y-5,4,2,'#bcbca2');
-          ink(g,xx+4,y-1,9,8,'#657c77');
-          for(let slat=0;slat<3;slat++) ink(g,xx+5,y+slat*3,7,1,'#99a396');
+        // A bank abutment supports the gate operator's walkway.
+        ink(g,right+6,y-3,x-right+36,10,'#817d68');
+        for(let plank=right+7;plank<x+39;plank+=4) ink(g,plank,y-3,3,7,'#a49674');
+        ink(g,right+6,y-8,x-right+35,1,'#b4b6a0');
+        for(let post=right+7;post<x+41;post+=12) ink(g,post,y-8,1,6,'#758579');
+        for(const xx of [x-1,x+16,x+33]){
+          bevel(g,xx,y+5,6,20,2,'#637d78');ink(g,xx+1,y+5,4,16,'#a1a58e');
+          ink(g,xx+1,y+5,4,2,'#bdbaa0');ink(g,xx+3,y+9,2,9,'#808c7e');
+          if(xx===x+33)break;
+          ink(g,xx+6,y+12,11,7,'#536e6c');ink(g,xx+6,y+12,11,2,'#8a9584');
+          for(let k=0;k<3;k++)ink(g,xx+7+k*3,y+21+(k%2),2,1,'#8fa69a');
         }
       }
     }
@@ -811,39 +846,35 @@ const Scene = (() => {
     const sy=y=>t.far-y;
     const starts=c.freewayStart,ends=c.freewayEnd;
     // Directional guidance belongs on the verge, before the divided highway.
-    for(const lead of [500,190]) {
-      const wy=starts-lead;
-      if(wy<t.near-38||wy>t.far+40) continue;
-      const [market]=c.roads(wy),y=sy(wy);
-      {
-        const x=Math.round(market.right)+5;
-        ink(g,x+2,y+2,2,8,'#617066'); ink(g,x,y-11,39,17,'#405f55');
-        ink(g,x,y-11,39,1,'#b8bda1'); label(g,'RTE 26',x+3,y-8,'#e0d6af');
-        label(g,'NORTH',x+3,y-1,'#d4d8b7'); arrow(g,x+32,y-1,0,-.55,'#d4d8b7');
-      }
+    const signAt=starts-390;
+    if(signAt>=t.near-38 && signAt<=t.far+40) {
+      const x=Math.round(c.roads(signAt)[0].right)+11,y=sy(signAt);
+      ink(g,x+2,y+2,2,8,'#617066'); ink(g,x,y-11,39,17,'#405f55');
+      ink(g,x,y-11,39,1,'#b8bda1'); label(g,'RTE 26',x+3,y-8,'#e0d6af');
+      label(g,'NORTH',x+3,y-1,'#d4d8b7'); arrow(g,x+32,y-1,0,-.55,'#d4d8b7');
     }
     // Driver-facing signs arrive from the opposite shoulders of each approach.
     for(const offset of [-95,1550,ends-starts+230]) {
       const wy=starts+offset;
       if(wy<t.near-40||wy>t.far+40) continue;
       const roads=c.roads(wy),west=Math.round(roads[0].left),east=Math.round(roads[roads.length-1].right);
-      const setback=wy>12010 && wy<14450?34:0;
-      gantry(g,west-9-setback,sy(wy),true); gantry(g,east+6+setback,sy(wy+8),false);
+      gantry(g,west-c.shoulderWidth(wy,true)-12,sy(wy),true);
+      gantry(g,east+c.shoulderWidth(wy,false)+4,sy(wy+8),false);
     }
     for(let k=Math.floor((t.near-170)/340);k<=Math.ceil((t.far+170)/340);k++) {
       const wy=k*340+45;
       if(wy<starts+240) continue;
       const roads=c.roads(wy),left=Math.round(roads[0].left),right=Math.round(roads[roads.length-1].right);
       const y=sy(wy),dy=k%2===0?0:14;
-      const setback=wy>12010 && wy<14530?34:0;
-      lightMast(g,left-12-setback,y,1);
+      lightMast(g,left-c.shoulderWidth(wy,true)-12,y,1);
       // The east shoulder narrows to a parapet at the river. That side's
       // masts stop at the bridge approach.
-      if(c.route!=='river' || wy<LATE_DISTRICT) lightMast(g,right+12+setback,y+dy,-1);
+      if(c.route!=='river' || wy<LATE_DISTRICT)
+        lightMast(g,right+c.shoulderWidth(wy,false)+7,y+dy,-1);
       grate(g,left-8,y+15,4,12); grate(g,right+5,y+dy+15,4,12);
       if(k%4===3) tree(g,left-54,y-57,k+6);
       if(k%5===0) {
-        const bank=highwayBank(c,wy,right);
+        const bank=c.bankX(wy,right);
         for(let n=0;n<6;n++) {
           ink(g,bank-6+(n%3)*2,y+4*n,1,6,'#899371');
           ink(g,bank-5+(n%3)*2,y+4*n,1,2,'#b1a778');
@@ -873,7 +904,7 @@ const Scene = (() => {
     // The shoreline is continuous. The feeder road approaches the river
     // obliquely before the riverside branch turns to follow the bank.
     for(let py=Math.max(0,sy(nose));py<TILE;py++) {
-      riverBank(g,shoreline(t.far-py,c.roadRight,c.forkEnd),py,t.left+TILE,t.far-py);
+      riverBank(g,c.bankX(t.far-py,c.roadRight),py,t.left+TILE,t.far-py);
     }
     if(t.near<nose) {
       const noseY=sy(nose);
@@ -893,7 +924,7 @@ const Scene = (() => {
       for(const r of roads) {
         const river=r.id==='river', left=Math.round(r.left), right=Math.round(r.right);
         if(river) {
-          riverBank(g,shoreline(wy,right,c.forkEnd),py,t.left+TILE,wy);
+          riverBank(g,c.bankX(wy,right),py,t.left+TILE,wy);
           ink(g,right,py,c.walkWidth(wy,false),1,'#929888');
         } else {
           const walk=c.walkWidth(wy,true);
@@ -909,6 +940,11 @@ const Scene = (() => {
         if(!river||width>5) {ink(g,left-2,py,2,1,'#adae96');ink(g,left+2,py,1,1,'#8e998d');}
         if(river||width>5) {ink(g,right,py,2,1,'#adae96');ink(g,right-3,py,1,1,'#8e998d');}
         if(river&&width<=5) ink(g,Math.round((left+roads[0].right)*.5),py,Math.max(1,Math.round(width)),1,'#a3aa96');
+        if(river && width>5 && width<=16) {
+          const start=Math.round(roads[0].right);
+          ink(g,start,py,left-start,1,'#515959');
+          const stripe=wy%16;if(stripe<left-start-2) ink(g,start+stripe,py,2,1,'#b3ad92');
+        }
         for(let i=1;i<r.lanes.length;i++) {
           const a=r.lanes[i-1],b=r.lanes[i],mid=Math.round((a.x+b.x)*.5);
           if(Math.abs(a.x-b.x)<30) continue;
@@ -925,15 +961,14 @@ const Scene = (() => {
         const r=c.roads(y),street=r.find(lane=>x>lane.left+5&&x<lane.right-4);
         const inCrossover=c.crossoverClearance(y)>=0 && x>=r[0].right-4 && x<=r[1].left+5;
         if(street || inCrossover) ink(g,x,sy(y),n%4===0?2:1,1,street?.id==='river'?'#485454':'#414e51');
-        else if(x>(y>=c.freewayStart?highwayBank(c,y,r[r.length-1].right):
-          shoreline(y,r[r.length-1].right,c.forkEnd))+9) {
+        else if(x>c.bankX(y,r[r.length-1].right)+9) {
           if(n%7===0) {
             const span=3+(n>>>5)%7;
             ink(g,x,sy(y),span,1,'#698684');
             ink(g,x+1,sy(y),2,1,'#80958d');
             if(n%2) ink(g,x+2,sy(y)+2,span-2,1,'#526f73');
           }
-        } else if(n%3===0) ink(g,x,sy(y),2,1,'#73816e');
+        } else if(n%3===0 && c.terrainAt(x,y)==='grass') ink(g,x,sy(y),2,1,'#73816e');
       }
     }
     const forkEnd=c.forkEnd;
@@ -965,16 +1000,13 @@ const Scene = (() => {
       ink(g,x+7,y+48,69,6,'#994f3f');
       for(let p=0;p<68;p+=10) ink(g,x+7+p,y+48,4,5,'#c8a184');
       ink(g,x+7,y+54,69,2,'#664d4a');
-      ink(g,x,y+79,97,15,'#59595b');
-      ink(g,x+5,y+97,85,64,'#675854');
-      ink(g,x+7,y+99,81,49,'#7e7572');
-      for(let p=0;p<3;p++) {
-        ink(g,x+11+p*23,y+108,15,24,'#645f60');
-        ink(g,x+10+p*23,y+106,15,22,'#4b5960');
-        ink(g,x+11+p*23,y+107,13,1,'#bab2a0');
-        for(let k=0;k<3;k++) ink(g,x+11+p*23,y+109+k*6,13,2,'#79878a');
-      }
-      for(let step=0;step<4;step++) ink(g,x+64,y+158+step*2,17,1,'#a09a86');
+      // A cut in the sidewalk serves three pull-in spaces and the side door.
+      ink(g,x+3,y+82,94,75,'#596162');
+      ink(g,x+91,y+97,27,18,'#626a67');
+      for(let p=0;p<4;p++)ink(g,x+8+p*25,y+105,1,50,'#acac90');
+      for(let p=0;p<3;p++)ink(g,x+13+p*25,y+153,14,2,'#919582');
+      car(g,x+45,y+129,'#8c6c5b','up',0);
+      ink(g,x+4,y+73,48,6,'#a7a18c');bollard(g,x+6,y+76);
     }
     for(let i=Math.floor((t.near-300)/290);i<=Math.ceil(t.far/290);i++) {
       const wy=i*290+hash(i,2)%130;
@@ -982,7 +1014,7 @@ const Scene = (() => {
       const [market,river]=c.roads(wy);
       if(!river) continue;
       const marketL=Math.round(market.left), riverR=Math.round(river.right);
-      tree(g,riverR+21,sy(wy),i);
+      if(Math.abs(wy-(forkEnd+360))>74) tree(g,riverR+29,sy(wy),i);
       if(i%3!==0) {
         for(let p=0;p<5;p++) {
           const xx=riverR+32+p%3*2,yy=sy(wy)+52+3*p;
@@ -1001,7 +1033,7 @@ const Scene = (() => {
       ink(g,196,y+39,91,21,'#6b6c5d');
       for(let board=0;board<89;board+=4) ink(g,197+board,y+41,3,14,'#988a6d');
       for(const post of [204,232,260,285]) ink(g,post,y+58,2,6,'#576257');
-      building(g,198,sy(forkEnd+410),82,47,76,'BOAT HOUSE');
+      boathouse(g,198,sy(forkEnd+410));
       const boatY=y+69;
       trace(g,226,y+57,231,boatY-4,'#b5ac8b');
       for(let row=0;row<23;row++){
@@ -1011,7 +1043,6 @@ const Scene = (() => {
         if(row>2&&row<20) ink(g,233-half,boatY-6+row,half*2-3,1,'#655e50');
       }
       for(const yy of [1,9]) ink(g,229,boatY+yy,6,2,'#b49a76');
-      depot(g,-391,sy(forkEnd+476),false);
     }
     freewayPlaces(g,c,t);
     latePlaces(g,c,t);
@@ -1047,8 +1078,10 @@ const Scene = (() => {
     band(roadL, roadR, asphalt);
     ground(lotL, lotR, -Infinity, course.lotEnd, asphalt);
     ground(outerL, outerR, -Infinity, course.lotEnd, asphalt);
-    ground(lotL, outerR, course.lotEnd, course.lotEnd + 3, curb);
-    ground(lotL, outerR, course.lotEnd + 2, course.lotEnd + 3, curbShade);
+    for(const [l,r] of [[lotL-2,lotR+2],[outerL-2,outerR+2]]) {
+      ground(l,r,course.lotEnd,course.lotEnd+3,curb);
+      ground(l,r,course.lotEnd+2,course.lotEnd+3,curbShade);
+    }
 
     // Narrow footpaths frame the public street on both sides of the driveway.
     for (let slab = from(45, 2); slab <= to(45, 2); slab++) {
@@ -1168,12 +1201,10 @@ const Scene = (() => {
     if (tile.near <= course.roadStart + 30 && tile.far >= course.exitStart - 85) {
       // This sign sits wholly on the verge before the mouth of the driveway.
       const signY = screen(course.gate - 62);
-      ink(g, -17, signY, 2, 7, '#506154');
-      ink(g, -3, signY, 2, 7, '#506154');
-      ink(g,-34,signY-13,40,15,'#385653');
-      ink(g,-34,signY-13,40,1,'#a6ad95');
-      label(g,'EXIT',-31,signY-10,'#e3d9b5',2);
-      arrow(g,1,signY-6,-.5,-.5,'#e3d9b5');
+      ink(g,-18,signY,2,6,'#506154');ink(g,0,signY,2,6,'#506154');
+      ink(g,-21,signY-9,26,11,'#385653');ink(g,-21,signY-9,26,1,'#a6ad95');
+      label(g,'EXIT',-19,signY-6,'#e3d9b5');
+      arrow(g,0,signY-4,-.46,-.46,'#e3d9b5');
     }
     if (!Number.isFinite(course.forkStart) || tile.near < course.forkStart) localPlaces(g,course,tile);
     forkScene(g,course,tile);
@@ -1261,7 +1292,7 @@ const Scene = (() => {
       ink(g,-6,-8,12,1,'#c2c6aa');
     }
     ink(g,-7,6,14,2,'#d4ceab');
-    if(c.state==='crash') {
+    if(c.impact) {
       ink(g,-8,9,9,2,'#e5aa58'); ink(g,1,10,6,2,'#cc914e'); ink(g,6,11,2,2,'#c1a770');
     } else ink(g,-8,9,16,2,'#e5aa58');
     ink(g,-8,9,3,1,'#f1c679');
@@ -1272,7 +1303,7 @@ const Scene = (() => {
     const hit=c.impact;
     const dx=c.x-hit.x, dy=hit.y-c.distance;
     const norm=Math.hypot(dx,dy) || 1;
-    const nx=dx/norm,ny=dy/norm;
+    const nx=hit.wall?hit.wall.nx:dx/norm,ny=hit.wall?-hit.wall.ny:dy/norm;
     const t=Math.max(0,Math.min(1,(seconds-.075)/.78));
     const slow=1-Math.pow(1-t,2.8);
     const curb=hit.kind==='curb';
@@ -1582,8 +1613,24 @@ const Scene = (() => {
     const width=g.canvas.width,height=g.canvas.height;
     const impact=c.state==='crash'?c.impact:null;
     const motion=impact?recoil(c,crashSeconds):null;
-    const anchor=Math.round(height*.7-(motion?.dy||0)*.45);
-    const left=Math.round(c.cameraX-width/2+(motion?.dx||0)*.45);
+    const path=c.runoff;
+    const frame=Math.min(30,crashSeconds*30),n=Math.floor(frame);
+    const a=path?.[n],b=path?.[Math.min(n+1,30)],f=frame-n;
+    let dx=a?a.x+(b.x-a.x)*f-c.x:motion?.dx||0;
+    let dy=a?c.distance-a.y-(b.y-a.y)*f:motion?.dy||0;
+    const angle=a?a.angle+(b.angle-a.angle)*f:c.turn+(motion?.spin||0);
+    if(motion){
+      // The body grows wider as it yaws. Keep the complete rebound on the
+      // road side of the divider, including a strike on a crossover end.
+      for(let i=0;i<32;i++){
+        const wall=c.medianContact(c.x+dx,c.distance-dy,angle);
+        if(!wall) break;
+        dx+=wall.nx;dy-=wall.ny;
+      }
+    }
+    const anchor=Math.round(height*.7-dy*.45);
+    const lead=path?eased(crashSeconds/.95)*.45*(c.x-c.cameraX):0;
+    const left=Math.round(c.cameraX-width/2+dx*(path ? .73 : .45)+lead);
     const far=Math.round(c.distance)+anchor;
     g.imageSmoothingEnabled=false;
     for(let row=Math.floor((far-height)/TILE);row<=Math.floor((far-1)/TILE);row++) {
@@ -1594,9 +1641,9 @@ const Scene = (() => {
 
     const broken=impact&&impact.vehicle&&crashSeconds>.09;
     function coast(v) {
-      if(!impact) return 0;
+      if(!impact && !path) return 0;
       if(v.wreck) return (1-Math.exp(-2.8*crashSeconds))/2.8;
-      return v===impact.vehicle?motion.coast:Math.min(2,crashSeconds)*.76;
+      return v===impact?.vehicle?motion.coast:Math.min(2,crashSeconds)*.76;
     }
     // At dusk the paired lamps pick out lane paint ahead of each vehicle.
     // Cast onto the ground before drawing any vehicle or its shadow.
@@ -1609,10 +1656,18 @@ const Scene = (() => {
         if(x>=-55 && x<=width+55 && y>=-60 && y<=height+60) headlights(g,v,x,y,lamps);
       }
     }
-    if(motion&&crashSeconds>.10) {
-      const x=c.x-left, y=anchor+6;
-      trace(g,x,y,x+motion.dx*.86,y+motion.dy*.86,'#303a3d');
-      trace(g,x+1,y,x+motion.dx*.45+1,y+motion.dy*.45,'#6e736b');
+    if(path) {
+      for(const offset of [-5,5]){
+        for(let i=2;i<=Math.min(n,19);i+=3){
+          const p=path[i-1],q=path[i];
+          const x0=p.x+offset*Math.cos(p.angle),y0=p.y-offset*Math.sin(p.angle);
+          const x1=q.x+offset*Math.cos(q.angle),y1=q.y-offset*Math.sin(q.angle);
+          if(c.terrainAt(x1,y1)==='grass' && Math.hypot(x1-x0,y1-y0)>1) {
+            ink(g,x1-left,far-y1,2,1,offset<0?'#5e6e5f':'#607060');
+            ink(g,x1-left+1,far-y1-1,1,1,'#79836b');
+          }
+        }
+      }
     }
     for(const v of [...c.traffic,c.patrol,c.backup]) {
       if(!v) continue;
@@ -1686,16 +1741,15 @@ const Scene = (() => {
       ink(g,x,y+2,4,1,'#2e3938');
       bevel(g,x-1,y-lift-2,4,4,1,'#bc733c');ink(g,x,y-lift-2,2,1,'#e3aa61');
     }
-    cart(g,c.x-left+(motion?motion.dx:0),anchor+(motion?motion.dy:0),c,
-      c.turn+(motion?motion.spin:0),broken);
+    cart(g,c.x-left+dx,anchor+dy,c,angle,broken);
     drawDebris(g,c.debris,left,far,c.elapsed+crashSeconds,true);
     if(broken) tornCaster(g,c.x-left,anchor,c,crashSeconds,motion);
     if(c.air) airLight(g,c.air,left,anchor);
     // The sign is mounted over the two approach lanes; traffic passes underneath.
     const signY=far-(c.forkStart-175), sx=-142-left;
     if(signY>=-18 && signY<height+36) {
-      ink(g,sx+110,signY-1,3,12,'#84948b');
-      ink(g,sx,signY,112,2,'#7d8c82');
+      ink(g,sx+129,signY-1,3,12,'#84948b');
+      ink(g,sx,signY,132,2,'#7d8c82');
       for(const [offset,dest] of [[0,'MILLHAVEN'],[53,'PORT ALDER']]) {
         const x=sx+offset;
         ink(g,x,signY-21,51,20,'#bac6b2');ink(g,x+1,signY-20,49,18,'#335947');
@@ -1713,7 +1767,8 @@ const Scene = (() => {
     const exitY=far-18330;
     if(exitY>=-12 && exitY<height+19) {
       g.save();g.translate(-left,exitY);
-      ink(g,84,0,3,13,'#849085'); ink(g,24,0,63,2,'#97a598');
+      const post=c.route==='river'?90:103;
+      ink(g,post,0,3,13,'#849085'); ink(g,24,0,post-21,2,'#97a598');
       ink(g,24,-11,62,12,'#34584e'); ink(g,24,-11,62,1,'#a4b39a');
       ink(g,58,-19,28,8,'#365c4c');label(g,'EXIT 7',60,-18,'#e9dcc1');
       label(g,c.route==='river'?'LOCK RD':'FOUNDRY RD',27,-8,'#e9dcc1');

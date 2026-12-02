@@ -110,6 +110,12 @@ const WheelSound = (() => {
         + Math.sin(2*Math.PI*1152*echo)*Math.exp(-echo*64)*.12;
     });
     strikes={car:makeStrike('car'),curb:makeStrike('curb')};
+    let rustle=0;
+    strikes.grass=clip(.84,t=>{
+      rustle+=.16*(Math.random()*2-1-rustle);
+      const speed=(1-t/.84)**2;
+      return rustle*speed*Math.min(1,t/.038)*(.56+.44*Math.sin(76*t-35*t*t)**2);
+    });
     let spokeNoise=0;
     strikes.bike=clip(.61,t=>{
       spokeNoise+=.29*(Math.random()*2-1-spokeNoise);
@@ -214,6 +220,7 @@ const WheelSound = (() => {
   function crash(c) {
     silence();
     if(!enabled || ctx?.state!=='running') return;
+    if(c.runoff){play(strikes.grass,.82);return;}
     const hit=c.impact, v=hit?.vehicle;
     const side=hit?.side==='left'||hit?.side==='right';
     const closing=side?Math.abs(c.velocity-(v?.vx||0)):Math.abs(c.forwardSpeed-(v?.vy||0));

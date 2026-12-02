@@ -174,7 +174,7 @@ const PixelDisplay = (() => {
     const pitch=Math.max(20,Math.ceil(44/scaleY));
     const actionY=h-safe.bottom-pitch*2-3;
     const y=Math.max(safe.top+2,Math.min(Math.round(h*.26),actionY-size*7-55));
-    centered(course.impact?.vehicle?.unit?'STOPPED':'WRECKED',y,bone,size,true,.35);
+    centered(course.runoff?'OFF ROAD':course.impact?.vehicle?.unit?'STOPPED':'WRECKED',y,bone,size,true,.35);
     centered(course.score+' PTS',y+size*7+10,red,2,true,.37);
     const record=newRecord?'NEW BEST':'BEST '+best;
     centered(record,y+size*7+29,newRecord?'#ffd36b':silver,1);
