@@ -782,14 +782,6 @@ const Scene = (() => {
   }
 
   function freewayPlaces(g,c,t) {
-    const signY=t.far-18330;
-    if(signY>-20 && signY<TILE+20) {
-      ink(g,84,signY,3,13,'#849085'); ink(g,24,signY,63,2,'#97a598');
-      ink(g,24,signY-11,62,12,'#34584e'); ink(g,24,signY-11,62,1,'#a4b39a');
-      ink(g,58,signY-19,28,8,'#365c4c');label(g,'EXIT 7',60,signY-18,'#e9dcc1');
-      label(g,c.route==='river'?'LOCK RD':'FOUNDRY RD',27,signY-8,'#e9dcc1');
-      arrow(g,80,signY-6,.55,-.55,'#e9dcc1');
-    }
     if(!Number.isFinite(c.freewayStart)||t.far<c.freewayStart-620) return;
     const sy=y=>t.far-y;
     const starts=c.freewayStart,ends=c.freewayEnd;
@@ -958,18 +950,6 @@ const Scene = (() => {
       }
       for(let step=0;step<4;step++) ink(g,x+64,y+158+step*2,17,1,'#a09a86');
     }
-    // A tied-up skiff belongs to the boathouse landing.
-    const boatY=sy(forkEnd+410)+65;
-    if(boatY>-30 && boatY<TILE+20) {
-      trace(g,227,boatY-11,231,boatY-4,'#b5ac8b');
-      for(let row=0;row<23;row++){
-        const half=Math.min(5,2+Math.floor(row/2),2+Math.floor((22-row)/2));
-        ink(g,232-half,boatY-5+row,half*2+1,1,'#364e51');
-        ink(g,232-half,boatY-6+row,half*2,1,'#aa7058');
-        if(row>2&&row<20) ink(g,233-half,boatY-6+row,half*2-3,1,'#655e50');
-      }
-      for(const yy of [1,9]) ink(g,229,boatY+yy,6,2,'#b49a76');
-    }
     for(let i=Math.floor((t.near-300)/290);i<=Math.ceil(t.far/290);i++) {
       const wy=i*290+hash(i,2)%130;
       if(wy<forkEnd+12||wy>=c.freewayStart-95) continue;
@@ -977,12 +957,7 @@ const Scene = (() => {
       if(!river) continue;
       const marketL=Math.round(market.left), riverR=Math.round(river.right);
       tree(g,riverR+21,sy(wy),i);
-      if(i%3===0) {
-        // Short timber jetties run through reeds into the water.
-        ink(g,riverR+24,sy(wy)+48,41,8,'#6e6857');
-        for(let p=0;p<38;p+=4) ink(g,riverR+25+p,sy(wy)+47,3,7,'#9c8e71');
-        ink(g,riverR+62,sy(wy)+45,2,12,'#5b6054');
-      } else {
+      if(i%3!==0) {
         for(let p=0;p<5;p++) {
           const xx=riverR+32+p%3*2,yy=sy(wy)+52+3*p;
           ink(g,xx,yy,1,4,'#82916c');ink(g,xx+1,yy-1,1,2,'#9d9d75');
@@ -994,12 +969,22 @@ const Scene = (() => {
     if(t.near<forkEnd+600 && t.far>forkEnd+285) {
       // The boathouse sits on pilings, with a plank landing back to the riverbank.
       const y=sy(forkEnd+410);
-      ink(g,176,y+29,30,9,'#827b64');
-      for(let board=0;board<30;board+=4) ink(g,176+board,y+28,3,8,'#a19270');
+      const walk=c.roads(forkEnd+410)[1].right+14;
+      ink(g,walk,y+51,198-walk,9,'#827b64');
+      for(let board=walk;board<198;board+=4) ink(g,board,y+51,3,8,'#a19270');
       ink(g,196,y+39,91,21,'#6b6c5d');
       for(let board=0;board<89;board+=4) ink(g,197+board,y+41,3,14,'#988a6d');
-      for(let post=0;post<4;post++) ink(g,196+post*29,y+53,2,10,'#576257');
+      for(const post of [204,232,260,285]) ink(g,post,y+58,2,6,'#576257');
       building(g,198,sy(forkEnd+410),82,47,76,'BOAT HOUSE');
+      const boatY=y+69;
+      trace(g,226,y+57,231,boatY-4,'#b5ac8b');
+      for(let row=0;row<23;row++){
+        const half=Math.min(5,2+Math.floor(row/2),2+Math.floor((22-row)/2));
+        ink(g,232-half,boatY-5+row,half*2+1,1,'#364e51');
+        ink(g,232-half,boatY-6+row,half*2,1,'#aa7058');
+        if(row>2&&row<20) ink(g,233-half,boatY-6+row,half*2-3,1,'#655e50');
+      }
+      for(const yy of [1,9]) ink(g,229,boatY+yy,6,2,'#b49a76');
       depot(g,-391,sy(forkEnd+476),false);
     }
     freewayPlaces(g,c,t);
@@ -1402,22 +1387,20 @@ const Scene = (() => {
       trace(g,x+1,y,x+motion.dx*.45+1,y+motion.dy*.45,'#6e736b');
     }
     function actor(v,index) {
-      const x=v.x-left,y=far-Math.round(v.y);
-      if(x<-28||x>width+28||y<-30||y>height+30) return;
       const angle=v.angle||0, face=v.facing||'up';
       const struck=impact&&v===impact.vehicle;
+      const slide=coast(v);
+      const x=v.x-left+(v.vx||0)*slide+(struck?motion.nx*motion.carJolt:0);
+      const y=far-Math.round(v.y)-(v.vy||v.speed||0)*slide+(struck?motion.ny*motion.carJolt:0);
+      if(x<-32||x>width+32||y<-32||y>height+32) return;
       let damage=null;
       if(struck && crashSeconds>.045) {
         const a=angle+(face==='down'?Math.PI:0),dx=impact.x-v.x,dy=v.y-impact.y;
         damage={x:Math.round(Math.max(-9,Math.min(9,dx*Math.cos(a)+dy*Math.sin(a)))),
           y:Math.round(Math.max(-20,Math.min(20,dy*Math.cos(a)-dx*Math.sin(a))))};
       }
-      const jolt=struck?motion.carJolt:0;
-      // Traffic coasts during the impact beat. The struck vehicle brakes.
-      const slide=coast(v);
       const signal=v.turnSignal&&Math.floor((c.elapsed+crashSeconds)*3)%2===0?(v.turnSignal==='left'?-1:1):0;
-      car(g,x+(struck?motion.nx*jolt:0)+(v.vx||0)*slide,y+(struck?motion.ny*jolt:0)-(v.vy||v.speed||0)*slide,
-        v.color,face,v.model??(index%3),angle,damage,signal,v.unit?v:null,c.elapsed+crashSeconds);
+      car(g,x,y,v.color,face,v.model??(index%3),angle,damage,signal,v.unit?v:null,c.elapsed+crashSeconds);
     }
     if(c.distance<c.lotEnd+height) {
       c.parked.forEach(actor);
@@ -1459,6 +1442,15 @@ const Scene = (() => {
         label(g,dest,x+4,signY-9,'#f1ecd8');
         arrow(g,x+44,signY-15,offset?.55:0,-.6,'#ede7d3');
       }
+    }
+    const exitY=far-18330;
+    if(exitY>=-12 && exitY<height+19) {
+      g.save();g.translate(-left,exitY);
+      ink(g,84,0,3,13,'#849085'); ink(g,24,0,63,2,'#97a598');
+      ink(g,24,-11,62,12,'#34584e'); ink(g,24,-11,62,1,'#a4b39a');
+      ink(g,58,-19,28,8,'#365c4c');label(g,'EXIT 7',60,-18,'#e9dcc1');
+      label(g,c.route==='river'?'LOCK RD':'FOUNDRY RD',27,-8,'#e9dcc1');
+      arrow(g,80,-6,.55,-.55,'#e9dcc1');g.restore();
     }
     // Progressive late light warms the district; river air cools the open bank.
     const twilight=Math.min(1,Math.max(0,(c.distance-(c.forkStart||3600))/6500));
