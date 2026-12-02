@@ -112,7 +112,11 @@ const Scene = (() => {
     ink(g,-8,-7,17,3,'#243337');
     ink(g,-7,-7,5,2,pulse<.20?'#c0e9f1':'#668192');
     ink(g,3,-7,5,2,pulse>.48&&pulse<.70?'#abd9ed':'#526e80');
-    label(g,'FED',-5,-1,'#d3d5c5');
+    // Pressed reinforcing beads run across the front half of the roof.
+    for(const y of [-2,2]) {
+      ink(g,-6,y,13,1,'#64767a');ink(g,-5,y+1,11,1,'#405256');
+    }
+    ink(g,6,4,2,2,'#2c3b3f');trace(g,7,4,8,1,'#9ca8a0');
     bevel(g,-6,7,12,11,2,'#2b3a3f');bevel(g,-5,7,10,9,1,'#798984');
     if(van.lane%2===0) {
       bevel(g,-4,8,8,7,1,'#56696a');ink(g,-3,8,5,1,'#9aa69b');
@@ -177,6 +181,7 @@ const Scene = (() => {
     ink(g, -6, -21, 11, 1, lit);
     ink(g, -8, -18, 2, 6, lit);
     ink(g, 7, -18, 1, 7, trim);
+    trace(g,-6,-17,-4,-19,lit);trace(g,6,-17,4,-19,trim);
     ink(g, -8, -19, 4, 2, '#e8d9ae');
     ink(g, 5, -19, 4, 2, '#e8d9ae');
     ink(g, -2, -20, 5, 1, '#485657');
@@ -188,6 +193,13 @@ const Scene = (() => {
     ink(g, -7, top + 4, 15, 3, '#647f87');
     trace(g, -3, top + 1, -6, top + 4, '#bec6b3');
     trace(g, -1, top + 1, -4, top + 4, '#879d9c');
+    // The pillars, door glass and rear quarter windows follow the cabin taper.
+    for(const side of [-1,1]) {
+      const x=side<0?-8:7;
+      ink(g,x,top+6,2,5,side<0?'#779498':'#425d67');
+      ink(g,x,top+13,2,body===2?7:4,side<0?'#637e82':'#39545e');
+      ink(g,x,top+11,2,1,trim);
+    }
     bevel(g, -6, top + 7, 13, body === 2 ? 15 : 12, 1, color);
     ink(g, -5, top + 8, 10, 1, lit);
     ink(g, -6, top + 9, 1, 7, lit);
@@ -203,6 +215,8 @@ const Scene = (() => {
     }
     ink(g, -6, top + (body === 2 ? 23 : 20), 13, 3, '#526c76');
     ink(g, -5, top + (body === 2 ? 26 : 23), 10, 1, '#829593');
+    ink(g,-5,top+(body===2?24:21),5,1,'#728b8b');
+    ink(g,-8,14+stretch,5,1,lit);ink(g,4,14+stretch,3,1,trim);
     ink(g, -12, -6, 3, 2, color); ink(g, 10, -6, 3, 2, color);
     ink(g, -8, 16 + stretch, 4, 2, '#b7594d'); ink(g, 5, 16 + stretch, 3, 2, '#b7594d');
     ink(g, -8, 16 + stretch, 2, 1, '#e59a70'); ink(g, 6, 16 + stretch, 2, 1, '#e59a70');
@@ -268,6 +282,13 @@ const Scene = (() => {
     ink(g,x+lean-2,y-5,3,2,light);
     ink(g, x - 2, y + 2, 4, 1, shade);
     ink(g, x + 5, y - 2, 2, 1, shade);
+    const crown=mix(leaf,light,.45);
+    for(let i=0;i<5;i++) {
+      const n=hash(seed,i+31),cx=x-9+n%15,cy=y-8+(n>>>9)%13;
+      bevel(g,cx,cy,4+(n>>>6)%3,4,1,cy<y?crown:leaf);
+      ink(g,cx+1,cy,2,1,cy<y?light:crown);
+      ink(g,cx+3,cy+3,2,1,cy<y?leaf:shade);
+    }
   }
 
   function arrow(g, x, y, dx, dy, color) {
@@ -298,6 +319,11 @@ const Scene = (() => {
     ink(g,x+2,front,w-4,16,'#a79f85');
     for(let wx=x+5;wx<x+w-12;wx+=17) {
       ink(g,wx,front+3,13,11,'#485d60'); ink(g,wx+1,front+4,11,7,'#728a89');
+      ink(g,wx+1,front+8,11,1,'#4f6567');
+      if(name==='MARKET') {
+        ink(g,wx+2,front+7,3,2,'#9b8467');ink(g,wx+8,front+7,2,2,'#a09978');
+        ink(g,wx+1,front+11,11,1,'#596a61');
+      }
       trace(g,wx+5,front+4,wx+1,front+8,'#93a398'); ink(g,wx+6,front+4,1,9,'#596e6e');
       ink(g,wx-1,front+14,15,1,'#c1b597');
     }
@@ -308,6 +334,15 @@ const Scene = (() => {
     ink(g,x+3,y+3,w-6,h-21,roof);
     for(let k=18;k<h-25;k+=24) ink(g,x+5,y+k,w-10,1,mix(roof,'#606b66',.20));
     for(let k=25;k<w-12;k+=40) ink(g,x+k,y+5,1,h-25,mix(roof,'#dad3b7',.15));
+    // The roof membrane turns up at the parapet. Water stains gather at its outlet.
+    ink(g,x+3,y+3,w-6,2,mix(roof,'#394946',.32));
+    ink(g,x+3,y+5,2,h-24,mix(roof,'#495954',.22));
+    if(w>100) {
+      const drainX=x+w-10,drainY=front-10;
+      trace(g,drainX-12,drainY-2,drainX-1,drainY,mix(roof,'#586456',.24));
+      ink(g,drainX-2,drainY,6,2,'#687367');ink(g,drainX,drainY,3,1,'#535f57');
+      ink(g,x+w-6,front+4,2,12,'#837f6e');ink(g,x+w-6,front+4,1,12,'#b2ad94');
+    }
     hvac(g,x+8,y+9,21);
     if (w>100) {
       hvac(g,x+33,y+9,15);
@@ -318,6 +353,8 @@ const Scene = (() => {
     ink(g,x,front+3,w,4,'#4e514b');
     ink(g,x-1,front-3,w+2,6,awning);
     for (let p=x+2;p<x+w-3;p+=8) ink(g,p,front-3,4,6,mix(awning,'#d6c8a0',.43));
+    ink(g,x,front-3,w,1,mix(awning,'#e2d4ae',.35));
+    for(let p=x+3;p<x+w-5;p+=8) ink(g,p,front+5,3,1,mix(awning,'#484a41',.32));
     ink(g,x-1,front+3,w+2,2,mix(awning,'#334b4d',.45));
     if (name) {
       const width=name.length*4+7, signX=x+Math.floor((w-width)/2);
@@ -379,6 +416,16 @@ const Scene = (() => {
     ink(g,x-3,y+13,2,1,'#54605e');
   }
 
+  function utilityCover(g,x,y) {
+    bevel(g,x-6,y-6,13,13,4,'#354144');
+    bevel(g,x-5,y-5,11,11,3,'#505b58');bevel(g,x-4,y-4,9,9,3,'#424d4b');
+    for(let row=-2;row<=2;row+=2) {
+      ink(g,x-2+(row===0?0:1),y+row,2,1,'#606760');
+      ink(g,x+1,y+row,2,1,'#535e58');
+    }
+    ink(g,x-3,y-3,1,1,'#2f3a3b');ink(g,x+3,y+3,1,1,'#303b3a');
+  }
+
   function cartCorral(g,y) {
     // Open diagonally into the aisle, with the closed end against the store-side curb.
     const parked={state:'ready',turn:-.84,elapsed:0};
@@ -425,6 +472,9 @@ const Scene = (() => {
     if(visible(545,32)) shelter(g,c.roadLeft-31,sy(545));
     if(visible(3040,140)) building(g,c.roadRight+30,sy(3040),96,58,61,'CAFE');
     if(visible(3260,30)) shelter(g,c.roadRight+14,sy(3260));
+    for(const [x,wy] of [[152,114],[42,1584],[-88,2780],[-146,3320]]) {
+      if(visible(wy,8)) utilityCover(g,x,sy(wy));
+    }
     for(let k=Math.floor((t.near-80)/246);k<=Math.ceil(t.far/246);k++) {
       const wy=k*246+67;
       grate(g,c.roadLeft,sy(wy),5,14);
@@ -441,11 +491,15 @@ const Scene = (() => {
     return roadRight+36+Math.round(170*inland*inland+5*Math.sin(worldY/118));
   }
 
-  function riverBank(g,bank,row,tileRight) {
+  function riverBank(g,bank,row,tileRight,wy) {
     if (bank>=tileRight) return;
     ink(g,bank,row,tileRight-bank,1,'#587879');
-    ink(g,bank,row,7,1,'#6e8580');
-    ink(g,bank+2,row,2,1,'#8e9b85');
+    const shelf=13+Math.round(3*Math.sin(wy/23)+2*Math.sin(wy/7));
+    ink(g,bank,row,shelf,1,'#627e79');
+    ink(g,bank,row,5+Math.round(2*Math.sin(wy/11)),1,'#778a7c');
+    ink(g,bank+1,row,2,1,'#929780');
+    const stone=hash(Math.floor(wy/11),13);
+    if(wy%11<2) ink(g,bank+2+(stone%5),row,2+(stone>>>4)%4,1,'#a0a38d');
   }
 
   function eased(value) {
@@ -472,7 +526,7 @@ const Scene = (() => {
     const beyond=eased((y-LATE_DISTRICT)/640),destTone=Math.round(beyond*16)/16;
     const westWidth=19+Math.round(5*opening),eastWidth=14+Math.round(10*opening)-Math.round(16*beyond);
     const shoulder=mix('#929888','#697571',tint);
-    riverBank(g,highwayBank(c,y,right),py,t.left+TILE);
+    riverBank(g,highwayBank(c,y,right),py,t.left+TILE,y);
     ink(g,left-westWidth,py,westWidth,1,shoulder);
     ink(g,right,py,eastWidth,1,shoulder);
     if(y>12010 && y<14450) {
@@ -487,13 +541,29 @@ const Scene = (() => {
       const l=Math.round(r.left),rr=Math.round(r.right);
       if(rr<=l) continue;
       const approach=r.id==='river'?'#424d50':'#3a454a';
-    const finished=c.route==='market'?'#49474b':'#414e57';
-      ink(g,l,py,rr-l,1,mix(mix(approach,'#40494e',tint),finished,destTone));
+      const finished=c.route==='market'?'#49474b':'#414e57';
+      const pavement=mix(mix(approach,'#40494e',tint),finished,destTone);
+      ink(g,l,py,rr-l,1,pavement);
+      // A few lanes have old resurfacing cuts. Keep the paint on top.
+      const repair=hash(Math.floor(y/278),r.id==='southbound'?21:43);
+      const along=y%278-48-repair%117,length=22+(repair>>>6)%38;
+      if(r.lanes.length && repair%4===0 && along>=0 && along<length) {
+        const lane=r.lanes[(repair>>>12)%r.lanes.length],x=Math.round(lane.x)-12;
+        const nick=along<2 || along>length-4?3:0;
+        if(x>l+4 && x+26<rr-3) {
+          ink(g,x+nick,py,25-nick,1,mix(pavement,'#293338',.23));
+          if(along>3 && along<length-4) ink(g,x+24,py,1,1,mix(pavement,'#858a7f',.10));
+        }
+      }
       for(let i=1;i<r.lanes.length;i++) {
         const a=r.lanes[i-1],b=r.lanes[i];
         if(Math.abs(a.x-b.x)<28) continue;
         const mid=Math.round((a.x+b.x)*.5);
-        if(y%52===0||y%52>34) ink(g,mid,py,2,1,mix(r.id==='river'?'#a7b2a1':'#a4a79a','#c5c6ac',tint));
+        const dash=y%52,wear=hash(Math.floor(y/52),i+Math.round(r.left/52));
+        if(dash===0||dash>34) {
+          const chip=(wear%3===0 && dash>=40+wear%6 && dash<44+wear%6)?1:0;
+          ink(g,mid+chip,py,2-chip,1,mix(r.id==='river'?'#a7b2a1':'#a4a79a','#c5c6ac',tint));
+        }
       }
     }
     // Both district road edges join the motorway at the same world coordinates.
@@ -542,8 +612,16 @@ const Scene = (() => {
       // The sidings come in alongside the east shoulder as the river bends away.
       const ballast=right+16+Math.round(270*(1-beyond)*(1-beyond)+5*Math.sin(y/168));
       ink(g,ballast-3,py,25,1,'#847f70');
-      if(y%8<2) ink(g,ballast,py,18,1,'#655e52');
-      ink(g,ballast+3,py,2,1,'#abaaa0');ink(g,ballast+14,py,2,1,'#abaaa0');
+      const stone=hash(y,91);
+      ink(g,ballast-3+stone%23,py,2,1,stone%2?'#939080':'#777367');
+      if(y%8<2) {
+        ink(g,ballast,py,18,1,y%8===0?'#736a5b':'#625b50');
+        ink(g,ballast+2,py,4,1,'#5e5d54');ink(g,ballast+13,py,4,1,'#5e5d54');
+      }
+      for(const rail of [ballast+3,ballast+14]) {
+        ink(g,rail,py,3,1,'#7d7060');ink(g,rail,py,1,1,'#b0afa2');
+        if(y%132<4) ink(g,rail+1,py,2,1,'#595c56');
+      }
       if(beyond>.6) {
         const fence=right+eastWidth+3;
         ink(g,fence,py,1,1,'#69746b');if(y%33<2) ink(g,fence-1,py,3,1,'#8a9182');
@@ -761,7 +839,7 @@ const Scene = (() => {
     // The shoreline is continuous. The feeder road approaches the river
     // obliquely before the riverside branch turns to follow the bank.
     for(let py=Math.max(0,sy(nose));py<TILE;py++) {
-      riverBank(g,shoreline(t.far-py,c.roadRight,c.forkEnd),py,t.left+TILE);
+      riverBank(g,shoreline(t.far-py,c.roadRight,c.forkEnd),py,t.left+TILE,t.far-py);
     }
     if(t.near<nose) {
       const noseY=sy(nose);
@@ -781,7 +859,7 @@ const Scene = (() => {
       for(const r of roads) {
         const river=r.id==='river', left=Math.round(r.left), right=Math.round(r.right);
         if(river) {
-          riverBank(g,shoreline(wy,right,c.forkEnd),py,t.left+TILE);
+          riverBank(g,shoreline(wy,right,c.forkEnd),py,t.left+TILE,wy);
           ink(g,right,py,14,1,'#929888');
         } else {
           const walk=Math.round(14+blend*5);
@@ -805,7 +883,7 @@ const Scene = (() => {
         }
       }
     }
-    for(let gx=Math.floor((t.left-4)/10);gx<=Math.floor((t.left+TILE)/10);gx++) {
+    for(let gx=Math.floor((t.left-12)/10);gx<=Math.floor((t.left+TILE)/10);gx++) {
       for(let gy=Math.floor((t.near-10)/10);gy<=Math.ceil(t.far/10);gy++) {
         const n=hash(gx,gy),x=gx*10+n%10,y=gy*10+(n>>>8)%10;
         if(y<nose) continue;
@@ -813,7 +891,12 @@ const Scene = (() => {
         if(street) ink(g,x,sy(y),n%4===0?2:1,1,street.id==='river'?'#485454':'#414e51');
         else if(x>(y>=c.freewayStart?highwayBank(c,y,r[r.length-1].right):
           shoreline(y,r[r.length-1].right,c.forkEnd))+9) {
-          if(n%7===0) ink(g,x,sy(y),3+n%7,1,n%2?'#78918a':'#4e6d71');
+          if(n%7===0) {
+            const span=3+(n>>>5)%7;
+            ink(g,x,sy(y),span,1,'#698684');
+            ink(g,x+1,sy(y),2,1,'#80958d');
+            if(n%2) ink(g,x+2,sy(y)+2,span-2,1,'#526f73');
+          }
         } else if(n%3===0) ink(g,x,sy(y),2,1,'#73816e');
       }
     }
@@ -1018,6 +1101,14 @@ const Scene = (() => {
         if (wy+30 < course.exitStart) trace(g, 13, y, 52, y + 5, '#aaa98e');
         const stripeY=bay===0?y+46:y;
         trace(g, 179, stripeY, 140, stripeY + 5, '#aaa98e');
+        const wear=hash(bay,14);
+        const chip=143+wear%28;
+        ink(g,chip,stripeY+Math.round((179-chip)*5/39),2+(wear>>>6)%3,1,'#69736a');
+        if(bay>0 && wear%3!==0) {
+          const sx=wear%2?164:28,sy=y+13+(wear>>>8)%22;
+          bevel(g,sx-6,sy,11,5,2,'#384447');bevel(g,sx-4,sy+1,7,3,1,'#354246');
+          ink(g,sx+6,sy-2,2,1,'#354246');
+        }
         for (const col of [219, 283, 320, 385]) {
           trace(g, col - 14, y, col + 14, y + 2, '#7f8e80');
         }
