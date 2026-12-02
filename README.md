@@ -21,7 +21,12 @@ On the eight-lane expressway, look for the amber reflectors at the ends of the c
 | Pause | P or Esc | Tap the pause icon |
 | Retry after a crash | Space, Enter or R | Tap again |
 
-Skim a bumper, corner or side panel and pull clear to earn **25 bonus points**, once per vehicle. Your best score is saved in this browser.
+Skim a bumper, corner or side panel and pull clear to earn **25 bonus points**, once per vehicle. Clear another vehicle within five seconds to earn 50, then 75, then 100 per pass. The amber line beneath the score shows how much time you have to keep the streak alive.
 
+Your best score is saved in this browser. After a crash, **Challenge a friend** shares a link with the traffic seed and your score. Anyone can open it and try the same run. Steering and route choices still affect the chase.
+
+## Running and publishing
+
+Open `index.html` in a browser to play locally. To host your copy on GitHub Pages, put these files in the root of your repository, then select **Settings → Pages → Deploy from a branch → main → / (root)**.
 
 The game uses no third-party artwork sprites, recordings, web fonts or game engine.

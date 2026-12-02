@@ -7,7 +7,7 @@ const WheelSound = (() => {
   let ctx, master, tire, air, traffic, engine, engineLevel, pan, siren, sirenLevel, backupSiren, backupLevel;
   let nextMix = 0, nextSeam = 0;
   let catches = [], strikes = {};
-  let rotor;
+  let rotor, passSound;
 
   function clip(seconds, sample) {
     const buffer = ctx.createBuffer(1,Math.ceil(seconds*ctx.sampleRate),ctx.sampleRate);
@@ -75,6 +75,15 @@ const WheelSound = (() => {
       return ((Math.random()*2-1)*.16+Math.sin(t*2*Math.PI*(670+i*83))*.17
         + Math.sin(t*2*Math.PI*(1130+i*19))*.09)*envelope;
     }));
+    // A short rush of air, followed by two wire-basket taps as the vehicle clears.
+    let wash=0;
+    passSound=clip(.31,t=>{
+      wash+=.24*(Math.random()*2-1-wash);
+      const gust=Math.sin(Math.PI*Math.min(1,t/.24))**2;
+      const strike=Math.max(0,t-.105), echo=Math.max(0,t-.153);
+      return wash*gust*.7 + Math.sin(2*Math.PI*768*strike)*Math.exp(-strike*48)*.21
+        + Math.sin(2*Math.PI*1152*echo)*Math.exp(-echo*64)*.12;
+    });
     strikes={car:makeStrike('car'),curb:makeStrike('curb')};
     return true;
   }
@@ -153,5 +162,8 @@ const WheelSound = (() => {
     silence();
     if(enabled && ctx && ctx.state==='running') play(c.crashReason==='curb'?strikes.curb:strikes.car,.9);
   }
-  return {start,silence,move,crash,toggle,get enabled(){return enabled;}};
+  function closeCall(multiplier) {
+    if(enabled && ctx?.state==='running' && passSound) play(passSound,.72,1+(multiplier-1)*.1);
+  }
+  return {start,silence,move,crash,closeCall,toggle,get enabled(){return enabled;}};
 })();

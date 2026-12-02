@@ -1111,12 +1111,16 @@ const Scene = (() => {
       for (let bay = from(78, 55); bay <= to(78, 55); bay++) {
         const wy = bay * 78, y = screen(wy);
         if (wy > course.exitStart + 18) continue;
-        if (wy+30 < course.exitStart) trace(g, 13, y, 52, y + 5, '#aaa98e');
+        if (wy+30 < course.exitStart) {
+          ink(g,13,y,30,1,'#939a89');
+          ink(g,42,y-3,1,7,'#a5a890');
+        }
         const stripeY=bay===0?y+46:y;
-        trace(g, 179, stripeY, 140, stripeY + 5, '#aaa98e');
+        ink(g,148,stripeY,32,1,'#9a9e89');
+        ink(g,148,stripeY-3,1,7,'#a8a990');
         const wear=hash(bay,14);
-        const chip=143+wear%28;
-        ink(g,chip,stripeY+Math.round((179-chip)*5/39),2+(wear>>>6)%3,1,'#69736a');
+        const chip=150+wear%25;
+        ink(g,chip,stripeY,2+(wear>>>6)%3,1,'#69736a');
         if(bay>0 && wear%3!==0) {
           const sx=wear%2?164:28,sy=y+13+(wear>>>8)%22;
           bevel(g,sx-6,sy,11,5,2,'#384447');bevel(g,sx-4,sy+1,7,3,1,'#354246');
@@ -1128,7 +1132,16 @@ const Scene = (() => {
       }
       for (let k = from(102, 50); k <= to(102, 50); k++) {
         const wy = k * 102 + 40;
-        if (wy < course.exitStart - 85) arrow(g, 97, screen(wy), 0, -1, '#758173');
+        if (wy < course.exitStart-250) {
+          if(k%3===0) arrow(g,97,screen(wy),0,-1,'#758173');
+        } else if(wy<course.gate-125 && k%2===0) {
+          // Aisle traffic turns left here. The arrow is visible ahead of the
+          // roadside sign even when a phone only shows the inside of the bend.
+          const y=screen(wy);
+          ink(g,95,y,3,11,'#a7a68d');ink(g,87,y-2,10,3,'#a7a68d');
+          for(let i=0;i<5;i++) ink(g,84+i,y-1-i,1,1+i*2,'#a7a68d');
+          ink(g,96,y+6,2,1,'#758078');
+        }
       }
       for (const {x, y, row} of course.marketBays) {
         if (y < tile.near - 27 || y > tile.far + 27) continue;
@@ -1329,6 +1342,26 @@ const Scene = (() => {
     }
     g.restore();
   }
+  let headlightPool;
+  function headlights(g,v,x,y,strength) {
+    if(!headlightPool) {
+      headlightPool=document.createElement('canvas');
+      headlightPool.width=46;headlightPool.height=32;
+      const brush=headlightPool.getContext('2d');
+      for(let row=0;row<32;row++) {
+        const near=row/31,spread=Math.round(2+(1-near)*11);
+        for(const lamp of [15,30]) {
+          brush.fillStyle='rgba(222,227,193,'+(.105*near*near)+')';
+          brush.fillRect(lamp-spread,row,spread*2+1,1);
+          brush.fillStyle='rgba(241,226,181,'+(.12*near**3)+')';
+          brush.fillRect(lamp-Math.ceil(spread/2),row,spread+1,1);
+        }
+      }
+    }
+    g.save();g.translate(Math.round(x),Math.round(y));
+    g.rotate((v.angle||0)+(v.facing==='down'?Math.PI:0));
+    g.globalAlpha=strength;g.drawImage(headlightPool,-23,v.federal?-56:-51);g.restore();
+  }
   function draw(g,c,crashSeconds=0) {
     const width=g.canvas.width,height=g.canvas.height;
     const anchor=Math.round(height*.7);
@@ -1344,6 +1377,21 @@ const Scene = (() => {
     const impact=c.state==='crash'?c.impact:null;
     const motion=impact?recoil(c,crashSeconds):null;
     const broken=impact&&impact.vehicle&&crashSeconds>.09;
+    function coast(v) {
+      if(!impact) return 0;
+      return v===impact.vehicle ? .34*(1-Math.exp(-4*Math.max(0,crashSeconds-.06))) : Math.min(2,crashSeconds)*.55;
+    }
+    // At dusk the paired lamps pick out lane paint ahead of each vehicle.
+    // Cast onto the ground before drawing any vehicle or its shadow.
+    const lamps=eased((c.distance-c.freewayStart)/4700);
+    if(lamps>0) {
+      for(const v of [...c.traffic,c.patrol,c.backup]) {
+        if(!v || v.phase==='parked') continue;
+        const slide=coast(v);
+        const x=v.x-left+(v.vx||0)*slide,y=far-v.y-(v.vy||v.speed||0)*slide;
+        if(x>=-55 && x<=width+55 && y>=-60 && y<=height+60) headlights(g,v,x,y,lamps);
+      }
+    }
     if(motion&&crashSeconds>.10) {
       const x=c.x-left, y=anchor+6;
       trace(g,x,y,x+motion.dx*.86,y+motion.dy*.86,'#303a3d');
@@ -1362,9 +1410,9 @@ const Scene = (() => {
       }
       const jolt=struck?motion.carJolt:0;
       // Traffic coasts during the impact beat. The struck vehicle brakes.
-      const coast=impact ? (struck?.34*(1-Math.exp(-4*Math.max(0,crashSeconds-.06))):Math.min(2,crashSeconds)*.55) : 0;
+      const slide=coast(v);
       const signal=v.turnSignal&&Math.floor((c.elapsed+crashSeconds)*3)%2===0?(v.turnSignal==='left'?-1:1):0;
-      car(g,x+(struck?motion.nx*jolt:0)+(v.vx||0)*coast,y+(struck?motion.ny*jolt:0)-(v.vy||v.speed||0)*coast,
+      car(g,x+(struck?motion.nx*jolt:0)+(v.vx||0)*slide,y+(struck?motion.ny*jolt:0)-(v.vy||v.speed||0)*slide,
         v.color,face,v.model??(index%3),angle,damage,signal,v.unit?v:null,c.elapsed+crashSeconds);
     }
     if(c.distance<c.lotEnd+height) {

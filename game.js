@@ -9,6 +9,16 @@
   const keys = new Set(), fingers = new Map();
   const minHold = {left:0, right:0};
   const bestKey = 'one-bad-wheel.best-points.v2';
+  const query=new URLSearchParams(location.search);
+  function readNumber(key,max) {
+    const value=query.get(key);
+    if(!/^\d{1,10}$/.test(value)) return null;
+    const number=Number(value);
+    return number<=max ? number : null;
+  }
+  const seed=readNumber('seed',0xffffffff), target=readNumber('target',9999999999);
+  const challenge=seed!==null && target!==null ? {seed,target} : null;
+  let newRecord=false, shareLabel='', resultId=0;
   let best = 0, paused = false, crashMenu = false, impactTime = 0;
   let readingHelp=false;
   let previous = null, idleTime = 0, visibleScore = -1, visibleArea = '';
@@ -34,7 +44,7 @@
   }
   function display() {
     const mode = readingHelp?'help':paused ? 'pause' : Course.state === 'crash' && !crashMenu ? 'impact' : Course.state;
-    PixelDisplay.draw(mode,Course,best,areaName(),needsSteeringHint && Course.elapsed < 3);
+    PixelDisplay.draw(mode,Course,best,areaName(),needsSteeringHint && Course.elapsed < 4,challenge,newRecord,shareLabel);
   }
   function learnedSteering() {
     if (!needsSteeringHint) return;
@@ -62,6 +72,7 @@
     display();
   }
   function saveBest() {
+    newRecord=Course.score>best;
     if (Course.score <= best) return;
     best = Course.score;
     try { localStorage.setItem(bestKey,String(best)); } catch { /* Session-only best. */ }
@@ -78,6 +89,7 @@
     }
     if (Course.lastBonus && Course.lastBonus !== lastBonus) {
       lastBonus = Course.lastBonus;
+      WheelSound.closeCall(lastBonus.multiplier);
       byId('announce').textContent = 'Close call. Plus ' + lastBonus.amount + ' points.';
     }
   }
@@ -93,10 +105,14 @@
     sound.hidden = mode !== 'pause';
     full.hidden = mode !== 'pause' || !document.fullscreenEnabled;
     byId('results').hidden = mode !== 'crash';
+    byId('share').hidden = mode !== 'crash';
     byId('start-text').textContent = {ready:'Tap to start',help:'Back to title',pause:'Resume',crash:'Retry'}[mode];
     byId('card-title').textContent = {ready:'One Bad Wheel',help:'How to play',pause:'Paused',crash:Course.impact?.vehicle?.unit?'Stopped':'Wrecked'}[mode];
     byId('status').textContent = mode === 'crash' ? 'Run finished.' : mode === 'pause' ? 'Run paused.' : '';
-    if(mode==='help') byId('status').textContent='The cart pulls right. Skim traffic and pull away for 25 points. Evade the searchlight to delay reinforcements.';
+    if(mode==='ready' && challenge) byId('status').textContent='Challenge. Beat '+challenge.target+' points on this run.';
+    if(mode==='crash') byId('status').textContent=(newRecord?'New personal best. ':'')+Course.closeCalls+
+      ' close calls.'+(challenge?' Target score '+challenge.target+'.':'');
+    if(mode==='help') byId('status').textContent='The cart pulls right. Skim traffic and pull away for 25 points. Chain passes within five seconds to earn up to 100 each. Evade the searchlight to delay reinforcements.';
     byId('run-distance').textContent = (Course.distanceMetres ?? Math.floor(Course.distance/10)) + ' m';
     byId('run-score').textContent = Course.score + ' points';
     byId('best').textContent = best + ' points';
@@ -109,7 +125,10 @@
     if (Course.state === 'crash' && impactTime < .45) return;
     clearInput();
     if (fresh) {
-      Course.start();
+      Course.start(challenge?.seed);
+      resultId++;
+      newRecord=false;
+      shareLabel='';
       remainder = 0;
       impactTime = 0;
       crashMenu = false;
@@ -133,11 +152,15 @@
     menu('pause');
   }
   function steering() {
-    let left = keys.has('ArrowLeft') || keys.has('KeyA') || Course.elapsed < minHold.left;
-    let right = keys.has('ArrowRight') || keys.has('KeyD') || Course.elapsed < minHold.right;
-    for (const side of fingers.values()) {
-      if (side === 'left') left = true; else right = true;
-    }
+    // During a thumb change the new thumb lands before the old one lifts.
+    // Give the latest touch immediate control, then return to the held side.
+    if(Course.elapsed<minHold.left) return -1;
+    if(Course.elapsed<minHold.right) return 1;
+    let held;
+    for(const side of fingers.values()) held=side;
+    if(held) return held==='left'?-1:1;
+    const left = keys.has('ArrowLeft') || keys.has('KeyA');
+    const right = keys.has('ArrowRight') || keys.has('KeyD');
     return Number(right)-Number(left);
   }
   function frame(now) {
@@ -181,7 +204,6 @@
 
   canvas.addEventListener('pointerdown', event => {
     if (event.button !== 0) return;
-    if (Course.state === 'crash') { begin(true); return; }
     if (paused || Course.state !== 'run') return;
     event.preventDefault();
     learnedSteering();
@@ -240,6 +262,31 @@
     if (event.target === overlay && !readingHelp && !paused && Course.state !== 'run') begin(true);
   });
   byId('retry').addEventListener('click', () => begin(true));
+  byId('share').addEventListener('click', async () => {
+    if(!crashMenu) return;
+    const id=resultId;
+    // A file or localhost copy still produces a link another player can open.
+    const hosted=location.protocol==='https:' && !['localhost','127.0.0.1','[::1]'].includes(location.hostname);
+    const url=hosted ? new URL('.',location.href) :
+      new URL('https://spotless-ai.github.io/one-bad-wheel/');
+    url.searchParams.set('seed',Course.seed);
+    url.searchParams.set('target',Course.score);
+    if(navigator.share) {
+      try {
+        await navigator.share({title:'One Bad Wheel',text:'Can you beat my '+Course.score+' points?',url:url.href});
+        return;
+      } catch(error) { if(error.name==='AbortError' || id!==resultId) return; }
+    }
+    try {
+      await navigator.clipboard.writeText(url.href);
+      if(id!==resultId) return;
+      shareLabel='LINK COPIED';
+      byId('announce').textContent='Challenge link copied.';
+      display();
+    } catch {
+      if(id===resultId) window.prompt('Copy your challenge link',url.href);
+    }
+  });
   byId('pause').addEventListener('click', pause);
   sound.addEventListener('click', () => { WheelSound.toggle(); setSoundLabel(); display(); });
   full.addEventListener('click', async () => {

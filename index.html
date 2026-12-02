@@ -10,7 +10,16 @@
   <meta name="theme-color" content="#1e302f">
   <meta name="description" content="One stubborn caster, a supermarket parking lot, and a street that never ends.">
   <title>One Bad Wheel · Spotless057</title>
-  <link rel="icon" href="data:,">
+  <meta property="og:title" content="One Bad Wheel">
+  <meta property="og:description" content="A runaway shopping cart. One bad caster. How far can you make it?">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="https://spotless-ai.github.io/one-bad-wheel/challenge-card.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A shopping cart dodges a highway patrol car in One Bad Wheel.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/png" href="cart-icon.png">
+  <link rel="apple-touch-icon" href="cart-icon.png">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -28,6 +37,7 @@
       <p id="controls" class="sr-only">Press Space or tap to roll. Steer with the arrow keys or A and D. On a touchscreen, tap or hold the left or right half of the game.</p>
       <p id="results" class="sr-only" hidden>Distance <span id="run-distance"></span>. Score <span id="run-score"></span>. Personal best <span id="best"></span>.</p>
       <button type="button" id="start"><span id="start-text">Start One Bad Wheel</span></button>
+      <button type="button" id="share" hidden>Challenge a friend</button>
       <button type="button" id="help" aria-label="How to play" title="How to play (?)">How to play</button>
       <button type="button" id="retry" hidden>Restart run</button>
       <button type="button" id="sound" title="Toggle sound" aria-pressed="true" hidden>Sound on</button>
@@ -36,10 +46,10 @@
     <span class="sr-only" role="status" id="announce"></span>
     <noscript>Enable JavaScript to play One Bad Wheel.</noscript>
   </main>
-  <script src="course.js?v=crossovers1"></script>
-  <script src="scene.js?v=crossovers1"></script>
-  <script src="sound.js?v=air1"></script>
-  <script src="display.js?v=convoy-hud2"></script>
-  <script src="game.js?v=air1"></script>
+  <script src="course.js?v=streak1"></script>
+  <script src="scene.js?v=aisle2"></script>
+  <script src="sound.js?v=streak1"></script>
+  <script src="display.js?v=streak1"></script>
+  <script src="game.js?v=streak1"></script>
 </body>
 </html>

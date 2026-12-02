@@ -98,8 +98,13 @@ const Course = (() => {
       for (const [side,x,y] of [['west',27,row*78+30],['east',164,row*78+26]]) {
         // Leave the west stalls open through the signed driveway approach.
         if (side==='west' && y>=exitStart) continue;
-        if (reserveCar(x,y)) parked.push({id:'bay-'+side+'-'+row,x,y,facing:'up',model:(row+(side==='east'?1:0))%3,
-          color:colors[(row+(side==='east'?4:8))%6]});
+        // Short banks of parallel bays, with a few vacancies and cars that
+        // parked facing back toward the store. The pull-outs keep their own space.
+        const east=side==='east';
+        if ((east?[4,12,19,27]:[5,13,20,26]).includes(row)) continue;
+        if (reserveCar(x,y)) parked.push({id:'bay-'+side+'-'+row,x,y,
+          facing:(row*3+(east?0:2))%7<2?'down':'up',angle:((row*7+(east?2:4))%5-2)*.014,
+          model:(row+(east?1:0))%3,color:colors[(row+(east?4:8))%6]});
       }
     }
     for (let row=-8; row<30; row++) {
@@ -217,7 +222,7 @@ const Course = (() => {
   }
   function placeCart(state) {
     Object.assign(game,{x:133,velocity:-116,turn:-.84,distance:0,distanceMetres:0,score:0,bonusTotal:0,
-      lastBonus:null,impact:null,elapsed:0,forwardSpeed:initialSpeed,state,phase:'lot',route:null,
+      lastBonus:null,closeCalls:0,impact:null,elapsed:0,forwardSpeed:initialSpeed,state,phase:'lot',route:null,
       crashReason:'',cameraX:132,onService:false,spilledOrange:null,patrol:null,backup:null,air:null,attackingUnit:1});
     game.lotTraffic=layout.departures.map(d=>({...d}));
     for(const car of game.parked) {car.close=false;car.bonusAwarded=false;}
@@ -240,7 +245,8 @@ const Course = (() => {
   }
   function start(seed=Math.floor(Math.random()*4294967296)) {
     placeCart('run');
-    randomState=seed>>>0;
+    game.seed=seed>>>0;
+    randomState=game.seed;
     nextEncounter=-5; wave=0; safeLane=1; streetWaves=false; carNumber=0; freewayPackStart=null;
     laneSpeeds=[-20-random()*8,-22-random()*8,32+random()*7,28+random()*7];
     laneSpeeds.push(laneSpeeds[2],-22-random()*8,-22-random()*8);
@@ -479,8 +485,13 @@ const Course = (() => {
       if(clearance<=4) car.close=true;
       if(car.close && clearance>5) {
         car.bonusAwarded=true;
-        game.bonusTotal+=25;
-        game.lastBonus={amount:25,time:game.elapsed,x:game.x,y:game.distance,vehicleId:car.id};
+        const last=game.lastBonus;
+        const multiplier=last && game.elapsed-last.time<=5 ? Math.min(4,last.multiplier+1) : 1;
+        const amount=25*multiplier;
+        game.closeCalls++;
+        game.bonusTotal+=amount;
+        game.score=game.distanceMetres+game.bonusTotal;
+        game.lastBonus={amount,multiplier,time:game.elapsed,x:game.x,y:game.distance,vehicleId:car.id};
       }
     }
   }

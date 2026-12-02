@@ -92,7 +92,7 @@ const PixelDisplay = (() => {
   }
   function centeredTarget(id,y,w,h) { target(id,(screen.width-w)/2,y,w,h); }
 
-  function title() {
+  function title(challenge) {
     const w=screen.width, h=screen.height;
     const topSize=Math.max(2,Math.min(5,Math.floor((w-36)/42)));
     const lowerSize=Math.max(3,Math.min(6,Math.floor((w-31)/34)));
@@ -103,6 +103,7 @@ const PixelDisplay = (() => {
     print('BAD',firstX+measure('ONE ',topSize,true)+topSize,y,red,topSize,true,.29);
     centered('WHEEL',y+8*topSize,bone,lowerSize,true,.29);
     centered('TAP TO START',y+height+14,bone,1,false,0);
+    if(challenge) centered('BEAT '+challenge.target+' PTS',y+height+29,'#ffd36b',1);
     target('start',0,0,w,h);
     const hit=Math.max(23,Math.ceil(44/scaleX));
     print('?',w-safe.right-hit/2-5,safe.top+8,active('help')?red:bone,2,true,0);
@@ -114,8 +115,9 @@ const PixelDisplay = (() => {
     centered('THE CART PULLS RIGHT',y+25,silver,1);
     centered('TAP OR HOLD EITHER SIDE',y+42,bone,1);
     centered('OR STEER WITH A/D OR ARROWS',y+54,bone,1);
-    centered('SKIM TRAFFIC FOR +25',y+73,silver,1);
-    centered('EVADE THE SEARCHLIGHT',y+85,silver,1);
+    centered('CLOSE CALL +25',y+70,'#ffd36b',1);
+    centered('CHAIN IN 5 SEC FOR UP TO X4',y+82,silver,1);
+    centered('EVADE THE SEARCHLIGHT',y+96,silver,1);
     centered('BACK',y+116,active('start')?red:bone,1,true);
     centeredTarget('start',y+105,80,Math.max(26,Math.ceil(44/scaleY)));
   }
@@ -139,6 +141,14 @@ const PixelDisplay = (() => {
     letters(caption,0,0,bone,1,false,0);
     g.restore();
     print(str,scoreX,y,red,size,true,.40);
+    if(mode==='run' && course.lastBonus) {
+      const left=1-(course.elapsed-course.lastBonus.time)/5;
+      if(left>0) {
+        const width=Math.min(31,measure(str,size,true));
+        g.fillStyle='#33393a'; g.fillRect(right-space-width-2,y+17,width,2);
+        g.fillStyle='#edbf58'; g.fillRect(right-space-width-2,y+17,Math.ceil(width*left),1);
+      }
+    }
     if (hasPause) {
       const x=right-8;
       g.fillStyle=ink; g.fillRect(x-1,y+2,5,10); g.fillRect(x+5,y+2,5,10);
@@ -150,7 +160,7 @@ const PixelDisplay = (() => {
   }
   function bonus(course,age) {
     const event=course.lastBonus, w=screen.width, h=screen.height;
-    const text='+'+event.amount;
+    const text='+'+event.amount+(event.multiplier>1?' X'+event.multiplier:'');
     const offset=(event.x-course.cameraX)*w/world.width;
     const x=Math.max(6,Math.min(w-measure(text,1,true)-6,w/2+offset+7));
     const y=h*.70-20-(reduced.matches?0:age*14);
@@ -159,13 +169,26 @@ const PixelDisplay = (() => {
     print(text,x,y,age<.18?'#fff497':'#ffd33f',1,true,.3);
     g.restore();
   }
-  function afterRun(course,best) {
-    const h=screen.height, size=screen.width>250?3:2, y=Math.round(h*.29);
+  function afterRun(course,best,challenge,newRecord,shareLabel) {
+    const h=screen.height, size=screen.width>250?3:2;
+    const pitch=Math.max(20,Math.ceil(44/scaleY));
+    const actionY=h-safe.bottom-pitch*2-3;
+    const y=Math.max(safe.top+2,Math.min(Math.round(h*.26),actionY-size*7-55));
     centered(course.impact?.vehicle?.unit?'STOPPED':'WRECKED',y,bone,size,true,.35);
     centered(course.score+' PTS',y+size*7+10,red,2,true,.37);
-    centered('BEST '+best,y+size*7+31,silver,1);
-    centered(touch.matches?'TAP TO RETRY':'SPACE TO RETRY',y+size*7+50,bone,1);
+    const record=newRecord?'NEW BEST':'BEST '+best;
+    centered(record,y+size*7+29,newRecord?'#ffd36b':silver,1);
+    const calls=course.closeCalls;
+    centered(course.distanceMetres+' M / '+calls+(calls===1?' CLOSE CALL':' CLOSE CALLS'),y+size*7+41,bone,1);
+    if(challenge) {
+      const delta=course.score-challenge.target;
+      centered(delta===0?'TARGET TIED':delta>0?'TARGET BEATEN BY '+delta:Math.abs(delta)+' SHORT OF TARGET',
+        y+size*7+53,'#ffd36b',1);
+    }
+    centered(touch.matches?'TAP TO RETRY':'SPACE TO RETRY',actionY+(pitch-7)/2,bone,1,true);
+    centered(shareLabel || 'CHALLENGE A FRIEND',actionY+pitch+(pitch-7)/2,active('share')?bone:silver,1);
     target('start',0,0,screen.width,screen.height);
+    centeredTarget('share',actionY+pitch,132,pitch);
   }
   function pause() {
     const h=screen.height, y=Math.max(safe.top+13,Math.round(h*.5)-51);
@@ -188,7 +211,7 @@ const PixelDisplay = (() => {
     for (const side of Object.keys(safe)) safe[side]=Math.ceil((parseFloat(style.getPropertyValue('--safe-'+side))||0)/(side==='top'||side==='bottom'?scaleY:scaleX));
     lastKey='';
   }
-  function draw(mode,course,best,areaName,steeringHint) {
+  function draw(mode,course,best,areaName,steeringHint,challenge,newRecord,shareLabel) {
     const age=course.lastBonus ? course.elapsed-course.lastBonus.time : Infinity;
     const showBonus=mode==='run' && age>=0 && age<1.15;
     let dispatch='';
@@ -196,7 +219,8 @@ const PixelDisplay = (() => {
       if(course.elapsed-course.air.taggedAt<1.35) dispatch='SPOTTED';
       else if(course.elapsed-course.air.start<2.4) dispatch='AIR SUPPORT';
     }
-    const key=[mode,course.score,areaName,best,steeringHint,showBonus?Math.floor(age*30):-1,hover,document.activeElement?.id,
+    const key=[mode,course.score,areaName,best,steeringHint,newRecord,shareLabel,challenge?.target,
+      mode==='run' && age<=5?Math.floor(age*(showBonus?30:8)):-1,hover,document.activeElement?.id,
       buttons.sound.getAttribute('aria-pressed'),deniedFull,document.fullscreenElement!==null,touch.matches,dispatch].join('|');
     if(key===lastKey) return;
     lastKey=key;
@@ -205,9 +229,9 @@ const PixelDisplay = (() => {
       g.fillStyle=mode==='help'?'#101819bb':mode==='ready'?'#10181950':'#10181940';
       g.fillRect(0,0,screen.width,screen.height);
     }
-    if(mode==='ready') title();
+    if(mode==='ready') title(challenge);
     else if(mode==='help') instructions();
-    else if(mode==='crash') afterRun(course,best);
+    else if(mode==='crash') afterRun(course,best,challenge,newRecord,shareLabel);
     else if(mode==='pause') pause();
     else {
       instruments(mode,course,areaName);
