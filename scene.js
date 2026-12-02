@@ -262,33 +262,39 @@ const Scene = (() => {
     g.restore();
   }
 
-  function tree(g, x, y, seed) {
-    const warm = hash(seed) % 3 === 0;
-    const shade = warm ? '#414e44' : '#394d48';
-    const leaf = warm ? '#657050' : '#566e5a';
-    const light = warm ? '#919264' : '#849677';
-    // A single stepped canopy and its offset shadow read at the scale of the cars.
-    bevel(g, x - 8, y - 5, 24, 20, 6, '#506455');
-    ink(g, x + 2, y + 6, 3, 6, '#545e4e');
-    bevel(g, x - 12, y - 11, 24, 21, 6, shade);
-    bevel(g, x - 13, y - 10, 22, 17, 5, leaf);
-    bevel(g, x - 9, y - 13, 15, 14, 4, leaf);
-    bevel(g, x - 11, y - 8, 9, 8, 2, light);
-    bevel(g, x - 6, y - 12, 9, 8, 2, light);
-    ink(g, x - 7, y - 10, 3, 1, '#91a185');
-    const lean=hash(seed,8)%6-3;
-    bevel(g,x+lean+3,y-10,9,8,3,leaf);
-    trace(g,x+lean-8,y-5,x+lean-4,y-7,light);
-    ink(g,x+lean-2,y-5,3,2,light);
-    ink(g, x - 2, y + 2, 4, 1, shade);
-    ink(g, x + 5, y - 2, 2, 1, shade);
-    const crown=mix(leaf,light,.45);
-    for(let i=0;i<5;i++) {
-      const n=hash(seed,i+31),cx=x-9+n%15,cy=y-8+(n>>>9)%13;
-      bevel(g,cx,cy,4+(n>>>6)%3,4,1,cy<y?crown:leaf);
-      ink(g,cx+1,cy,2,1,cy<y?light:crown);
-      ink(g,cx+3,cy+3,2,1,cy<y?leaf:shade);
+  // Native two-pixel foliage clusters. Keep the outer contour, branch gaps
+  // and sunlit crown together when the tree casts its shadow across a verge.
+  const crowns=[
+    ['.....mm.......','...mhhmm.mm...','..mhhhmmhmmm..','.mhhmmlhhhmm..',
+     'mhhmmlmhhmmmg.','.mmlgmmmmmggg.','mmllmhhmmggmgg','mllmmhhmmgmmgg',
+     '.mmgmmmlgmmmgd','..ggmmllggmggd','..ggggmggggdd.','....dgggddgd..','.....dd..dd...'],
+    ['.....lm....','....mhlm...','...mhhmm...','...mhmlmg..','..lmmlmmg..',
+     '..mmlmmmg..','.mhmmlmmgg.','.lmmmlmmgd.','..mmlmmggd.',
+     '..gmlmggd..','...ggmggd..','...dggdd...','....dd.....'],
+    ['...mm.........','..mhlmm..lm...','.mhhmlmmhhlm..','mhhmlmghhhmmm.',
+     'mmlmmgmmmmlmgg','.mgggmlmmlmmgd','...gmmhlmmmggd','..mhlmmmgmmgd.',
+     '..mmlggmgmgd..','...ggggggdd...','....ddggdd....','......dd......']
+  ];
+  function tree(g,x,y,seed) {
+    const n=hash(seed),rows=crowns[n%crowns.length];
+    const warm=(n>>>8)%3===0;
+    const colors=warm?{d:'#424e43',g:'#56624b',m:'#687550',l:'#83905f',h:'#999c70'}:
+      {d:'#394d47',g:'#4c6555',m:'#607b61',l:'#7d9273',h:'#96a585'};
+    const xx=x-rows[0].length,yy=y-rows.length-1;
+    function crown(shadow) {
+      for(let r=0;r<rows.length;r++) {
+        const row=rows[r];
+        for(let i=0;i<row.length;) {
+          const tone=row[i],start=i++;
+          while(i<row.length && (shadow?row[i]!=='.' && tone!=='.':row[i]===tone)) i++;
+          if(tone!=='.') ink(g,xx+start*2+(shadow?5:0),yy+r*2+(shadow?5:0),(i-start)*2,2,
+            shadow?'#20382f':colors[tone]);
+        }
+      }
     }
+    g.save();g.globalAlpha=.29;crown(true);g.restore();
+    ink(g,x-1,y+5,3,9,'#5b5949');ink(g,x-1,y+8,1,6,'#918670');
+    crown(false);
   }
 
   function arrow(g, x, y, dx, dy, color) {
@@ -518,6 +524,27 @@ const Scene = (() => {
     return Math.round(existing);
   }
 
+  const trackStart=15120, points=15620, sidingEnd=16260;
+  function trackX(y) {
+    // The railway takes a long curve around the entire Foundry Road junction.
+    return 126+Math.round(146*eased((y-17200)/1500)*eased((23900-y)/1400));
+  }
+  function rails(g,x,py,y) {
+    if(y%8<2) ink(g,x-3,py,20,1,y%8===0?'#766e60':'#635e53');
+    for(const rail of [x,x+12]) {
+      ink(g,rail,py,2,1,'#716958'); ink(g,rail,py,1,1,y%132<2?'#7c7e72':'#acae9f');
+    }
+  }
+  function trackBed(g,y,py) {
+    const x=trackX(y),spur=y>points && y<=sidingEnd;
+    const offset=spur?Math.round(33*eased((y-points)/240)):0;
+    ink(g,x-6,py,26+offset,1,'#817f71');
+    const stone=hash(y,91);
+    ink(g,x-7+stone%4,py,3,1,'#747769');
+    ink(g,x-4+(stone>>>8)%(22+offset),py,2,1,'#939082');
+    if(offset>1) rails(g,x+offset,py,y);
+    rails(g,x,py,y);
+  }
   function highwayRow(g,c,t,py,roads) {
     const y=t.far-py;
     const opening=eased((y-c.freewayStart)/(c.freewayEnd-c.freewayStart));
@@ -621,19 +648,7 @@ const Scene = (() => {
       } else if(y%52===0 || y%52>34) ink(g,Math.round((east+west)*.5),py,2,1,'#c5c6ac');
     }
     if(beyond>0 && c.route==='market') {
-      // The sidings come in alongside the east shoulder as the river bends away.
-      const ballast=right+16+Math.round(270*(1-beyond)*(1-beyond)+5*Math.sin(y/168));
-      ink(g,ballast-3,py,25,1,'#847f70');
-      const stone=hash(y,91);
-      ink(g,ballast-3+stone%23,py,2,1,stone%2?'#939080':'#777367');
-      if(y%8<2) {
-        ink(g,ballast,py,18,1,y%8===0?'#736a5b':'#625b50');
-        ink(g,ballast+2,py,4,1,'#5e5d54');ink(g,ballast+13,py,4,1,'#5e5d54');
-      }
-      for(const rail of [ballast+3,ballast+14]) {
-        ink(g,rail,py,3,1,'#7d7060');ink(g,rail,py,1,1,'#b0afa2');
-        if(y%132<4) ink(g,rail+1,py,2,1,'#595c56');
-      }
+      if(y>=trackStart) trackBed(g,y,py);
       if(beyond>.6) {
         const fence=right+eastWidth+3;
         ink(g,fence,py,1,1,'#69746b');if(y%33<2) ink(g,fence-1,py,3,1,'#8a9182');
@@ -702,77 +717,65 @@ const Scene = (() => {
   function latePlaces(g,c,t) {
     if(t.far<LATE_DISTRICT-125 || !c.route) return;
     const sy=y=>t.far-y;
-    // Sample the whole footprint, including the approach curve and painted shoulder.
-    const vergeAt=(wy)=>Math.max(...[-100,-50,0,50,100].map(d=>c.roads(wy+d).at(-1).right));
-    const median=c.roads(LATE_DISTRICT)[1].left-8;
-    const river=c.route==='river';
-    // Cross-braced girders on the freight viaduct, pale guards at the floodgates.
-    for(let i=Math.floor((t.near-LATE_DISTRICT-200)/137);i<=Math.ceil((t.far-LATE_DISTRICT+130)/137);i++) {
-      if(i<0) continue;
-      const wy=LATE_DISTRICT+82+i*137,y=sy(wy),right=vergeAt(wy);
-      if(river) {
-        const bank=highwayBank(c,wy,right);
-        for(let k=0;k<8;k++) {
-          const n=hash(i,k),x=bank-1+n%6,yy=y+k*3;
-          ink(g,x,yy,1,4,'#879272'); ink(g,x+1,yy-1,1,3,'#b0ac80');
+    const visible=(wy,radius)=>wy>t.near-radius && wy<t.far+radius;
+    if(c.route==='market') {
+      // A single freight house serves the blind end of the siding.
+      if(visible(sidingEnd,110)) {
+        const y=sy(sidingEnd), x=trackX(sidingEnd)+53;
+        ink(g,x,y-39,86,101,'#828475');
+        ink(g,x-3,y-12,9,66,'#b0aa94');ink(g,x-3,y-12,1,66,'#d0c6aa');
+        brickShed(g,x+7,y-20,7);
+        for(let step=0;step<4;step++) ink(g,x-3+step,y+54+step*2,9-step,2,'#9c9984');
+      }
+      // Wheel stops at the two stub ends. The through line runs clear.
+      for(const wy of [trackStart,sidingEnd]) {
+        if(!visible(wy,14)) continue;
+        const x=trackX(wy)+(wy===sidingEnd?33:0), y=sy(wy), dir=wy===sidingEnd?1:-1;
+        for(const xx of [x,x+12]) {
+          trace(g,xx,y+dir*8,xx+2,y,'#555b53');
+          ink(g,xx,y-1,3,3,'#65675a');
         }
-        if(i%3===1) {
-          const x=bank+13;
-          ink(g,x+1,y+3,5,2,'#526f71'); ink(g,x,y,3,4,'#aa7760');ink(g,x+1,y-1,1,2,'#d9b17d');
-          ink(g,x-3,y+7,7,1,'#718f88');
-        }
-        ink(g,median-4,y,7,7,'#798e89'); ink(g,median-4,y,7,2,'#aebbae');
-        ink(g,median-5,y+4,9,2,'#586e6b');
-      } else {
-        ink(g,median-5,y+2,10,10,'#5a6057'); ink(g,median-6,y-3,11,11,'#89705e');
-        ink(g,median-6,y-3,11,2,'#b39779');ink(g,median-2,y-2,3,10,'#5d5e52');
-        ink(g,median-5,y,1,1,'#bfac88');ink(g,median+3,y+4,1,1,'#bfac88');
+        ink(g,x-3,y-2,20,3,'#665e50');ink(g,x-3,y-3,20,1,'#a39376');
+      }
+      if(visible(points+48,18)) {
+        const x=trackX(points+48)+24,y=sy(points+48);
+        ink(g,x-8,y+1,10,1,'#6d7268');ink(g,x,y,4,4,'#454f49');
+        trace(g,x+2,y,x+5,y-5,'#677367');ink(g,x+4,y-6,3,2,'#b3a387');
+      }
+      return;
+    }
+    // Reeds follow the waterline. Landmarks occur at specific places on the bank.
+    for(let patch=Math.floor((t.near-175)/207);patch<=Math.ceil((t.far+48)/207);patch++) {
+      const seed=hash(patch,64),wy=patch*207+seed%125;
+      if(wy<LATE_DISTRICT) continue;
+      for(let k=0;k<4+(seed%6);k++) {
+        const n=hash(patch,k), reedY=wy+n%31, y=sy(reedY);
+        const right=c.roads(reedY).at(-1).right, x=highwayBank(c,reedY,right)+(n>>>6)%4;
+        const h=3+(n>>>10)%4;
+        trace(g,x,y,x+(n%3)-1,y-h,'#829077');ink(g,x+(n%3)-1,y-h,1,2,'#a4a17e');
       }
     }
-    for(let block=Math.floor((t.near-LATE_DISTRICT-170)/534);block<=Math.ceil((t.far-LATE_DISTRICT+170)/534);block++) {
-      if(block<0) continue;
-      const wy=LATE_DISTRICT+156+block*534+(hash(block,9)%79),y=sy(wy),style=hash(block,43)%6,right=vergeAt(wy);
-      if(river) {
-        const bank=highwayBank(c,wy,right),x=Math.round(bank+4);
-        if(style===0) {
-          // A pumping station feeds two screened culverts through the levee.
-          ink(g,right+7,y+7,x-right+31,11,'#9b9980');
-          ink(g,x-4,y-20,41,43,'#717e71');ink(g,x-1,y-19,34,38,'#a3a38a');
-          bevel(g,x+2,y-17,27,27,2,'#82998d'); ink(g,x+3,y-16,23,2,'#b6bba4');
-          hvac(g,x+5,y-12,17);
-          for(let pipe=0;pipe<2;pipe++) {
-            const xx=x+33,yy=y-10+pipe*17;
-            ink(g,xx,yy+2,15,5,'#5e7978');
-            ink(g,xx,yy,14,5,'#82968a');ink(g,xx+2,yy,10,1,'#b5b6a1');
-            ink(g,xx+12,yy-1,3,7,'#566f6c');ink(g,xx+17,yy+3,9,1,'#99aaa0');
-          }
-        } else if(style===2) {
-          // Weathered sluice gates step out from the bank.
-          for(let gate=0;gate<3;gate++) {
-            const xx=x+2+gate*13;
-            ink(g,xx,y-5,4,24,'#8c9a88');ink(g,xx,y-5,4,2,'#bcbca2');
-            ink(g,xx+4,y-1,9,8,'#657c77');
-            for(let slat=0;slat<3;slat++) ink(g,xx+5,y+slat*3,7,1,'#99a396');
-          }
+    for(const wy of [15340,21850]) {
+      if(!visible(wy,65)) continue;
+      const y=sy(wy),right=Math.ceil(Math.max(...[-48,0,48].map(d=>c.roads(wy+d).at(-1).right)));
+      const x=highwayBank(c,wy,right)+4;
+      if(wy===15340) {
+        ink(g,right+7,y+7,x-right+31,11,'#9b9980');
+        ink(g,x-4,y-20,41,43,'#717e71');ink(g,x-1,y-19,34,38,'#a3a38a');
+        bevel(g,x+2,y-17,27,27,2,'#82998d');ink(g,x+3,y-16,23,2,'#b6bba4');
+        hvac(g,x+5,y-12,17);
+        for(let pipe=0;pipe<2;pipe++) {
+          const xx=x+33,yy=y-10+pipe*17;
+          ink(g,xx,yy+2,15,5,'#5e7978');ink(g,xx,yy,14,5,'#82968a');
+          ink(g,xx+2,yy,10,1,'#b5b6a1');ink(g,xx+12,yy-1,3,7,'#566f6c');
+          ink(g,xx+17,yy+3,9,1,'#99aaa0');
         }
       } else {
-        const x=right+56+Math.round(190*(1-eased((wy-LATE_DISTRICT)/490)));
-        if(style===0||style===3) {
-          ink(g,x-9,y-34,104,101,'#797b6c');
-          brickShed(g,x+5,y-24,block);
-          for(let crate=0;crate<3;crate++) {
-            const xx=x+7+crate*11;ink(g,xx+1,y+42,10,9,'#716756');
-            ink(g,xx,y+40,9,9,'#ad936f');trace(g,xx,y+41,xx+7,y+47,'#89765c');
-          }
-        } else if(style===1||style===4) {
-          // A short run of weathered freight wagons on the siding.
-          const rail=right+25+Math.round(270*(1-eased((wy-LATE_DISTRICT)/640))**2+5*Math.sin(wy/168));
-          for(let wagon=0;wagon<2;wagon++) {
-            const yy=y+wagon*41;
-            bevel(g,rail-9,yy,19,36,2,'#504f45');bevel(g,rail-8,yy-1,17,33,2,'#94735f');
-            for(let rib=0;rib<6;rib++) ink(g,rail-6,yy+2+rib*5,13,1,'#af8d71');
-            ink(g,rail-1,yy+33,2,6,'#4e554e');
-          }
+        for(let gate=0;gate<3;gate++) {
+          const xx=x+2+gate*13;
+          ink(g,xx,y-5,4,24,'#8c9a88');ink(g,xx,y-5,4,2,'#bcbca2');
+          ink(g,xx+4,y-1,9,8,'#657c77');
+          for(let slat=0;slat<3;slat++) ink(g,xx+5,y+slat*3,7,1,'#99a396');
         }
       }
     }
@@ -816,9 +819,11 @@ const Scene = (() => {
       const roads=c.roads(wy),left=Math.round(roads[0].left),right=Math.round(roads[roads.length-1].right);
       const y=sy(wy),dy=k%2===0?0:14;
       const setback=wy>12010 && wy<14530?34:0;
-      lightMast(g,left-12-setback,y,1); lightMast(g,right+12+setback,y+dy,-1);
+      lightMast(g,left-12-setback,y,1);
+      // The east shoulder narrows to a parapet at the river. That side's
+      // masts stop at the bridge approach.
+      if(c.route!=='river' || wy<LATE_DISTRICT) lightMast(g,right+12+setback,y+dy,-1);
       grate(g,left-8,y+15,4,12); grate(g,right+5,y+dy+15,4,12);
-      if(k%4===1) gantry(g,right+6+setback,y+82,false);
       if(k%4===3) tree(g,left-54,y-57,k+6);
       if(k%5===0) {
         const bank=highwayBank(c,wy,right);
@@ -914,29 +919,28 @@ const Scene = (() => {
       }
     }
     const forkEnd=c.forkEnd;
-    // The block between the market frontage and the levee has a single
-    // fenced half-court. Repairs in the asphalt follow its original key.
-    const courtY=sy(5750);
-    if(courtY>-100 && courtY<TILE+20) {
-      const x=-90,y=courtY;
-      ink(g,x-12,y+65,14,12,'#959481');
-      ink(g,x-8,y+65,1,12,'#777c72');
-      ink(g,x+3,y+4,78,85,'#4a544c'); ink(g,x,y,78,85,'#74756a');
-      ink(g,x+3,y+3,72,78,'#585c5b');
-      ink(g,x+9,y+8,60,1,'#b1ab90'); ink(g,x+9,y+8,1,65,'#a6a58e');
-      ink(g,x+68,y+8,1,65,'#aba994'); ink(g,x+9,y+72,60,1,'#aca992');
-      ink(g,x+29,y+9,20,24,'#8a6658');
-      for(const xx of [28,49]) ink(g,x+xx,y+9,1,25,'#c2b898');
-      trace(g,x+28,y+34,x+33,y+40,'#bcb198'); ink(g,x+34,y+40,10,1,'#bcb198');
-      trace(g,x+44,y+40,x+49,y+34,'#bcb198');
-      ink(g,x+38,y+3,2,11,'#323d3e'); ink(g,x+31,y+10,16,2,'#c6c1a7');
-      bevel(g,x+36,y+12,6,5,1,'#b97653');ink(g,x+37,y+13,4,2,'#4d5350');
-      for(let p=0;p<78;p+=13) ink(g,x+p,y-1,2,5,'#4d5b55');
-      ink(g,x,y,78,1,'#9aa599'); surfaceWear(g,x+60,y+51,6);
+    // A worn shortcut crosses the green between the lunch counter and the levee.
+    const greenY=sy(5750);
+    if(greenY>-108 && greenY<TILE+26) {
+      const x=-64,y=greenY+39;
+      for(let r=0;r<10;r++) ink(g,x+7+Math.round(r*.45),y+5+r,9,1,'#969780');
+      for(let x=-102;x<27;x++) {
+        const u=(x+102)/128;
+        const y=greenY+Math.round(63-46*eased(u)+4*Math.sin(u*7));
+        const grit=hash(x,11);
+        ink(g,x,y,1,8,'#818671');ink(g,x,y+1,1,5,'#a09c83');
+        if(grit%7===0) ink(g,x,y+2+(grit>>>4)%3,2,1,'#91947c');
+      }
+      bevel(g,x-3,y-6,27,13,3,'#898b76');
+      for(const foot of [x+3,x+17]) ink(g,foot,y-3,2,8,'#49594e');
+      ink(g,x,y-5,22,3,'#5f5647');ink(g,x,y-5,22,1,'#b39d7f');
+      ink(g,x+1,y,21,3,'#927b60');ink(g,x+1,y,21,1,'#b59e7d');
+      tree(g,-58,greenY+11,33);tree(g,-38,greenY+16,41);
+      tree(g,1,greenY+76,23);
     }
     const blockY=sy(5820);
     if(blockY>-190 && blockY<TILE+20) {
-      // Across from the court: a corner lunch counter, back steps and a service alley.
+      // The lunch counter faces the green across Millhaven.
       const x=-375,y=blockY;
       ink(g,x-4,y-4,107,177,'#939184');
       building(g,x,y,88,67,83,'LUNCH');

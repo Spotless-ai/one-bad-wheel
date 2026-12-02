@@ -7,7 +7,7 @@ const WheelSound = (() => {
   let ctx, master, tire, air, traffic, engine, engineLevel, pan, siren, sirenLevel, backupSiren, backupLevel;
   let nextMix = 0, nextSeam = 0;
   let catches = [], strikes = {};
-  let rotor, passSound;
+  let rotor, passSound, caster, casterLevel, sirenPan, backupPan;
 
   function clip(seconds, sample) {
     const buffer = ctx.createBuffer(1,Math.ceil(seconds*ctx.sampleRate),ctx.sampleRate);
@@ -23,6 +23,28 @@ const WheelSound = (() => {
     src.connect(filter).connect(gain).connect(dest);
     src.start(0,Math.random()*noise.duration);
     return {level:gain.gain,frequency:filter.frequency};
+  }
+  function stereo(dest) {
+    const node=ctx.createStereoPanner?ctx.createStereoPanner():ctx.createGain();
+    node.connect(dest);
+    return node;
+  }
+  function makeCaster() {
+    // Four uneven rotations in one loop. The dry rub is strongest when the
+    // caster trails across the direction of travel during a left correction.
+    const duration=.83;
+    let grain=0;
+    const buffer=clip(duration,t=>{
+      grain+=.23*(Math.random()*2-1-grain);
+      const phase=t/duration*4, lap=Math.floor(phase), u=phase-lap;
+      const rub=Math.sin(Math.PI*u)**4;
+      const knock=Math.max(0,u-.69)*duration/4;
+      return grain*rub*(lap%3===0?.85:.55)
+        + Math.sin(knock*2*Math.PI*217)*Math.exp(-knock*145)*.15;
+    });
+    caster=ctx.createBufferSource();caster.buffer=buffer;caster.loop=true;
+    casterLevel=ctx.createGain();casterLevel.gain.value=0;
+    caster.connect(casterLevel).connect(master);caster.start();
   }
   function makeStrike(kind) {
     let smooth=0, previous=0;
@@ -48,7 +70,7 @@ const WheelSound = (() => {
     const Engine=window.AudioContext || window.webkitAudioContext;
     if (!Engine) return false;
     ctx=new Engine();
-    master=ctx.createGain(); master.gain.value=.42;
+    master=ctx.createGain(); master.gain.value=.70;
     const compressor=ctx.createDynamicsCompressor();
     compressor.threshold.value=-15; compressor.ratio.value=2.6;
     master.connect(compressor).connect(ctx.destination);
@@ -59,21 +81,24 @@ const WheelSound = (() => {
     blades.gain.value=.58;blades.connect(master);beat.frequency.value=13;depth.gain.value=.40;
     beat.connect(depth).connect(blades.gain);beat.start();
     rotor=noiseVoice(noise,'lowpass',420,1.1,blades);
-    pan=ctx.createStereoPanner?ctx.createStereoPanner():ctx.createGain();
-    pan.connect(master);
+    makeCaster();
+    pan=stereo(master);
     traffic=noiseVoice(noise,'lowpass',850,.56,pan);
-    engine=ctx.createOscillator(); engine.type='sine'; engine.frequency.value=64;
+    engine=ctx.createOscillator();
+    engine.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(6),new Float32Array([0,.65,.34,.16,.07,.03])));
+    engine.frequency.value=71;
     engineLevel=ctx.createGain(); engineLevel.gain.value=0;
     engine.connect(engineLevel).connect(pan); engine.start();
     siren=ctx.createOscillator(); siren.type='triangle';sirenLevel=ctx.createGain();
-    sirenLevel.gain.value=0;siren.connect(sirenLevel).connect(master);siren.start();
+    sirenPan=stereo(master);backupPan=stereo(master);
+    sirenLevel.gain.value=0;siren.connect(sirenLevel).connect(sirenPan);siren.start();
     backupSiren=ctx.createOscillator();backupSiren.type='sine';
     backupLevel=ctx.createGain();backupLevel.gain.value=0;
-    backupSiren.connect(backupLevel).connect(master);backupSiren.start();
-    catches=Array.from({length:4},(_,i) => clip(.085,t => {
-      const envelope=Math.exp(-t*(70+i*8))*Math.min(1,t/.002);
-      return ((Math.random()*2-1)*.16+Math.sin(t*2*Math.PI*(670+i*83))*.17
-        + Math.sin(t*2*Math.PI*(1130+i*19))*.09)*envelope;
+    backupSiren.connect(backupLevel).connect(backupPan);backupSiren.start();
+    catches=Array.from({length:4},(_,i) => clip(.14,t => {
+      const attack=Math.min(1,t/.003),hub=Math.sin(t*2*Math.PI*(155+8*i))*Math.exp(-t*78);
+      const wire=Math.max(0,t-.021-i*.002);
+      return attack*.48*hub+Math.sin(wire*2*Math.PI*(405+23*i))*Math.exp(-wire*60)*.18;
     }));
     // A short rush of air, followed by two wire-basket taps as the vehicle clears.
     let wash=0;
@@ -85,6 +110,13 @@ const WheelSound = (() => {
         + Math.sin(2*Math.PI*1152*echo)*Math.exp(-echo*64)*.12;
     });
     strikes={car:makeStrike('car'),curb:makeStrike('curb')};
+    let grit=0,previousGrit=0;
+    strikes.scrape=clip(.38,t=>{
+      previousGrit=grit;grit+=.18*(Math.random()*2-1-grit);
+      const pressure=Math.sin(Math.PI*t/.38)**1.7;
+      const chatter=.6+.4*Math.cos(2*Math.PI*(31*t-20*t*t));
+      return pressure*chatter*(grit*.82+(grit-previousGrit)*.9);
+    });
     return true;
   }
   function play(buffer,volume,rate=1) {
@@ -100,12 +132,12 @@ const WheelSound = (() => {
     try {
       if(!ctx && !init()) return;
       if(ctx.state!=='running') ctx.resume().catch(() => {});
-      master.gain.setTargetAtTime(.42,ctx.currentTime,.025);
+      master.gain.setTargetAtTime(.70,ctx.currentTime,.025);
     } catch { /* The game also runs on devices without audio output. */ }
   }
   function silence() {
     if(!ctx || !engineLevel) return;
-    for(const param of [tire.level,air.level,rotor.level,traffic.level,engineLevel.gain,sirenLevel.gain,backupLevel.gain])
+    for(const param of [tire.level,air.level,rotor.level,casterLevel.gain,traffic.level,engineLevel.gain,sirenLevel.gain,backupLevel.gain])
       param.setTargetAtTime(0,ctx.currentTime,.026);
     nextMix=0;
   }
@@ -120,7 +152,7 @@ const WheelSound = (() => {
     const now=ctx.currentTime;
     nextMix=now+.045;
     const overhead=c.air?Math.max(0,1-Math.hypot(c.air.x-c.x,c.air.lead)/400):0;
-    rotor.level.setTargetAtTime(.94*overhead,now,.20);
+    rotor.level.setTargetAtTime(.56*overhead,now,.20);
     const p=c.patrol, audible=p?.lights;
     const proximity=audible?Math.max(0,1-Math.hypot(p.x-c.x,p.y-c.distance)/430):0;
     const blocking=p?.phase==='intercept' || p?.phase==='brake' || p?.phase==='flank' || p?.phase==='pit';
@@ -128,6 +160,7 @@ const WheelSound = (() => {
       const age=c.elapsed-p.trigger;
       const sweep=blocking?Math.sin(age*7.6):Math.sin(age*2.7);
       siren.frequency.setTargetAtTime(590+205*sweep,now,.08);
+      if(sirenPan.pan) sirenPan.pan.setTargetAtTime(Math.tanh((p.x-c.x)/98)*.7,now,.12);
     }
     sirenLevel.gain.setTargetAtTime((blocking?.072:.044)*proximity,now,.12);
     const b=c.backup;
@@ -135,32 +168,46 @@ const WheelSound = (() => {
     if(b) {
       const rate=b.phase==='flank' || b.phase==='pit'?8.6:3.6;
       backupSiren.frequency.setTargetAtTime(720+185*Math.sin((c.elapsed-b.trigger)*rate),now,.07);
+      if(backupPan.pan) backupPan.pan.setTargetAtTime(Math.tanh((b.x-c.x)/98)*.7,now,.12);
     }
     backupLevel.gain.setTargetAtTime(.048*Math.max(0,1-distance/550),now,.12);
-    const speed=Math.min(1,c.forwardSpeed/165), skid=Math.min(1,Math.abs(c.velocity)/165);
-    tire.level.setTargetAtTime(.23+speed*.22,now,.07);
-    tire.frequency.setTargetAtTime(290+speed*240+skid*110,now,.10);
-    air.level.setTargetAtTime(.019+skid*.027+(c.route==='river'?.019:0),now,.18);
-    let presence=0, side=0, approaching=0;
-    for(const car of c.traffic) {
+    const speed=c.forwardSpeed/150, load=Math.min(1,Math.max(0,20-c.velocity)/115);
+    const rough=c.phase==='lot'?1:.68;
+    caster.playbackRate.setTargetAtTime(.76*speed+.18*load,now,.07);
+    casterLevel.gain.setTargetAtTime((.11+.49*load)*rough,now,.045);
+    tire.level.setTargetAtTime((.14+.11*speed)*rough,now,.08);
+    tire.frequency.setTargetAtTime(270+speed*195+load*60,now,.10);
+    air.level.setTargetAtTime(.011+speed**2*.023+(c.route==='river'?.014:0),now,.18);
+    let presence=0, side=0, relative=0;
+    function hear(car) {
       const dy=car.y-c.distance, dx=car.x-c.x;
-      const intensity=Math.max(0,1-Math.hypot(dx*1.6,dy)/185);
-      if(intensity>presence) { presence=intensity; side=Math.max(-1,Math.min(1,dx/55)); approaching=dy; }
+      const range=Math.hypot(dx*1.5,dy),intensity=Math.max(0,1-range/178);
+      if(intensity<=presence) return;
+      presence=intensity;side=Math.tanh(dx/44);
+      relative=(c.forwardSpeed-(car.vy??car.speed??0))*dy/Math.max(24,range);
     }
-    traffic.level.setTargetAtTime(presence*presence*.50,now,.12);
-    traffic.frequency.setTargetAtTime(500+presence*600,now,.16);
-    engine.frequency.setTargetAtTime(55+presence*17+Math.max(-7,Math.min(7,approaching*.09)),now,.15);
-    engineLevel.gain.setTargetAtTime(.05*presence*presence,now,.17);
+    for(const car of c.traffic) hear(car);
+    for(const car of c.lotTraffic) if(car.moving) hear(car);
+    traffic.level.setTargetAtTime(presence*presence*.65,now,.075);
+    traffic.frequency.setTargetAtTime(480+presence*760+relative*.75,now,.09);
+    engine.frequency.setTargetAtTime(86+relative*.12,now,.08);
+    engineLevel.gain.setTargetAtTime(.092*presence*presence,now,.11);
     if(pan.pan) pan.pan.setTargetAtTime(side,now,.08);
     if(c.distance>=nextSeam) {
       const index=Math.floor(c.distance/37)%4;
-      play(catches[index],.12+skid*.22,.84+speed*.14);
-      nextSeam=c.distance+29+index*7;
+      play(catches[index],(.17+load*.10)*rough,.85+speed*.12);
+      nextSeam=c.distance+53+index*18+(1-rough)*82;
     }
   }
   function crash(c) {
     silence();
-    if(enabled && ctx && ctx.state==='running') play(c.crashReason==='curb'?strikes.curb:strikes.car,.9);
+    if(!enabled || ctx?.state!=='running') return;
+    const hit=c.impact, v=hit?.vehicle;
+    const side=hit?.side==='left'||hit?.side==='right';
+    const closing=side?Math.abs(c.velocity-(v?.vx||0)):Math.abs(c.forwardSpeed-(v?.vy||0));
+    const force=Math.min(1,closing/165);
+    play(v?strikes.car:strikes.curb,.55+.41*force,1.08-.18*force);
+    if(side) play(strikes.scrape,.48+.25*force,v ? .96 : .8);
   }
   function closeCall(multiplier) {
     if(enabled && ctx?.state==='running' && passSound) play(passSound,.72,1+(multiplier-1)*.1);
