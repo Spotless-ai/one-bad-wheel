@@ -228,7 +228,7 @@ const Course = (() => {
   }
   function placeCart(state) {
     Object.assign(game,{x:133,velocity:-116,turn:-.84,distance:0,distanceMetres:0,score:0,bonusTotal:0,
-      lastBonus:null,lastPass:null,closeCalls:0,riders:[],bikeHits:0,lastPileup:null,impact:null,elapsed:0,forwardSpeed:initialSpeed,state,phase:'lot',route:null,
+      lastBonus:null,closeCalls:0,riders:[],lastBikeHit:null,lastPileup:null,impact:null,elapsed:0,forwardSpeed:initialSpeed,state,phase:'lot',route:null,
       crashReason:'',cameraX:132,onService:false,spilledOrange:null,patrol:null,backup:null,air:null,attackingUnit:1});
     game.lotTraffic=layout.departures.map(d=>({...d}));
     for(const car of game.parked) {car.close=false;car.bonusAwarded=false;}
@@ -293,9 +293,7 @@ const Course = (() => {
         if(Math.abs(game.x-x)<10 && Math.abs(game.distance-b.y)<15) {
           const side=Math.sign(x-game.x)||Math.sign(game.velocity)||1;
           b.fall={time:game.elapsed,side,vx:game.velocity*.32+side*19,vy:game.forwardSpeed*.68+b.speed*.23};
-          const amount=b.road?300:75;
-          game.bikeHits++;game.bonusTotal+=amount;
-          game.lastBonus={kind:'bike',amount,time:game.elapsed,x,y:b.y,vehicleId:b.id};
+          game.lastBikeHit=b.fall;
         }
       }
       if(game.distance-b.y>640 || (b.fall && game.elapsed-b.fall.time>3)) game.riders.splice(i,1);
@@ -431,9 +429,7 @@ const Course = (() => {
     for (let i=game.traffic.length-1;i>=0;i--) {
       const car=game.traffic[i];
       if(car.wreck) {
-        const w=car.wreck,age=time-w.time,drag=Math.exp(-age*2.8),travel=(1-drag)/2.8;
-        car.x=w.x+w.vx*travel;car.y=w.y+w.vy*travel;
-        car.vx=w.vx*drag;car.vy=w.vy*drag;car.angle=w.angle+w.spin*travel;
+        slideWreck(car,time);
         if(car.y<game.distance-600) game.traffic.splice(i,1);
         continue;
       }
@@ -475,6 +471,11 @@ const Course = (() => {
       if (car.y<game.distance-600) game.traffic.splice(i,1);
     }
   }
+  function slideWreck(car,time) {
+    const w=car.wreck,drag=Math.exp(-2.8*(time-w.time)),travel=(1-drag)/2.8;
+    car.x=w.x+w.vx*travel;car.y=w.y+w.vy*travel;
+    car.vx=w.vx*drag;car.vy=w.vy*drag;car.angle=w.angle+w.spin*travel;
+  }
   function wreck(car,awayX,awayY,vx,vy,force) {
     car.wreck={x:car.x,y:car.y,time:game.elapsed,angle:car.angle||0,
       vx,vy,spin:(awayX||awayY)*Math.min(4.2,1+force*.027),
@@ -490,8 +491,9 @@ const Course = (() => {
       const dy=car.y-game.distance, dx=car.x-game.x;
       if(car.unit || car.wreck || car.brake || dy< -260 || dy>240) continue;
       if(game.lastPileup && time-game.lastPileup.time<3.5 && !car.swerve && !car.laneChange) {
-        const ahead=game.traffic.find(v=>v.wreck && (v.y-car.y)*Math.sign(car.speed)>0 &&
-          Math.abs(v.y-car.y)<124 && Math.abs(v.x-car.x)<24);
+        const blocks=v=>v?.wreck && (v.y-car.y)*Math.sign(car.speed)>0 &&
+          Math.abs(v.y-car.y)<124 && Math.abs(v.x-car.x)<24;
+        const ahead=game.traffic.find(blocks) || (blocks(game.patrol)?game.patrol:null) || (blocks(game.backup)?game.backup:null);
         if(ahead) {
           const gap=(ahead.y+ahead.vy/2.8-car.y)*Math.sign(car.speed)-50;
           if(gap<4 && Math.abs(ahead.y-car.y)<41) {
@@ -505,27 +507,36 @@ const Course = (() => {
       if(!car.swerve && !car.reacted && time>=nextReaction && !car.laneChange &&
          !game.patrol?.plan && !game.backup?.plan &&
          dy>60 && dy<86+heat*48 && Math.abs(dx)<17+heat*7) {
-        const side=Math.sign(car.x-game.x-game.velocity*.17)||1;
-        car.swerve={start:time,side,reach:26+heat*13};car.reacted=true;
-        nextReaction=time+15-heat*9;
+        const projected=dx-game.velocity*Math.min(.35,dy/(game.forwardSpeed-car.vy));
+        if(Math.abs(projected)<20) {
+          const temperament=riderRoll(car.id.length+Math.round(car.encounterY)) / 4294967296;
+          const urgency=1-Math.abs(projected)/20;
+          const reach=7+urgency*(8+heat*9)+temperament*8;
+          car.swerve={start:time+.14+.08*temperament,side:Math.sign(projected)||1,reach,
+            out:.62+.24*temperament,hold:.08+.19*urgency,back:1.02+.45*temperament};
+          car.reacted=true;nextReaction=time+17-heat*6+3*temperament;
+        }
       }
       if(!car.swerve) continue;
       const s=car.swerve,age=time-s.start;
-      if(age>=1.55) {car.swerve=null;continue;}
-      const outbound=age<.55;
-      const u=outbound?age/.55:(1.55-age);
+      if(age<0) continue;
+      const duration=s.out+s.hold+s.back;
+      if(age>=duration) {car.swerve=null;continue;}
+      const outbound=age<s.out;
+      const u=outbound?age/s.out:Math.min(1,(duration-age)/s.back);
       const delta=s.side*s.reach*smooth(u);
-      const velocity=s.side*s.reach*6*u*(1-u)*(outbound?1/.55:-1);
+      const velocity=s.side*s.reach*6*u*(1-u)*(outbound?1/s.out:-1/s.back);
       const section=spans(car.y).find(p=>car.x>=p.left && car.x<=p.right);
       if(!section) continue;
       const wanted=car.x+delta;
       car.x=Math.min(section.right-12,Math.max(section.left+12,wanted));
-      car.vx+=velocity;car.angle+=Math.atan2(velocity*Math.sign(car.speed),Math.abs(car.speed)+60)*.58;
+      const actual=car.x===wanted?velocity:0;
+      car.vx+=actual;car.angle+=Math.atan2(actual*Math.sign(car.speed),Math.abs(car.speed)+55)*.45;
       const solidMedian=car.y>=freewayEnd && crossoverClearance(car.y)<-16 &&
         (section.right===freeway[0].right && wanted>section.right-12 ||
          section.left===freeway[1].left && wanted<section.left+12);
       if(solidMedian) {
-        const force=Math.hypot(car.vx,car.vy*.6);
+        const force=Math.hypot(velocity,car.vy*.9);
         wreck(car,-s.side,0,-s.side*24,car.vy*.72,force);
         continue;
       }
@@ -581,10 +592,10 @@ const Course = (() => {
     game.state='crash';
   }
   // Outline vertices in sprite space, excluding the cast shadow.
-  const basket=[[-7,-8],[6,-9],[8,-8],[8,10],[-8,10],[-8,7]];
+  const basket=[[-7,-9],[7,-9],[8,9],[8,11],[6,13],[-5,13],[-8,11],[-8,9]];
   function panelGap(car,dx,dy) {
     const angle=(car.angle||0)+(car.facing==='down'?Math.PI:0);
-    const ca=Math.cos(angle),sa=Math.sin(angle),relative=game.turn-angle;
+    const ca=Math.cos(angle),sa=Math.sin(angle),relative=Math.round(game.turn*28)/28-angle;
     const cs=Math.cos(relative),sn=Math.sin(relative);
     const x=dx*ca-dy*sa,y=-dx*sa-dy*ca;
     const cart=basket.map(([u,v])=>[x+u*cs-v*sn,y+u*sn+v*cs]);
@@ -607,21 +618,20 @@ const Course = (() => {
     if (Math.abs(dx)>45 || Math.abs(dy)>44) return;
     const a=car.angle||0, ca=Math.cos(a),sa=Math.sin(a);
     const side=dx*ca-dy*sa, along=dx*sa+dy*ca;
-    const extra=car.federal?1:0;
-    if (Math.abs(side)<15+extra && Math.abs(along)<28+4*extra && (Math.abs(side)<12+extra || Math.abs(along)<24+4*extra)) {
+    const clearance=panelGap(car,dx,dy);
+    if (clearance<=0) {
       contact(kind,car,side,along);
     } else if (!car.bonusAwarded) {
-      const clearance=panelGap(car,dx,dy);
       if(clearance<=4) car.close=true;
       if(car.close && clearance>5) {
         car.bonusAwarded=true;
-        const last=game.lastPass;
+        const last=game.lastBonus;
         const multiplier=last && game.elapsed-last.time<=5 ? Math.min(4,last.multiplier+1) : 1;
         const amount=25*multiplier;
         game.closeCalls++;
         game.bonusTotal+=amount;
         game.score=game.distanceMetres+game.bonusTotal;
-        game.lastPass=game.lastBonus={amount,multiplier,time:game.elapsed,x:game.x,y:game.distance,vehicleId:car.id};
+        game.lastBonus={amount,multiplier,time:game.elapsed,x:game.x,y:game.distance,vehicleId:car.id};
       }
     }
   }
@@ -756,8 +766,8 @@ const Course = (() => {
     if(p.plan) {
       if(advancePlan(p,dt)) {
         p.plan=null;p.phase='pursuit';
-        if(!partner) callBackup(p);
-        else game.attackingUnit=partner.unit;
+        if(!partner && !game.backup) callBackup(p);
+        else if(partner) game.attackingUnit=partner.unit;
       }
       return;
     }
@@ -787,6 +797,99 @@ const Course = (() => {
     paceCart(p,dt,target,partner?88:72);
   }
 
+  // Test the actual rotated car bodies. A spun wreck can lie across two lanes.
+  function vehicleContact(a,b) {
+    if(Math.abs(a.y-b.y)>54 || Math.abs(a.x-b.x)>54) return false;
+    const aa=a.angle||0,bb=b.angle||0;
+    for(const axis of [aa,aa+Math.PI/2,bb,bb+Math.PI/2]) {
+      const distance=Math.abs((a.x-b.x)*Math.cos(axis)-(a.y-b.y)*Math.sin(axis));
+      const radius=(car,heading)=>11*Math.abs(Math.cos(axis-heading))+
+        (car.federal?25:21)*Math.abs(Math.sin(axis-heading));
+      if(distance>=radius(a,aa)+radius(b,bb)) return false;
+    }
+    return true;
+  }
+  function evadeWreck(p,partner,hazards,dt) {
+    let threat=p.avoid?.threat;
+    if(!threat) {
+      let nearest=Infinity;
+      for(const h of hazards) {
+        const gap=h.y-p.y,closing=Math.max(1,p.speed-h.vy);
+        if(gap<0 || gap>Math.min(250,closing*1.25+54) || gap>=nearest ||
+           (!h.wreck && !h.brake && h.vy>=p.speed)) continue;
+        const look=Math.min(1,gap/closing);
+        const ahead=p.plan?patrolPose(p.plan,Math.min(p.plan.duration,game.elapsed-p.plan.start+look)).x:p.x+p.vx*Math.min(.32,look);
+        if(Math.abs(ahead-h.x)>35 && Math.abs(p.x-h.x)>31) continue;
+        threat=h;nearest=gap;
+      }
+      if(!threat) return false;
+      p.avoid={threat,aim:null,recheck:0};p.plan=null;p.phase='avoiding';
+    }
+    const avoid=p.avoid,road=freeway[p.x<-134?0:1];
+    if(game.elapsed>=avoid.recheck) {
+      avoid.recheck=game.elapsed+.22;
+      // Prefer the current passing side. Inspect the whole bend for traffic
+      // and the other cruiser, including traffic closing from behind.
+      const crossing=Math.max(.45,Math.min(1.15,(threat.y-p.y-35)/Math.max(40,p.speed)));
+      const options=road.lanes.map(l=>l.x).filter(x=>Math.abs(x-threat.x)>39);
+      options.sort((a,b)=>Math.abs(a-(avoid.aim??p.x))-Math.abs(b-(avoid.aim??p.x)));
+      avoid.aim=options.find(x=>Math.abs(x-p.x)<109 && [0.25,.55,.8,1].every(u=>{
+        const t=u*crossing,cx=blend(p.x,x,smooth(u)),cy=p.y+p.speed*t;
+        const clear=v=>v===p || v===threat ||
+          Math.abs(cx-v.x-v.vx*t)>31 || Math.abs(cy-v.y-v.vy*t)>54;
+        return game.traffic.every(clear) && (!partner || clear(partner));
+      }))??null;
+    }
+    const turnLimit=Math.min(99,p.speed*.62);
+    if(avoid.aim!==null && Math.abs(avoid.aim-p.x)>8) p.turnSignal=avoid.aim<p.x?'left':'right';
+    else p.turnSignal=null;
+    const lateral=avoid.aim===null?0:Math.max(-turnLimit,Math.min(turnLimit,(avoid.aim-p.x)*4));
+    p.vx+=Math.max(-250*dt,Math.min(250*dt,lateral-p.vx));
+    const slowing=avoid.aim===null || Math.abs(p.x-threat.x)<36 && p.speed>62;
+    p.speed=Math.max(0,Math.min(game.forwardSpeed+45,p.speed+(slowing?-134:69)*dt));
+    p.vy=p.speed;p.y+=p.speed*dt;p.x+=p.vx*dt;
+    p.angle=Math.atan2(p.vx,Math.max(30,p.vy))*.70;
+    if(p.y>threat.y+54 && Math.abs(p.vx)<8) {
+      p.avoid=null;p.turnSignal=null;p.phase='pursuit';p.homeX=p.x;p.west=p.x<-134;
+      p.readyAt=game.elapsed+.5;p.nextTry=p.readyAt;
+    }
+    return true;
+  }
+  function moveUnit(p,partner,dt) {
+    if(p.wreck) {
+      slideWreck(p,game.elapsed);
+      if(game.distance-p.y>760 && game.elapsed-p.wreck.time>6) {
+        const west=game.x<-134,road=freeway[west?0:1];
+        const x=road.lanes[1].x;
+        Object.assign(p,{wreck:null,phase:'pursuit',x,homeX:x,west,y:game.distance-850,
+          vx:0,angle:0,vy:game.forwardSpeed,speed:game.forwardSpeed,lights:true,readyAt:game.elapsed+1});
+      }
+      return;
+    }
+    const hazards=game.traffic.filter(v=>Math.abs(v.y-p.y)<350 &&
+      (v.wreck || v.brake || !p.plan && v.y>p.y && Math.abs(v.x-p.x)<24));
+    if(partner?.wreck) hazards.push(partner);
+    if(!evadeWreck(p,partner,hazards,dt)) {
+      const activePartner=partner?.wreck?null:partner;
+      if(p.unit===2 || p.brakesDodged>=3) {
+        if(!followAcross(p,activePartner,dt)) sideChase(p,activePartner,dt);
+      } else pursueLead(p,dt);
+    }
+    const hit=game.traffic.find(v=>vehicleContact(p,v)) || (partner && vehicleContact(p,partner)?partner:null);
+    if(hit) {
+      const force=Math.hypot(p.vy-hit.vy,p.vx-hit.vx),side=Math.sign(p.x-hit.x);
+      // Settle on this side of the contact point; retain a glancing slide
+      // on a corner hit instead of coasting the cruiser through the wreck.
+      wreck(p,side,Math.sign(p.y-hit.y),side*Math.min(24,force*.18),hit.vy*.35,force);
+      p.lights=false;p.phase='wreck';p.plan=null;p.avoid=null;
+      if(!hit.wreck) {
+        wreck(hit,-side,Math.sign(hit.y-p.y),-side*Math.min(20,force*.15),hit.vy*.48,force*.8);
+        if(hit===partner) {hit.lights=false;hit.phase='wreck';hit.plan=null;hit.avoid=null;}
+      }
+      if(partner?.plan?.partner===p) {partner.plan=null;partner.phase='pursuit';}
+      if(partner) game.attackingUnit=partner.unit;
+    }
+  }
   function movePatrol(dt) {
     const d=game.distance,station=12180,time=game.elapsed;
     if(d<station-650) return;
@@ -801,11 +904,11 @@ const Course = (() => {
       if(d<p.y+12) return;
       p.phase='pursuit';p.lights=true;p.trigger=time;
     }
-    if(p.brakesDodged>=3) {
-      if(!followAcross(p,game.backup,dt)) sideChase(p,game.backup,dt);
-      if(game.backup && !followAcross(game.backup,p,dt)) sideChase(game.backup,p,dt);
-      return;
-    }
+    moveUnit(p,game.backup,dt);
+    if(game.backup) moveUnit(game.backup,p,dt);
+  }
+  function pursueLead(p,dt) {
+    const d=game.distance,time=game.elapsed;
     if(followAcross(p,null,dt)) return;
     const heat=smooth((time-p.trigger)/85);
     const road=freeway[p.west?0:1],lead=p.y-d;
@@ -933,7 +1036,7 @@ const Course = (() => {
     }
     for (const car of game.lotTraffic) { checkCar(car,'lotTraffic'); if (game.state==='crash') return; }
     for (const car of game.traffic) { checkCar(car,'traffic'); if (game.state==='crash') return; }
-    if(game.patrol?.lights) {
+    if(game.patrol) {
       checkCar(game.patrol,'traffic'); if(game.state==='crash') return;
     }
     if(game.backup) {checkCar(game.backup,'traffic'); if(game.state==='crash') return;}

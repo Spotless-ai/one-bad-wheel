@@ -175,7 +175,7 @@ const WheelSound = (() => {
       if(sirenPan.pan) sirenPan.pan.setTargetAtTime(Math.tanh((p.x-c.x)/98)*.7,now,.12);
     }
     sirenLevel.gain.setTargetAtTime((blocking?.072:.044)*proximity,now,.12);
-    const b=c.backup;
+    const b=c.backup?.lights?c.backup:null;
     const distance=b?Math.hypot(b.x-c.x,b.y-c.distance):Infinity;
     if(b) {
       const rate=b.phase==='flank' || b.phase==='pit'?8.6:3.6;

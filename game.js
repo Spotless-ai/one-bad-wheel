@@ -23,7 +23,7 @@
   let readingHelp=false;
   let previous = null, idleTime = 0, visibleScore = -1, visibleArea = '';
   let previousWidth = 0;
-  let lastBonus = null, lastPileup=null, remainder = 0;
+  let lastBonus = null, lastPileup=null, lastBikeHit=null, remainder = 0;
   let needsSteeringHint = true;
   const tick = 1/120;
   try {
@@ -89,9 +89,11 @@
     }
     if (Course.lastBonus && Course.lastBonus !== lastBonus) {
       lastBonus = Course.lastBonus;
-      if(lastBonus.kind==='bike') WheelSound.bikeHit();
-      else WheelSound.closeCall(lastBonus.multiplier);
-      byId('announce').textContent = (lastBonus.kind==='bike'?'Bike hit.':'Close call.')+' Plus ' + lastBonus.amount + ' points.';
+      WheelSound.closeCall(lastBonus.multiplier);
+      byId('announce').textContent = 'Close call. Plus ' + lastBonus.amount + ' points.';
+    }
+    if(Course.lastBikeHit && Course.lastBikeHit!==lastBikeHit) {
+      lastBikeHit=Course.lastBikeHit;WheelSound.bikeHit();
     }
     if(Course.lastPileup && Course.lastPileup!==lastPileup) {
       lastPileup=Course.lastPileup;
@@ -116,8 +118,8 @@
     byId('status').textContent = mode === 'crash' ? 'Run finished.' : mode === 'pause' ? 'Run paused.' : '';
     if(mode==='ready' && challenge) byId('status').textContent='Challenge. Beat '+challenge.target+' points on this run.';
     if(mode==='crash') byId('status').textContent=(newRecord?'New personal best. ':'')+Course.closeCalls+
-      ' close calls. '+Course.bikeHits+' bike hits.'+(challenge?' Target score '+challenge.target+'.':'');
-    if(mode==='help') byId('status').textContent='The cart pulls right. Skim traffic for 25 points. Chain passes within five seconds to earn up to 100 each. Sidewalk bikes earn 75 points. Road bikes earn 300. Evade the searchlight to delay reinforcements.';
+      ' close calls.'+(challenge?' Target score '+challenge.target+'.':'');
+    if(mode==='help') byId('status').textContent='The cart pulls right. Skim traffic for 25 points. Chain passes within five seconds to earn up to 100 each. City sidewalks are rideable. Evade the searchlight to delay reinforcements.';
     byId('run-distance').textContent = (Course.distanceMetres ?? Math.floor(Course.distance/10)) + ' m';
     byId('run-score').textContent = Course.score + ' points';
     byId('best').textContent = best + ' points';
@@ -137,7 +139,7 @@
       remainder = 0;
       impactTime = 0;
       crashMenu = false;
-      lastBonus = null;lastPileup=null;
+      lastBonus = null;lastPileup=null;lastBikeHit=null;
     }
     WheelSound.start();
     paused = false;

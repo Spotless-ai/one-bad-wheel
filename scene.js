@@ -1349,7 +1349,7 @@ const Scene = (() => {
   function cyclist(g,wx,wy,b,clock) {
     const f=b.fall,t=f?Math.max(0,clock-f.time):0;
     const heading=(b.angle||0)+(b.west?Math.PI:0);
-    const pedal=Math.sin(clock*10+b.phase),side=f?.side||1;
+    const pedal=Math.sin((f?f.time:clock)*10+b.phase),side=f?.side||1;
     const travel=(rate)=>(1-Math.exp(-rate*t))/rate;
     const ride=travel(1.65), slide=travel(2.25);
     const bx=wx+(f?f.vx*ride:0),by=wy-(f?f.vy*ride:0);
@@ -1359,20 +1359,26 @@ const Scene = (() => {
       return u>0 && u<1 ? 4*height*u*(1-u) : 0;
     };
     const bikeLift=hop(0,.26,4)+hop(.26,.19,1.5);
-    const riderLift=hop(0,.39,10)+hop(.39,.24,3.2)+hop(.63,.16,1);
-    const lean=Math.min(1,t*3.2);
+    const riderLift=hop(0,.34,7)+hop(.34,.18,1.6);
+    const lean=eased(t/.30);
     const bikeAngle=heading+side*(2.8*ride+.18*hop(.26,.19,1));
     const riderAngle=heading-side*(2.35*slide+.45*lean);
     g.save();g.globalAlpha=.35;
-    bevel(g,bx-3,by-6,9,18,3,'#18282a');bevel(g,rx-4,ry-1,11,8,3,'#18282a');g.restore();
+    g.save();g.translate(Math.round(bx+1),Math.round(by+1));g.rotate(bikeAngle);
+    bevel(g,-2,-9,5+Math.round(3*lean),19,2,'#18282a');g.restore();
+    bevel(g,rx-4,ry-1,10,7,3,'#18282a');g.restore();
     g.save();g.translate(Math.round(bx),Math.round(by-bikeLift));g.rotate(bikeAngle);
     bicycle(g,lean,Math.round(pedal));g.restore();
-    if(f && t>.21 && t<.91) {
-      for(let i=0;i<7;i++) {
-        const n=hash(i,Math.floor(f.time*30)),u=((t-.21)*4+i/7)%1;
-        const dx=(side*(3+n%10)-f.vx*.08)*u,dy=(5+(n>>>4)%15)*u;
-        const x=bx+Math.cos(bikeAngle)*4,y=by+Math.sin(bikeAngle)*4;
-        trace(g,x+dx*.77,y+dy*.77-6*u*(1-u),x+dx,y+dy-6*u*(1-u),u<.46?'#ffdb86':'#c58c55');
+    if(f && t>.22 && t<.76) {
+      // Flecks start at the grounded pedal during each of two frame strikes.
+      for(let i=0;i<5;i++) {
+        const start=.23+i*.058+(i>2?.07:0),age=t-start;
+        if(age<0 || age>.21) continue;
+        const n=hash(i,Math.floor(f.time*30)),p=age/.21;
+        const emission=travel(1.65)-((1-Math.exp(-1.65*start))/1.65);
+        const x=bx-f.vx*emission+side*(3+p*(4+n%5));
+        const y=by+f.vy*emission+p*5-3*p*(1-p);
+        trace(g,x-side,y-1,x,y,p<.48?'#f4cf83':'#bf8957');
       }
     }
     g.save();g.translate(Math.round(rx),Math.round(ry-riderLift));g.rotate(riderAngle);
@@ -1387,7 +1393,7 @@ const Scene = (() => {
       trace(g,s*2,-2,elbow,-1+s*loose,'#374850');
       trace(g,elbow,-1+s*loose,hand,-5+loose*(s===side?6:1),'#b58f72');
     }
-    const roll=f?Math.sin(Math.min(1,t/.8)*Math.PI*2):0;
+    const roll=f?Math.sin(eased((t-.07)/.51)*Math.PI):0;
     const width=7-Math.round(Math.abs(roll)*2);
     bevel(g,-3,-4,width,8,1,'#31414a');bevel(g,-3,-4,width-1,6,1,jerseys[b.paint]);
     ink(g,-2,-3,1,4,'#d1b998');ink(g,-2,1,width-2,1,'#48565a');
@@ -1397,26 +1403,48 @@ const Scene = (() => {
     ink(g,head-1,-9,1,3,'#819394');ink(g,head+1,-8,1,2,'#9ca8a0');
     g.restore();
   }
+  // Six silhouette poses share the same base; one pointed tongue folds over
+  // as the next one uncurls. Each character is one native canvas pixel.
+  const flamePoses=[
+    ['..r....','..o..r.','..or.r.','.roo.o.','.oyo.or','royooor','.oyyyor','..yhyyr'],
+    ['...r...','..rr...','..oo..r','.roo.rr','.oyorro','royooor','.oyyyor','..yhyyr'],
+    ['.......','...r..r','..rr.r.','..oo.or','.oyoror','.oyooyr','royyyor','.yyhhyr'],
+    ['.....r.','....r..','..r.or.','.r..or.','.oooyo.','royoyo.','.oyyyor','.yyhyyr'],
+    ['.......','....r..','.r..or.','.o..or.','ro.oyor','rooyyor','.oyyyor','..yhhyr'],
+    ['.r.....','.r.....','.or..r.','.oo.or.','.yoror.','royooor','.oyyyor','..yhyyr']
+  ];
+  const flameInk={r:'#a7472b',o:'#df6d32',y:'#ffad50',h:'#ffe29b'};
   function engineFire(g,x,y,t,seed) {
-    if(t<.24) return;
-    const strength=Math.min(1,(t-.24)*3.5);
-    // Smoke lifts off the hot panel and drifts after the vehicle slows.
-    for(let i=0;i<6;i++) {
-      const age=(t-.24)-i*.12;
-      if(age<0) continue;
-      const p=(age%1.05)/1.05,n=hash(seed,i+Math.floor(age/1.05)*7);
-      const r=3+Math.floor(p*5);
-      g.save();g.globalAlpha=(1-p)*.73*strength;
-      bevel(g,x+p*(7+n%8)-r,y-p*30-r,r*2+2,r*2,r-1,i%2?'#747975':'#42494b');g.restore();
+    if(t<.16) return;
+    const age=t-.16, growth=Math.min(1,.18+age*2.4);
+    const clock=age+seed*.17;
+    g.save();
+    // Low, layered smoke drifts off the bonnet. Older puffs rise and dissolve.
+    for(let i=4;i>=0;i--) {
+      const birth=Math.floor(age/.18)-i;
+      if(birth<0) continue;
+      const p=(age-birth*.18)/.92;
+      if(p>=1) continue;
+      const n=hash(birth,seed),px=x-1+p*(9+n%6),py=y-4-p*(16+(n>>>4)%6);
+      const r=2+Math.floor(4*p);
+      g.globalAlpha=.55*Math.min(1,p*9)*(1-p);
+      bevel(g,px-r,py-r,2*r+2,2*r,r-1,'#383c3d');
+      bevel(g,px-r+1,py-r-1,r+3,r+2,2,'#676b68');
     }
-    for(let i=0;i<5;i++) {
-      const phase=t*5+i*.73,n=hash(seed+i,Math.floor(phase));
-      const h=Math.round((7+n%7+3*Math.sin(phase*4))*strength),xx=x-4+i*2;
-      if(h<2) continue;
-      bevel(g,xx,y-h,4,h+2,1,'#c45932');
-      ink(g,xx+1,y-h*.62,2,Math.max(1,h*.62),'#f4b457');
-      ink(g,xx+1,y-1,2,2,'#ffe1a0');
+    g.globalAlpha=.20*growth;
+    bevel(g,x-7,y-3,15,7,3,'#df773b');g.globalAlpha=1;
+    for(let i=0;i<2;i++){
+      const rows=flamePoses[(Math.floor(clock*(i?8:10))+i*3)%6];
+      const baseX=Math.round(x+(i?1:-5)),height=Math.max(2,Math.round(growth*(i?8:11)));
+      for(let row=0;row<height;row++){
+        const line=rows[Math.floor(row*8/height)];
+        for(let k=0;k<line.length;k++){
+          const color=flameInk[line[k]];
+          if(color) ink(g,baseX+(i?6-k:k),y+row-height+1,1,1,color);
+        }
+      }
     }
+    g.restore();
   }
 
   let lightPool;
@@ -1484,8 +1512,14 @@ const Scene = (() => {
     const broken=impact&&impact.vehicle&&crashSeconds>.09;
     function coast(v) {
       if(!impact) return 0;
-      if(v.wreck) return (1-Math.exp(-2.8*crashSeconds))/2.8;
-      return v===impact.vehicle ? .34*(1-Math.exp(-4*Math.max(0,crashSeconds-.06))) : Math.min(2,crashSeconds)*.55;
+      if(v===impact.vehicle) {
+        const run=.34*(1-Math.exp(-4*Math.max(0,crashSeconds-.06)));
+        const toward=(v.vx||0)*motion.nx-(v.vy||0)*motion.ny;
+        // A struck oncoming car sheds its closing speed at the same contact
+        // plane as the rebounding cart. Its bumper cannot coast over the basket.
+        return toward>0?Math.min(run,Math.max(0,motion.dx*motion.nx+motion.dy*motion.ny-1)/toward):run;
+      }
+      return v.wreck?(1-Math.exp(-2.8*crashSeconds))/2.8:Math.min(2,crashSeconds)*.55;
     }
     // At dusk the paired lamps pick out lane paint ahead of each vehicle.
     // Cast onto the ground before drawing any vehicle or its shadow.
@@ -1532,7 +1566,7 @@ const Scene = (() => {
       }
       if(damage) damage.heavy=(w?.force||0)>55 || (struck && Math.abs(impact.vy-(v.vy||0))>145);
       const signal=v.turnSignal&&Math.floor((c.elapsed+crashSeconds)*3)%2===0?(v.turnSignal==='left'?-1:1):0;
-      car(g,x,y,v.color,face,v.model??(index%3),angle,damage,signal,v.unit?v:null,c.elapsed+crashSeconds,!!(v.swerve||v.brake));
+      car(g,x,y,v.color,face,v.model??(index%3),angle,damage,signal,v.unit?v:null,c.elapsed+crashSeconds,!!(v.brake || v.swerve && c.elapsed-v.swerve.start<v.swerve.out || v.avoid));
       if(w) {
         fragments(g,w.hitX-left,far-w.hitY,{x:w.hitX,y:w.hitY},age,{nx:Math.sign(w.vx),ny:-Math.sign(w.vy)});
         if(w.force>55 && age<2.4) {
