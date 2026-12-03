@@ -203,7 +203,8 @@ const WheelSound = (() => {
     nextMix=now+.045;
     const overhead=c.air?Math.max(0,1-Math.hypot(c.air.x-c.x,c.air.lead)/400):0;
     rotor.level.setTargetAtTime(.56*overhead,now,.20);
-    const p=c.patrol, audible=p?.lights;
+    const nearestFed=(c.feds||[]).filter(v=>v.lights && !v.wreck).sort((a,b)=>Math.abs(a.y-c.distance)-Math.abs(b.y-c.distance))[0];
+    const p=nearestFed||c.patrol, audible=p?.lights;
     const proximity=audible?Math.max(0,1-Math.hypot(p.x-c.x,p.y-c.distance)/430):0;
     const blocking=p?.phase==='intercept' || p?.phase==='brake' || p?.phase==='flank' || p?.phase==='pit';
     if(audible) {
