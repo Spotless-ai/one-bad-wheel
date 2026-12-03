@@ -42,7 +42,7 @@ const Course = (() => {
     roadLeft, roadRight, exitStart, gate, lotEnd, roadStart, forkStart, forkEnd, freewayStart, freewayEnd,
     parked: layout.parked, marketBays: layout.marketBays, obstacles: [],
     lotTraffic: [], traffic: [], roads, spans, edges, routeX, driveway, crossoverClearance,
-    reset, start, idle, step, walkWidth, shoulderWidth, terrainAt, riverWall, bankX, medianContact
+    reset, start, idle, step, walkWidth, shoulderWidth, terrainAt, riverWall, bankX, medianContact, dividerAt
   };
   let randomState, nextEncounter, wave, safeLane, streetWaves, carNumber, freewayPackStart;
   let laneSpeeds = [];
@@ -179,12 +179,15 @@ const Course = (() => {
     if (y>=freewayEnd) return freeway;
     if (y>=freewayStart) {
       const t=smooth((y-freewayStart)/(freewayEnd-freewayStart));
-      const down={id:'southbound',left:blend(-258,-350,t),right:blend(-154,-142,t),lanes:[]};
+      // Quantize the taper's width once. Rounding two moving edges separately
+      // can make the wall narrow again midway through the entrance.
+      const medianLeft=Math.round(blend(-154,-142,t));
+      const down={id:'southbound',left:blend(-258,-350,t),right:medianLeft,lanes:[]};
       for (const lane of [6,5,0,1]) {
         const x=laneX(lane,0,y);
         if (x>=down.left+17) down.lanes.push({x,facing:'down'});
       }
-      const market={id:'market',left:blend(-154,-126,t),right:blend(-102,-22,t),
+      const market={id:'market',left:medianLeft+Math.round(16*t),right:blend(-102,-22,t),
         lanes:[{x:laneX(2,0,y),facing:'up'}]};
       if (t>.58) market.lanes.push({x:laneX(4,0,y),facing:'up'});
       return [down,market,{id:'river',left:blend(27,-22,t),right:blend(149,82,t),
@@ -198,16 +201,27 @@ const Course = (() => {
       lanes:[{x:laneX(3,0,y),facing:'up'},{x:laneX(3,1,y),facing:'up'}]};
     return [market,river];
   }
+  // The painted apron stays drivable on either side of the physical divider.
+  // Bounds refer to pixel edges, with the right edge exclusive.
+  function dividerAt(sections,index,y) {
+    const left=Math.round(sections[index-1].right),right=Math.round(sections[index].left);
+    const width=right-left,concrete=y>=freewayStart && index===1;
+    if(concrete && (width<=5 || crossoverClearance(y)>=0)) return null;
+    const inset=concrete?Math.min(2,Math.ceil((16-width)/4)):8;
+    if(width<=2*inset) return null;
+    return {left:left+inset,right:right-inset,concrete};
+  }
   function spans(y) {
     if (y>=forkStart) {
-      const surface=[];
-      for(const r of roads(y)) {
-        const last=surface[surface.length-1];
-        // Hairline paint at the nose is traversable until the island has two curbs.
-        const crossover=r.id==='northbound' && crossoverClearance(y)>=0;
-        if(last && (crossover || Math.round(r.left)-Math.round(last.right)<=5)) last.right=Math.max(last.right,r.right);
-        else surface.push({left:r.left,right:r.right});
+      const sections=roads(y),surface=[];
+      let left=sections[0].left;
+      for(let i=1;i<sections.length;i++) {
+        const island=dividerAt(sections,i,y);
+        if(!island) continue;
+        surface.push({left,right:island.left});
+        left=island.right;
       }
+      surface.push({left,right:sections.at(-1).right});
       return surface;
     }
     const surface=[{left:roadLeft,right:roadRight}], drive=driveway(y);
@@ -577,17 +591,18 @@ const Course = (() => {
   }
   function terrainAt(x,y) {
     const sections=roads(y),first=sections[0],last=sections.at(-1);
-    if(y>=freewayStart && sections[1].left-first.right>5 && crossoverClearance(y)<0 &&
-       x>=first.right && x<sections[1].left) return 'barrier';
     if(riverWall(y) && x>last.right+shoulderWidth(y,false)-7) return 'barrier';
     if(x>=first.left-shoulderWidth(y,true) && x<=first.left ||
        x>=last.right && x<=last.right+shoulderWidth(y,false)) return 'paved';
     if(y<forkStart && x>=roadLeft && x<=roadRight) return 'paved';
     if(y<=lotEnd+2 && x>=10 && x<=182) return 'paved';
-    if(y>=forkStart && y<freewayStart && last.left-first.right<=16 &&
-       x>=first.right && x<=last.left) return 'paved';
-    if(y>=forkStart && sections.length===3 && sections[2].left-sections[1].right<=16 &&
-       x>=sections[1].right && x<=sections[2].left) return 'paved';
+    if(y>=forkStart && x>=first.left && x<=last.right) {
+      for(let i=1;i<sections.length;i++) {
+        const island=dividerAt(sections,i,y);
+        if(island && x>=island.left && x<island.right) return island.concrete?'barrier':'grass';
+      }
+      return 'paved';
+    }
     return spans(y).some(s=>x>=s.left && x<=s.right)?'paved':'grass';
   }
   function rollOff() {
@@ -639,9 +654,10 @@ const Course = (() => {
     const hull=basket.map(([u,v])=>[x+u*co-v*si,y-u*si-v*co]);
     const low=Math.ceil(Math.min(...hull.map(p=>p[1]))-.5),high=Math.floor(Math.max(...hull.map(p=>p[1]))+.5);
     for(let row=high;row>=low;row--){
-      if(row<freewayStart || crossoverClearance(row)>=0) continue;
-      const lanes=roads(row),l=Math.round(lanes[0].right),r=Math.round(lanes[1].left);
-      if(r-l<=5 || x<l-16 || x>r+16) continue;
+      if(row<freewayStart) continue;
+      const island=dividerAt(roads(row),1,row);
+      if(!island || x<island.left-16 || x>island.right+16) continue;
+      const l=island.left,r=island.right;
       let min=Infinity,max=-Infinity;
       for(let i=0;i<hull.length;i++){
         const a=hull[i],b=hull[(i+1)%hull.length];

@@ -2,6 +2,7 @@
 // filtered noise and decaying metal resonances rather than pitched game cues.
 const WheelSound = (() => {
   const setting = 'one-bad-wheel.audio.v1';
+  const effectsLevel = .18;
   const theme=document.getElementById('theme');
   let rolling=false,tempoTime=0;
   function playTheme() {
@@ -74,7 +75,7 @@ const WheelSound = (() => {
     });
   }
   function init() {
-    master=ctx.createGain(); master.gain.value=.70;
+    master=ctx.createGain(); master.gain.value=effectsLevel;
     const compressor=ctx.createDynamicsCompressor();
     compressor.threshold.value=-15; compressor.ratio.value=2.6;
     master.connect(compressor).connect(ctx.destination);
@@ -178,7 +179,7 @@ const WheelSound = (() => {
     rolling=true;
     nextSeam=0; nextMix=0;
     unlock();
-    if(enabled && master)master.gain.setTargetAtTime(.70,ctx.currentTime,.025);
+    if(enabled && master)master.gain.setTargetAtTime(effectsLevel,ctx.currentTime,.025);
   }
   function silence() {
     if(!ctx || !engineLevel) return;
@@ -188,7 +189,7 @@ const WheelSound = (() => {
   }
   function toggle() {
     enabled=!enabled;
-    if(enabled) {unlock();if(master)master.gain.setTargetAtTime(.70,ctx.currentTime,.025);}
+    if(enabled) {unlock();if(master)master.gain.setTargetAtTime(effectsLevel,ctx.currentTime,.025);}
     else { pause(); if(ctx) master.gain.setTargetAtTime(0,ctx.currentTime,.015); }
     try {localStorage.setItem(setting,enabled?'on':'off');} catch { /* Session setting. */ }
   }
