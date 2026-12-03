@@ -802,12 +802,16 @@ const Course = (() => {
   }
   // Footprints include only the material at ground level. A roof overhang,
   // tree canopy, painted parking space or cast shadow is clear underneath.
-  const localSolids=[
-    [207,341,35,129],[215,343,833,908],[-343,-247,1234,1309],
-    [-252,-234,520,545],[12,108,2979,3040],[-1,17,3235,3260],
-    [-375,-287,5750,5820],[198,275,4437,4490],[-64,-42,5707,5717],
-    [-60,-56,5737,5741],[-40,-36,5732,5736],[-1,3,5672,5676]
-  ].map(([left,right,near,far])=>({left,right,near,far}));
+  game.buildings=[
+    [207,341,35,129,'market'],[215,343,833,908,'warehouse'],[-343,-247,1234,1309,'depot'],
+    [-252,-234,520,545,'shelter'],[12,108,2979,3040,'shop'],[-1,17,3235,3260,'shelter'],
+    [-375,-287,5750,5820,'counter'],[198,275,4437,4490,'boathouse']
+  ].map(([left,right,near,far,style],i)=>({left,right,near,far,style,seed:i+17}));
+  const freightHouse={left:186,right:262,near:16223,far:16280,style:'freight',route:'market',seed:7};
+  game.buildings.push(freightHouse);
+  const localSolids=game.buildings.concat([
+    [-64,-42,5707,5717],[-60,-56,5737,5741],[-40,-36,5732,5736],[-1,3,5672,5676]
+  ].map(([left,right,near,far])=>({left,right,near,far})));
   for(const bay of layout.marketBays){
     if(parcelHash(bay.row,bay.x)%6!==0)localSolids.push({left:bay.x-11,right:bay.x+11,near:bay.y-21,far:bay.y+21});
   }
@@ -820,11 +824,13 @@ const Course = (() => {
   function staticContact(body){
     const rx=bodyRadius(body,1,0),ry=bodyRadius(body,0,1);
     const city=body.y+ry>=cityStart+120 && body.y-ry<=desertStart-150;
-    if(city && body.x+rx< -23 && body.x-rx> -245 || !city && body.y>6000)return null;
+    if(city && body.x+rx< -23 && body.x-rx> -245)return null;
+    if(!city && body.y>6000 && (body.y+ry<freightHouse.near || body.y-ry>freightHouse.far))return null;
     if(body.y<14 && body.y>-57)for(const rail of corralRails){
       const hit=contactAxis(rail,body);if(hit)return {...hit,x:body.x-hit.nx*rx,y:body.y-hit.ny*ry};
     }
     for(const p of city?cityParcels(body.y-ry,body.y+ry):localSolids){
+      if(p.route && p.route!==game.route)continue;
       if(body.x+rx<=p.left || body.x-rx>=p.right || body.y+ry<=p.near || body.y-ry>=p.far)continue;
       const masonry={x:(p.left+p.right)/2,y:(p.near+p.far)/2,halfWidth:(p.right-p.left)/2,halfLength:(p.far-p.near)/2};
       const hit=contactAxis(masonry,body,true);
@@ -1716,15 +1722,20 @@ const Course = (() => {
     if(next>=0 && next!==game.lastWeed) {
       game.lastWeed=next;
       const y=first+spacing*next,arrival=timeAtDistance(y),bits=riderRoll(next+1408);
-      for(let side=0;side<2;side++)game.weeds.push({y:y+side*42,arrival,
-        at:(side?-75:-205)+(bits>>>(side*8))%52-26,vx:(next%3===1?-1:1)*(48+bits%25),
-        spin:(bits%30)*.2,hit:null});
+      const count=next%4===3?1:2;
+      for(let side=0;side<count;side++){
+        const gust=riderRoll(next*2+side+991);
+        game.weeds.push({y:y+side*(35+gust%47),arrival,
+          at:(side?-75:-205)+(bits>>>(side*8))%52-26,
+          vx:(next%3===1?-1:1)*(44+gust%34),spin:(gust%53)*.16,hit:null});
+      }
     }
     game.weeds=game.weeds.filter(w=>w.y>d-420);
     for(const w of game.weeds) {
-      w.x=w.at+w.vx*(t-w.arrival);
+      const windTime=t-w.arrival;
+      w.x=w.at+w.vx*windTime+2.8*(Math.sin(windTime*2.4+w.spin)-Math.sin(w.spin));
       if(w.hit===null && Math.hypot((game.x-w.x)/13,(d-w.y)/16)<1) {
-        w.hit=t;game.snagUntil=t+.48;game.velocity+=Math.sign(w.vx)*22;
+        w.hit=t;w.hitX=w.x;game.snagUntil=t+.48;game.velocity+=Math.sign(w.vx)*22;
       }
     }
     if(d<ufoStart-940)return;

@@ -199,10 +199,15 @@ const Scene = (() => {
     ink(g, 9, -4, 1, 18, trim);
     const top = body === 1 ? -9 : -11;
     bevel(g, -8, top, 17, body === 2 ? 29 : 25, 2, '#314853');
-    ink(g, -6, top + 1, 13, 3, '#97aca8');
-    ink(g, -7, top + 4, 15, 3, '#647f87');
-    trace(g, -3, top + 1, -6, top + 4, '#bec6b3');
-    trace(g, -1, top + 1, -4, top + 4, '#879d9c');
+    const darkGlass=light && light.night>.48;
+    const glass=darkGlass?'#455868':'#647f85',sky=darkGlass?'#6a7784':'#93a8a6';
+    for(let row=0;row<6;row++){
+      const edge=row<2?6:7;
+      ink(g,-edge,top+1+row,edge*2+1,1,row<2?sky:glass);
+      const band=body===0?2-row:body===1?-4+row:3-Math.floor(row/2);
+      ink(g,band,top+1+row,body===2?4:3,1,row<2?sky:darkGlass?'#5c6b79':'#849c9e');
+    }
+    ink(g,-5,top+6,4,1,'#425963');ink(g,2,top+6,4,1,'#425963');
     // The pillars, door glass and rear quarter windows follow the cabin taper.
     for(const side of [-1,1]) {
       const x=side<0?-8:7;
@@ -226,7 +231,14 @@ const Scene = (() => {
     ink(g, -6, top + (body === 2 ? 23 : 20), 13, 3, '#526c76');
     ink(g, -5, top + (body === 2 ? 26 : 23), 10, 1, '#829593');
     ink(g,-5,top+(body===2?24:21),5,1,'#728b8b');
-    ink(g,-8,14+stretch,5,1,lit);ink(g,4,14+stretch,3,1,trim);
+    if(body===2){
+      trace(g,-8,13,-6,16,trim);trace(g,8,13,6,16,trim);
+      ink(g,-2,top+25,5,1,'#364954');
+    }else if(body===1){
+      ink(g,-6,15,13,1,trim);ink(g,-5,14,11,1,lit);
+    }else{
+      trace(g,-8,13,-6,15,trim);trace(g,8,13,6,15,trim);ink(g,-5,15,10,1,lit);
+    }
     ink(g, -12, -6, 3, 2, color); ink(g, 10, -6, 3, 2, color);
     ink(g, -8, 16 + stretch, 4, 2, '#b7594d'); ink(g, 5, 16 + stretch, 3, 2, '#b7594d');
     ink(g, -8, 16 + stretch, 2, 1, '#e59a70'); ink(g, 6, 16 + stretch, 2, 1, '#e59a70');
@@ -500,7 +512,7 @@ const Scene = (() => {
         trace(g,143+stripe*9,y+105,150+stripe*9,y+114,'#a9a482');
       }
       ink(g,200,y-10,197,143,'#a1a38d');
-      building(g,207,y,134,91,27,'MARKET');
+      ink(g,210,y+5,134,94,'#59645b');
       ink(g,214,y+96,28,7,'#838c78');
       for(let k=0;k<3;k++) {
         ink(g,215+k*9,y+94,8,7,'#997e59');
@@ -512,27 +524,27 @@ const Scene = (() => {
     if(visible(909,165)) {
       const y=sy(909);
       ink(g,200,y-7,150,127,'#8e9586');
-      depot(g,215,y+1,true);
+      ink(g,219,y+6,128,75,'#5f685e');
       for(let k=0;k<4;k++) trace(g,202+k*5,y+92,208+k*5,y+81,'#b2a575');
     }
     if(visible(1310,110)) {
       const x=c.roadLeft-139,y=sy(1310);
       ink(g,x+4,y+74,71,16,'#7b847a');ink(g,x+60,y+85,c.roadLeft-14-x-60,13,'#7b847a');
-      depot(g,x,y,false);
+      ink(g,x+4,y+5,96,75,'#5b665c');
     }
     if(visible(545,48)) {
       const x=c.roadLeft-48,y=sy(545);
-      ink(g,x,y+17,34,11,'#979b8a');shelter(g,x,y);
+      ink(g,x,y+17,34,11,'#979b8a');ink(g,x+3,y+3,18,23,'#5e6961');
     }
     if(visible(3040,140)) {
       const x=c.roadRight+48,y=sy(3040);
       ink(g,c.roadRight+14,y+64,x+69-c.roadRight-14,8,'#999d8c');
       for(let p=c.roadRight+25;p<x+50;p+=16) ink(g,p,y+64,1,8,'#828b7e');
-      ink(g,x+51,y+58,17,9,'#a3a592');building(g,x,y,96,58,61);
+      ink(g,x+51,y+58,17,9,'#a3a592');ink(g,x+4,y+5,96,61,'#58655a');
     }
     if(visible(3260,48)) {
       const x=c.roadRight+35,y=sy(3260);
-      ink(g,c.roadRight+14,y+17,44,11,'#9b9f8e');shelter(g,x,y);
+      ink(g,c.roadRight+14,y+17,44,11,'#9b9f8e');ink(g,x+3,y+3,18,23,'#5e6961');
     }
     for(const [x,wy] of [[152,114],[42,1584],[-88,2780],[-146,3320]]) {
       if(visible(wy,8)) utilityCover(g,x,sy(wy));
@@ -552,11 +564,16 @@ const Scene = (() => {
     if (bank>=tileRight) return;
     ink(g,bank,row,tileRight-bank,1,'#587879');
     const shelf=13+Math.round(3*Math.sin(wy/23)+2*Math.sin(wy/7));
+    const deepEdge=shelf+17+Math.round(9*Math.sin(wy/57)+4*Math.sin(wy/19));
+    ink(g,bank,row,deepEdge,1,'#5b7b79');
     ink(g,bank,row,shelf,1,'#627e79');
     ink(g,bank,row,5+Math.round(2*Math.sin(wy/11)),1,'#778a7c');
     ink(g,bank+1,row,2,1,'#929780');
     const stone=hash(Math.floor(wy/11),13);
     if(wy%11<2) ink(g,bank+2+(stone%5),row,2+(stone>>>4)%4,1,'#a0a38d');
+    // Sand and gravel show through the shallow shelf in current-aligned streaks.
+    const bar=Math.sin(wy/21)+.55*Math.sin(wy/9);
+    if(bar>.4)ink(g,bank+shelf-4,row,Math.round(2*bar)+1,1,'#708b80');
   }
 
   function eased(value) {
@@ -786,7 +803,7 @@ const Scene = (() => {
         const y=sy(sidingEnd), x=trackX(sidingEnd)+53;
         ink(g,x,y-39,86,101,'#828475');
         ink(g,x-3,y-12,9,66,'#b0aa94');ink(g,x-3,y-12,1,66,'#d0c6aa');
-        brickShed(g,x+7,y-20,7);
+        ink(g,x+11,y-15,76,57,'#575d55');
         for(let step=0;step<4;step++) ink(g,x-3+step,y+54+step*2,9-step,2,'#9c9984');
       }
       // Wheel stops at the two stub ends. The through line runs clear.
@@ -996,10 +1013,7 @@ const Scene = (() => {
       // The lunch counter faces the green across Millhaven.
       const x=-375,y=blockY;
       ink(g,x-4,y-4,107,177,'#939184');
-      building(g,x,y,88,67,83);
-      ink(g,x+7,y+48,69,6,'#994f3f');
-      for(let p=0;p<68;p+=10) ink(g,x+7+p,y+48,4,5,'#c8a184');
-      ink(g,x+7,y+54,69,2,'#664d4a');
+      ink(g,x+4,y+5,88,70,'#635f56');
       // A cut in the sidewalk serves three pull-in spaces and the side door.
       ink(g,x+3,y+82,94,75,'#596162');
       ink(g,x+91,y+97,27,18,'#626a67');
@@ -1033,7 +1047,7 @@ const Scene = (() => {
       ink(g,196,y+39,91,21,'#6b6c5d');
       for(let board=0;board<89;board+=4) ink(g,197+board,y+41,3,14,'#988a6d');
       for(const post of [204,232,260,285]) ink(g,post,y+58,2,6,'#576257');
-      boathouse(g,198,sy(forkEnd+410));
+      ink(g,202,sy(forkEnd+410)+4,77,53,'#495d58');
       const boatY=y+69;
       trace(g,226,y+57,231,boatY-4,'#b5ac8b');
       for(let row=0;row<23;row++){
@@ -1216,14 +1230,84 @@ const Scene = (() => {
     if(towerArt.size>=18)towerArt.delete(towerArt.keys().next().value);
     towerArt.set(p,model);return model;
   }
-  function drawTowers(g,c,left,far,width,height){
-    if(far<c.coreStart-1400 || far-height>c.desertStart)return;
+  const lowBuildings=new WeakMap();
+  function lowBuilding(p){
+    if(lowBuildings.has(p))return lowBuildings.get(p);
+    const w=p.right-p.left,h=p.far-p.near,style=p.style||(p.far>Course.desertStart-1100?'loading':'block');
+    const depth={market:29,shop:21,counter:17,warehouse:27,depot:22,freight:21,boathouse:18,shelter:11,loading:27,block:34}[style];
+    const z=depth+(style==='block'?(p.seed%3)*8:0);
+    function surface(width,height){
+      const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;return canvas;
+    }
+    // Reuse the painted shopfronts, roof equipment and dock doors. Separate
+    // the front elevation from its roof before projecting the two planes.
+    const art=surface(w,h+5),g=art.getContext('2d');let roofHeight;
+    if(style==='block'){
+      cityFront(g,0,0,w,h,p.kind,p.seed%893);roofHeight=h-27;
+    }else if(['depot','warehouse','loading'].includes(style)){
+      const loading=style==='loading';
+      g.save();g.scale(loading?w/128:1,loading?h/75:1);depot(g,0,0,style!=='depot');g.restore();roofHeight=Math.round(h*.75);
+    }else if(style==='boathouse'){
+      boathouse(g,0,0);roofHeight=27;
+    }else if(style==='freight'){
+      brickShed(g,0,0,7);roofHeight=39;
+    }else if(style==='shelter'){
+      shelter(g,0,0);roofHeight=4;
+    }else{
+      building(g,0,0,w,h-3,style==='market'?27:style==='counter'?83:61,style==='market'?'MARKET':null);
+      roofHeight=h-20;
+    }
+    const roof=surface(w,h),rg=roof.getContext('2d');rg.imageSmoothingEnabled=false;
+    rg.drawImage(art,0,0,w,roofHeight,0,0,w,h);
+    const front=surface(w,z),fg=front.getContext('2d');fg.imageSmoothingEnabled=false;
+    fg.translate(0,z);fg.scale(1,-1);fg.drawImage(art,0,roofHeight,w,h-roofHeight,0,0,w,z);
+    const side=surface(z,h),sg=side.getContext('2d'),back=surface(w,z),bg=back.getContext('2d');
+    function masonry(b,length){
+      const metal=['depot','warehouse','boathouse','freight','loading'].includes(style);
+      const city=style==='block',base=city?'#625b5a':metal?'#7f8174':style==='market'?'#998d79':'#938a7c';
+      ink(b,0,0,length,z,base);
+      if(style==='shelter'){
+        ink(b,0,2,length,z-4,'#708f87');ink(b,1,3,length-2,2,'#adc2ad');
+      }else if(metal){
+        for(let x=3;x<length;x+=5)ink(b,x,1,1,z-2,'#6e746d');
+        ink(b,3,4,9,12,'#4c5e5c');ink(b,4,5,7,7,'#98aaa0');
+      }else{
+        for(let y=3;y<z;y+=4){
+          ink(b,0,y,length,1,city?'#5a5354':'#827b6d');
+          for(let x=(y%8<4?3:8);x<length;x+=11)ink(b,x,y+1,1,3,city?'#6e6260':'#a19581');
+        }
+        for(let x=10;x<length-9;x+=city?17:29){
+          for(let yy=city?7:z-12;yy<z-5;yy+=13){
+            const lit=city && hash(x+yy,p.seed)%5>=2;
+            ink(b,x,yy,8,8,'#464e50');ink(b,x+1,yy+2,6,5,lit?'#cba47f':city?'#586974':'#849a96');
+            ink(b,x+4,yy+2,1,5,'#5c6261');ink(b,x-1,yy-1,10,2,city?'#807977':'#b7a992');
+          }
+        }
+      }
+      ink(b,0,0,length,2,city?'#444851':'#676e66');
+      ink(b,0,z-3,length,3,metal?'#939b91':city?'#96918b':'#b4af9e');
+      if(style==='market'){
+        ink(b,8,2,13,13,'#60685f');ink(b,9,3,11,11,'#7c8276');ink(b,17,6,2,1,'#c3baa2');
+        ink(b,25,3,5,6,'#727b71');ink(b,27,9,1,7,'#aba891');
+      }
+    }
+    sg.transform(0,1,1,0,0,0);masonry(sg,h);masonry(bg,w);
+    if(!p.style)for(const canvas of [roof,front,side,back]){
+      const b=canvas.getContext('2d');b.save();b.setTransform(1,0,0,1,0,0);
+      b.fillStyle='rgba(18,27,46,.22)';b.fillRect(0,0,canvas.width,canvas.height);b.restore();
+    }
+    const model=[{inset:0,low:0,high:z,side,end:front,back,roof}];lowBuildings.set(p,model);return model;
+  }
+  function drawArchitecture(g,c,left,far,width,height){
     const eye=345,cx=width*.5,cy=height*.53+95;
     const groundX=left+cx,groundY=far-cy;
     // The nearest bases occlude farther faces. Only camera-facing walls
     // can be seen; the back of a block never draws through its roof.
-    const parcels=[...c.cityParcels(far-height-220,far+110)].filter(p=>
-      !p.depth && p.rise>.15 && p.left<left+width+2 && p.right>left-2);
+    const parcels=(c.buildings||[]).filter(p=>(!p.route || p.route===c.route) && p.far>far-height-45 && p.near<far+45 && p.left<left+width+4 && p.right>left-4);
+    if(far>=c.cityStart && far-height<c.desertStart){
+      for(const p of c.cityParcels(far-height-220,far+110))if(!p.depth && p.left<left+width+2 && p.right>left-2)parcels.push(p);
+    }
+    if(!parcels.length)return;
     const depth=p=>Math.hypot(Math.max(p.left-groundX,0,groundX-p.right),Math.max(p.near-groundY,0,groundY-p.far));
     parcels.sort((a,b)=>depth(b)-depth(a));
     for(const p of parcels){
@@ -1231,7 +1315,7 @@ const Scene = (() => {
         const scale=eye/(eye-z);
         return [cx+(x-left-cx)*scale,cy+(far-y-cy)*scale];
       };
-      for(const tier of towerModel(p)){
+      for(const tier of (p.rise>.15?towerModel(p):lowBuilding(p))){
         const a=p.left+tier.inset,b=p.right-tier.inset,n=p.far-tier.inset,s=p.near+tier.inset;
         const [x0,y0]=project(a,n,tier.low),[x1,y1]=project(b,s,tier.low);
         const [x2,y2]=project(a,n,tier.high),[x3,y3]=project(b,s,tier.high);
@@ -1251,7 +1335,8 @@ const Scene = (() => {
             const t=(y+.5-lo)/delta,l=Math.round(x0+(x2-x0)*t),r=Math.round(x1+(x3-x1)*t);
             const u=t*(eye-tier.low)/(eye-tier.high+t*(tier.high-tier.low));
             const sy=Math.min(tier.end.height-1,Math.max(0,Math.floor(u*tier.end.height)));
-            g.drawImage(tier.end,0,sy,tier.end.width,1,l,y,r-l,1);
+            const face=groundY>=n && tier.back?tier.back:tier.end;
+            g.drawImage(face,0,sy,face.width,1,l,y,r-l,1);
           }
         }
         const lx=Math.round(x2),ty=Math.round(y2);
@@ -1266,42 +1351,8 @@ const Scene = (() => {
       const x=p.left,w=p.right-x,roofY=p.far,height=roofY-p.near;
       if(roofY<t.near-12 || p.near>t.far+12 || x-20>=t.left+TILE || x+w+20<t.left)continue;
       const {side,depth,seed:n}=p;
-      if(p.rise>.15 && depth===0){ink(g,x,t.far-roofY,w,height,'#343c45');continue;}
-      if(!depth && roofY>c.desertStart-1100){
-        const top=t.far-roofY,face=side>0?x:x+w-11;
-        ink(g,x,top,w,height,'#655b55');ink(g,x+3,top+3,w-6,height-6,'#797573');
-        for(let y=9;y<height-5;y+=14){
-          ink(g,x+3,top+y,w-6,1,'#8b8680');ink(g,x+3,top+y+1,w-6,1,'#66676a');
-        }
-        ink(g,face,top,11,height,'#655951');
-        for(let y=10;y<height-19;y+=32){
-          ink(g,face+1,top+y,8,20,'#394046');
-          for(let yy=2;yy<18;yy+=3)ink(g,face+2,top+y+yy,6,1,'#767b7a');
-          ink(g,face+1,top+y-2,8,2,'#ae9477');
-        }
-        continue;
-      }
-            cityFront(g,x,t.far-roofY,w,height,(n+depth)%4,n%893+depth);
-            if(depth===0){
-              const face=side>0?x:x+w-5,top=t.far-roofY;
-              ink(g,face,top+3,5,height-4,side>0?'#545156':'#41434b');
-              for(let bay=13;bay<height-14;bay+=17){
-                ink(g,face+1,top+bay,3,9,'#282e37');
-                ink(g,face+1,top+bay+1,1,6,hash(n,bay)%3?'#ad9376':'#59656b');
-              }
-              const door=top+height-13;
-              ink(g,face,door,5,9,'#2a333c');
-              ink(g,side>0?x-4:x+w,door+1,4,8,'#83817c');
-              if(n%4!==1){
-                const sill=side>0?x-6:x+w;
-                ink(g,sill,door-1,6,2,'#bdb294');
-                ink(g,face+1,door+1,2,5,'#c4a783');
-                for(let i=0;i<5;i++){
-                  const spill=side>0?x-8-i*2:x+w+4+i*2;
-                  ink(g,spill,door+2-i,2,5+i*2,mix('#a39784','#707379',.43+i*.13));
-                }
-              }
-            }
+      if(!depth)ink(g,x,t.far-roofY,w,height,'#343c45');
+      else cityFront(g,x,t.far-roofY,w,height,p.kind,n%893+depth);
     }
   }
 
@@ -1328,24 +1379,49 @@ const Scene = (() => {
     trace(g,x,y-20,head-side*3,y-24,'#a3aaa4');
     bevel(g,head-4,y-26,9,5,1,'#686d70');ink(g,head-3,y-24,7,2,'#ffe2aa');
   }
-  function windPump(g,x,y){
-    const steel='#756f67',light='#bca98c';
-    trace(g,x-11,y+4,x+15,y+8,'#897464');
-    for(const s of [-1,1]){
-      trace(g,x+s*3,y-35,x+s*10,y+4,steel);
-      trace(g,x+s*8,y-4,x-s*6,y-19,steel);
-      trace(g,x+s*6,y-19,x-s*3,y-32,light);
-      ink(g,x+s*10-2,y+3,5,3,'#857a6e');
+  function windPumps(g,c,left,far,width,height,clock){
+    for(const k of [5,16]){
+      const wy=c.desertStart+540+k*450,y=far-wy;
+      if(y< -50 || y>height+55)continue;
+      const bits=hash(k,83),x=(k%3!==1?7+bits%19:-322-bits%22)+10-left;
+      if(x< -65 || x>width+65)continue;
+      const cx=width*.5,cy=height*.53+95;
+      function project(u,v,z){
+        const scale=345/(345-z);
+        return [cx+(x+u-cx)*scale,cy+(y+v-cy)*scale];
+      }
+      function strut(a,b,color){trace(g,...project(...a),...project(...b),color);}
+      const steel='#585e58',sun='#acaa98',shade='#91816d';
+      // A galvanized stock tank at the outlet makes the pump's scale legible.
+      const away=k===5?1:-1,tx=x+away*27,ty=y+15;
+      for(let j=-9;j<=9;j++){
+        const half=Math.round(13*Math.sqrt(1-(j/9)**2));
+        ink(g,tx-half+2,ty+j+3,2*half+1,1,'#93816d');
+        ink(g,tx-half,ty+j+2,2*half+1,1,'#7a7b70');
+        ink(g,tx-half,ty+j,2*half+1,1,'#b4b4a1');
+        if(half>3 && Math.abs(j)<8)ink(g,tx-half+1,ty+j,half*2-1,1,j< -4?'#576c68':'#738580');
+      }
+      trace(g,x,y,x+away*12,y+1,steel);trace(g,x+away*12,y+1,tx,ty-7,steel);
+      ink(g,tx-3,ty-6,5,1,'#9bada1');ink(g,tx-2,ty-4,3,1,'#879b92');
+      for(const s of [-1,1])for(const d of [-1,1]){
+        const a=[s*7,d*6,0],b=[s*1.8,d*1.4,46];
+        strut(a,[21+s,10+d,0],shade);strut(a,b,d<0?steel:sun);
+        strut([s*7,d*6,2],[-s*4,d*3.6,22],steel);
+        strut([s*4,d*3.6,22],[-s*2,d*1.4,42],steel);
+        ink(g,x+s*7-1,y+d*6,3,2,'#888176');
+      }
+      strut([0,0,44],[18,-2,45],steel);
+      for(let i=14;i<=22;i++)strut([i,-2,44],[i,-2,47+(i-14)*.35],i<16?steel:'#aa947a');
+      const phase=clock*.94+k;
+      for(let i=0;i<14;i++){
+        const a=phase+i*Math.PI/7;
+        const tip=(r,offset)=>[-3+away*(r*Math.cos(a+offset)*.16+r*Math.sin(a+offset)*.14),r*Math.cos(a+offset)*.98,46+r*Math.sin(a+offset)];
+        strut(tip(2,0),tip(13,0),steel);
+        for(let j=6;j<=13;j++)strut(tip(j,0),tip(j,.25),Math.sin(a)<-.25?'#8b8b81':'#c6bfaa');
+      }
+      const hub=project(-3,0,46);
+      bevel(g,hub[0]-2,hub[1]-2,5,4,1,'#716d63');ink(g,hub[0]-1,hub[1]-2,2,1,'#d8c5a7');
     }
-    trace(g,x,y-37,x+18,y-42,steel);
-    bevel(g,x+15,y-44,11,5,1,'#9b8e79');
-    for(let i=0;i<12;i++){
-      const a=i*Math.PI/6;
-      const at=r=>[x+r*Math.cos(a),y-37+r*.9*Math.sin(a)];
-      const [xx,yy]=at(12),[mx,my]=at(4);
-      trace(g,mx,my,xx,yy,steel);trace(g,mx,my,xx-2*Math.sin(a),yy+2*Math.cos(a),light);
-    }
-    ink(g,x-2,y-39,4,4,'#6d6b61');
   }
   function sandstone(g,x,y,n){
     const span=24+n%26,depth=11+(n>>>4)%11;
@@ -1371,11 +1447,13 @@ const Scene = (() => {
     let last=-1,run=start;
     for(let wx=Math.floor(start/step)*step;wx<end;wx+=step){
       const bank=52*Math.sin(wx/139)+14*Math.sin(wx/43);
-      const channel=Math.abs(((y+wx*.27-bank+54000)%574)-280);
+      const cut=((y+wx*.27-bank+54000)%574)-280,channel=Math.abs(cut);
       const patch=Math.sin(wx/49+y/93)+.63*Math.sin(wx/87-y/46)+.37*Math.sin(wx/15+y/19);
       let tone=patch>1.1?4:patch>.1?3:2;
-      if(channel<8+2*Math.sin(wx/13))tone=1;
-      else if(channel<14 && patch>.25)tone=4;
+      const edge=8+2*Math.sin(wx/13);
+      if(channel<edge)tone=cut>edge-2?0:1;
+      else if(cut<0 && channel<edge+3)tone=5;
+      else if(channel<15 && patch>.25)tone=4;
       if(tone!==last){
         if(last>=0)ink(g,run,py,wx-run,1,palette[last]);
         run=Math.max(start,wx);last=tone;
@@ -1384,13 +1462,22 @@ const Scene = (() => {
     if(last>=0)ink(g,run,py,end-run,1,palette[last]);
   }
   function yucca(g,x,y,n) {
-    trace(g,x,y,x+10,y+4,'#897560');
-    ink(g,x-1,y-7,3,8,'#6e6658');
-    for(let i=0;i<8;i++){
-      const xx=x-8+i*2,yy=y-10-(hash(n,i)%8);
-      trace(g,x,y-5,xx,yy,i%2?'#707566':'#8b8d72');
+    const spread=6+n%5;
+    for(let j=0;j<12;j++){
+      const a=j*2.4+n%19,r=spread-(j%4),dx=Math.cos(a)*r,dy=Math.sin(a)*r;
+      trace(g,x,y,x+dx+8,y+dy*.46+4,'#9a856c');
     }
-    trace(g,x,y-4,x+2,y-20,'#6b6658');ink(g,x+1,y-21,3,4,'#bca984');
+    for(let j=0;j<12;j++){
+      const a=j*2.4+n%19,r=spread-(j%4),dx=Math.cos(a)*r,dy=Math.sin(a)*r;
+      const midX=x+dx*.52,midY=y+dy*.39-4,tipY=y+dy*.64-4-(j%4);
+      trace(g,x,y,midX,midY,dy<0?'#686e59':'#83886a');
+      trace(g,x+1,y,midX+1,midY,dy<0?'#7f8468':'#919776');
+      trace(g,midX,midY,x+dx,tipY,dx>0?'#858970':'#a4a382');
+    }
+    if(n%3===0){
+      trace(g,x,y-2,x+2,y-16,'#857d65');
+      for(let j=0;j<3;j++)ink(g,x+1+j%2,y-17+j*2,2,2,'#c5ae89');
+    }
   }
   function lateTerrain(g,c,t) {
     const sy=y=>t.far-y;
@@ -1444,6 +1531,14 @@ const Scene = (() => {
         const n=hash(y,35);
         ink(g,right+wide-2-n%3,py,3+n%4,1,mix(sidewalk,'#b49c83',sand));
         ink(g,l-wide-2,py,3+(n>>>8)%5,1,mix(sidewalk,'#ae9881',sand));
+        // Sand catches against the leeward pavement lip in tapering drifts.
+        const reach=Math.sin(y/71)+.58*Math.sin(y/23);
+        if(sand>.8 && reach>.86){
+          const toe=Math.round((reach-.86)*10),jitter=(n>>>7)%3;
+          ink(g,right-toe,py,toe+wide-1,1,'#998777');
+          if(toe>2)ink(g,right-toe-jitter-1,py,2,1,'#706961');
+          if(toe>4 && n%3===0)ink(g,right-toe-3-n%6,py,1,1,'#8b7e6f');
+        }
       }
     }
     for(let k=Math.floor((t.near-40)/172);k<=Math.ceil((t.far+40)/172);k++){
@@ -1507,8 +1602,8 @@ const Scene = (() => {
       const n=hash(k,83),wy=c.desertStart+540+k*450;
       if(wy<t.near-90||wy>t.far+90)continue;
       const east=k%3!==1,x=east?7+(n%19):-322-(n%22);
-      if(k===5 || k===16)windPump(g,x+10,sy(wy));
-      else if(n%3!==0)sandstone(g,x,sy(wy),n);
+      if(k===5 || k===16)continue;
+      if(n%3!==0)sandstone(g,x,sy(wy),n);
       else {yucca(g,x+7,sy(wy),n);yucca(g,x+21,sy(wy)+9,n>>>3);}
     }
     g.restore();
@@ -2134,17 +2229,62 @@ const Scene = (() => {
         g.restore();
     }
   }
+  // A dry plant has a broken root and crooked, forked stems around an open
+  // crown. Keep those branches attached as the wind turns the plant over.
+  const brushModels=Array.from({length:8},(_,seed)=>{
+    const stems=[];
+    for(let i=0;i<7;i++){
+      const bits=hash(i+27,seed+50),a=i*2.4+(bits%31)/55;
+      const point=(angle,r,z)=>[Math.cos(angle)*r,Math.sin(angle)*r*.87,z];
+      const root=[-1,.5,-5],knee=point(a,3,-3.5),elbow=point(a+.21,6.1,.2);
+      const tip=point(a+.49,4.7,3.5+(bits>>>9)%5);
+      const fork=point(a-.55,6.1+(bits>>>18)%4,1+(bits>>>16)%4);
+      stems.push([[root,knee],[knee,elbow],[elbow,tip],[elbow,fork],
+        [fork,point(a-.75,6.5,4.2+(bits>>>13)%3)],
+        [tip,point(a+.68,3.4,tip[2]+1.1)],
+        [knee,point(a-.46,6.3,-3.2)]]);
+      if(i===0)stems[i].push([root,[-2.4,1,-7.4]]);
+    }
+    return stems;
+  });
   function tumbleweed(g,w,left,far,clock) {
-    const x=w.x-left,y=far-w.y,phase=w.spin+(clock-w.arrival)*w.vx*.10;
-    const age=w.hit===null?0:clock-w.hit;
-    if(age>.7)return;
-    const hop=2+4*Math.abs(Math.sin(phase*.8));
-    ink(g,x-4,y+2,10,2,'#393b3e');
-    for(let i=0;i<12;i++){
-      const a=phase+i*2.4,r=5+(i%4),cx=x+Math.cos(a)*(age*24),cy=y-hop+Math.sin(a)*age*18;
-      const xx=cx+Math.cos(a)*r,yy=cy+Math.sin(a)*r;
-      trace(g,cx-2*Math.sin(a),cy+Math.cos(a)*2,xx,yy,i%3?'#bc956c':'#806957');
-      trace(g,xx,yy,xx+Math.cos(a+1)*3,yy+Math.sin(a+1)*3,i%2?'#d5b589':'#9b795a');
+    if(!Number.isFinite(w.x))return;
+    const age=w.hit===null?0:Math.max(0,clock-w.hit),variant=hash(w.y,12)%8;
+    const size=1+variant*.049,stems=brushModels[variant];
+    const center=(w.hitX??w.x)-left;
+    const spin=w.spin+((w.hitX??w.x)-w.at)/(7.4*size);
+    const lift=1.8*Math.max(0,Math.sin(spin*1.85+w.spin))**2;
+    const y=far-w.y;
+    // At impact the individual stems inherit the wind, then skid to rest.
+    const drag=1-Math.exp(-3.8*age),pieces=[];
+    for(let i=0;i<stems.length;i++){
+      const bits=hash(i+3,variant+1),a=spin+drag*((bits%9)-4);
+      const ca=Math.cos(a),sa=Math.sin(a),yaw=.56+.29*Math.sin(a*.54+w.spin);
+      const cy=Math.cos(yaw),sy=Math.sin(yaw);
+      const px=center+drag*(w.vx*.19+(bits%25)-12);
+      const py=y+drag*(15+(bits>>>7)%20);
+      const h=(1-drag)*(lift+4)+drag*1.4+Math.max(0,age*(.42-age))*100;
+      function vertex([u,v,z]){
+        const along=(ca*u+sa*z)*size,up=(ca*z-sa*u)*size;
+        const depth=along*sy+v*cy;
+        return [px+along*cy-v*sy,py+depth*.88-up*(.47-.15*drag)-h,depth*.43+up];
+      }
+      for(const [index,[start,end]] of stems[i].entries()){
+        const p=vertex(start),q=vertex(end);
+        pieces.push({p,q,index,light:(p[2]+q[2])*.5});
+      }
+      if(age || i===0){
+        g.fillStyle='rgba(38,30,28,.26)';
+        const span=age?3:Math.round(6*size);
+        g.fillRect(Math.round(px-span+1),Math.round(py),2*span,2);
+        if(!age)g.fillRect(Math.round(px-span+3),Math.round(py-1),2*span-4,1);
+      }
+    }
+    pieces.sort((a,b)=>a.light-b.light);
+    for(const {p,q,index,light} of pieces){
+      const color=light< -2?'#5f4e44':light<1?'#816d57':light<4?'#ac8e69':'#c7ac83';
+      trace(g,p[0],p[1],q[0],q[1],color);
+      if(index===1 && light>0)ink(g,p[0],p[1],2,1,'#997c5d');
     }
   }
   let hullSprite,beamFoot;
@@ -2261,6 +2401,7 @@ const Scene = (() => {
       }
     }
 
+    if(far>c.desertStart)windPumps(g,c,left,far,width,height,c.elapsed+crashSeconds);
     const sunset=eased((c.distance-(c.cityStart-13300))/8000)*(1-eased((c.distance-(c.cityStart-6100))/6300));
     const night=eased((c.distance-(c.cityStart-8200))/9300)*(1-eased((c.distance-c.desertStart+300)/6100));
     if(sunset>0 || night>0){
@@ -2391,7 +2532,7 @@ const Scene = (() => {
     if(broken) tornCaster(g,c.x-left,anchor,c,crashSeconds,motion);
     if(c.air) airLight(g,c.air,left,anchor);
     if(c.distance>=c.cityStart-500)crossingSignals(g,c,left,far,far-height,crashSeconds);
-    drawTowers(g,c,left,far,width,height);
+    drawArchitecture(g,c,left,far,width,height);
     saucer(g,c,left,anchor,c.elapsed+crashSeconds,true);
     // The sign is mounted over the two approach lanes; traffic passes underneath.
     const signY=far-(c.forkStart-175), sx=-142-left;
