@@ -4,7 +4,7 @@ const WheelSound = (() => {
   const setting = 'one-bad-wheel.audio.v1';
   const effectsLevel = .18;
   const theme=document.getElementById('theme');
-  let rolling=false,tempoTime=0;
+  let rolling=false;
   function playTheme() {
     if(enabled && rolling && theme.paused)theme.play().catch(()=>{ /* A later gesture can authorize playback. */ });
   }
@@ -172,9 +172,6 @@ const WheelSound = (() => {
   function start(fresh) {
     if(fresh){
       theme.currentTime=0;
-      theme.playbackRate=1;
-      theme.preservesPitch=true;
-      tempoTime=0;
     }
     rolling=true;
     nextSeam=0; nextMix=0;
@@ -201,17 +198,6 @@ const WheelSound = (() => {
   }
   function move(c) {
     if(!enabled)return;
-    if(rolling && c.elapsed-tempoTime>=.18){
-      const dt=c.elapsed-tempoTime;
-      tempoTime=c.elapsed;
-      const road=Math.min(1,c.distance/c.freewayEnd);
-      const chase=c.patrol?.lights ? .08 : 0;
-      const backup=c.backup?.lights ? .055 : 0;
-      const air=c.air ? .045+.04*(1-Math.exp(-c.air.convoys/5)) : 0;
-      const target=1+.16*road+chase+backup+air;
-      const rate=theme.playbackRate+(target-theme.playbackRate)*(1-Math.exp(-dt/2));
-      if(Math.abs(rate-theme.playbackRate)>.0001)theme.playbackRate=rate;
-    }
     if(!ctx || ctx.state!=='running' || ctx.currentTime<nextMix) return;
     const now=ctx.currentTime;
     nextMix=now+.045;
