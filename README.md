@@ -33,4 +33,4 @@ Your best score is saved in this browser. After a crash, **Challenge a friend** 
 
 Open `index.html` in a browser to play locally. To host your copy on GitHub Pages, put these files in the root of your repository, then select **Settings → Pages → Deploy from a branch → main → / (root)**.
 
-The game uses no third-party artwork sprites, recordings, web fonts or game engine.
+The theme is **Deep Pulse Intensity Demo**, supplied for One Bad Wheel. It begins at its recorded tempo and builds with the road, pursuing cruisers and federal response. The game draws its pixel art and synthesizes its vehicle sounds in the browser.

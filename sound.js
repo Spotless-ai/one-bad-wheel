@@ -2,6 +2,13 @@
 // filtered noise and decaying metal resonances rather than pitched game cues.
 const WheelSound = (() => {
   const setting = 'one-bad-wheel.audio.v1';
+  const theme=document.getElementById('theme');
+  let rolling=false,tempoTime=0;
+  function playTheme() {
+    if(enabled && rolling && theme.paused)theme.play().catch(()=>{ /* A later gesture can authorize playback. */ });
+  }
+  // Some media engines pause while seeking back to the first beat of a loop.
+  theme.addEventListener('seeked',playTheme);
   let enabled = true;
   try { enabled = localStorage.getItem(setting) !== 'off'; } catch { /* Use the default. */ }
   let ctx, master, tire, air, traffic, engine, engineLevel, pan, siren, sirenLevel, backupSiren, backupLevel;
@@ -67,9 +74,6 @@ const WheelSound = (() => {
     });
   }
   function init() {
-    const Engine=window.AudioContext || window.webkitAudioContext;
-    if (!Engine) return false;
-    ctx=new Engine();
     master=ctx.createGain(); master.gain.value=.70;
     const compressor=ctx.createDynamicsCompressor();
     compressor.threshold.value=-15; compressor.ratio.value=2.6;
@@ -135,7 +139,6 @@ const WheelSound = (() => {
       const chatter=.6+.4*Math.cos(2*Math.PI*(31*t-20*t*t));
       return pressure*chatter*(grit*.82+(grit-previousGrit)*.9);
     });
-    return true;
   }
   function play(buffer,volume,rate=1) {
     const src=ctx.createBufferSource(), level=ctx.createGain();
@@ -144,14 +147,38 @@ const WheelSound = (() => {
     src.onended=() => {src.disconnect();level.disconnect();};
     src.start();
   }
-  function start() {
-    nextSeam=0; nextMix=0;
-    if(!enabled) return;
+  function sessionType(type) {
     try {
-      if(!ctx && !init()) return;
+      if(navigator.audioSession && navigator.audioSession.type!==type) navigator.audioSession.type=type;
+    } catch { /* The embedding browser can manage routing itself. */ }
+  }
+  function unlock() {
+    if(!enabled) return;
+    sessionType('playback');
+    playTheme();
+    const Engine=window.AudioContext || window.webkitAudioContext;
+    if(!Engine) return;
+    try {
+      if(!ctx)ctx=new Engine();
+      // Request playback inside the gesture, before synthesizing any buffers.
       if(ctx.state!=='running') ctx.resume().catch(() => {});
-      master.gain.setTargetAtTime(.70,ctx.currentTime,.025);
-    } catch { /* The game also runs on devices without audio output. */ }
+      if(!master)init();
+    } catch {
+      if(ctx)ctx.close().catch(()=>{});
+      ctx=null;master=null;engineLevel=null;
+    }
+  }
+  function start(fresh) {
+    if(fresh){
+      theme.currentTime=0;
+      theme.playbackRate=1;
+      theme.preservesPitch=true;
+      tempoTime=0;
+    }
+    rolling=true;
+    nextSeam=0; nextMix=0;
+    unlock();
+    if(enabled && master)master.gain.setTargetAtTime(.70,ctx.currentTime,.025);
   }
   function silence() {
     if(!ctx || !engineLevel) return;
@@ -161,12 +188,30 @@ const WheelSound = (() => {
   }
   function toggle() {
     enabled=!enabled;
-    if(enabled) start();
-    else { silence(); if(ctx) master.gain.setTargetAtTime(0,ctx.currentTime,.015); }
+    if(enabled) {unlock();if(master)master.gain.setTargetAtTime(.70,ctx.currentTime,.025);}
+    else { pause(); if(ctx) master.gain.setTargetAtTime(0,ctx.currentTime,.015); }
     try {localStorage.setItem(setting,enabled?'on':'off');} catch { /* Session setting. */ }
   }
+  function pause() {
+    rolling=false;
+    theme.pause();
+    silence();
+    sessionType('auto');
+  }
   function move(c) {
-    if(!enabled || !ctx || ctx.state!=='running' || ctx.currentTime<nextMix) return;
+    if(!enabled)return;
+    if(rolling && c.elapsed-tempoTime>=.18){
+      const dt=c.elapsed-tempoTime;
+      tempoTime=c.elapsed;
+      const road=Math.min(1,c.distance/c.freewayEnd);
+      const chase=c.patrol?.lights ? .08 : 0;
+      const backup=c.backup?.lights ? .055 : 0;
+      const air=c.air ? .045+.04*(1-Math.exp(-c.air.convoys/5)) : 0;
+      const target=1+.16*road+chase+backup+air;
+      const rate=theme.playbackRate+(target-theme.playbackRate)*(1-Math.exp(-dt/2));
+      if(Math.abs(rate-theme.playbackRate)>.0001)theme.playbackRate=rate;
+    }
+    if(!ctx || ctx.state!=='running' || ctx.currentTime<nextMix) return;
     const now=ctx.currentTime;
     nextMix=now+.045;
     const overhead=c.air?Math.max(0,1-Math.hypot(c.air.x-c.x,c.air.lead)/400):0;
@@ -218,6 +263,8 @@ const WheelSound = (() => {
     }
   }
   function crash(c) {
+    rolling=false;
+    theme.pause();
     silence();
     if(!enabled || ctx?.state!=='running') return;
     if(c.runoff){play(strikes.grass,.82);return;}
@@ -238,5 +285,5 @@ const WheelSound = (() => {
   function pileup(hit) {
     if(enabled && ctx?.state==='running') play(strikes.car,.42+Math.min(1,hit.force/115)*.43,.84);
   }
-  return {start,silence,move,crash,closeCall,bikeHit,pileup,toggle,get enabled(){return enabled;}};
+  return {start,unlock,pause,move,crash,closeCall,bikeHit,pileup,toggle,get enabled(){return enabled;}};
 })();

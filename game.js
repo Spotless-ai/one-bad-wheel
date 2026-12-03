@@ -23,6 +23,7 @@
   let best = 0, paused = false, crashMenu = false, impactTime = 0;
   let readingHelp=false;
   let guiding=false,guideTouch=false,guideSeen=false,guideAge=1;
+  let lastMenuPointer='';
   let previous = null, idleTime = 0, visibleScore = -1, visibleArea = '';
   let previousWidth = 0;
   let lastBonus = null, lastPileup=null, lastBikeHit=null, remainder = 0;
@@ -127,8 +128,11 @@
     display();
   }
   function showGuide(event) {
-    guideTouch=event?.pointerType ? event.pointerType==='touch' || event.pointerType==='pen' :
-      event?.type==='keydown'?false:matchMedia('(pointer:coarse)').matches;
+    const compactTouch=navigator.maxTouchPoints>0 && Math.min(screen.width,screen.height)<=640;
+    guideTouch=event?.type!=='keydown' && (lastMenuPointer==='touch' || lastMenuPointer==='pen' ||
+      event?.pointerType==='touch' || event?.pointerType==='pen' || event?.sourceCapabilities?.firesTouchEvents ||
+      matchMedia('(pointer:coarse)').matches || compactTouch || navigator.userAgentData?.mobile===true);
+    WheelSound.unlock();
     guiding=true;readingHelp=false;guideAge=0;
     menu('guide');
   }
@@ -153,7 +157,7 @@
       crashMenu = false;
       lastBonus = null;lastPileup=null;lastBikeHit=null;
     }
-    WheelSound.start();
+    WheelSound.start(fresh);
     paused = false;
     previous = null;
     overlay.hidden = true;
@@ -165,7 +169,7 @@
   }
   function pause() {
     clearInput();
-    WheelSound.silence();
+    WheelSound.pause();
     if (Course.state !== 'run' || paused) return;
     paused = true;
     menu('pause');
@@ -238,6 +242,16 @@
     minHold[side] = Course.elapsed + .105;
   }
   canvas.addEventListener('pointerdown',steerPointer);
+  overlay.addEventListener('pointerdown',event=>{lastMenuPointer=event.pointerType;},true);
+  overlay.addEventListener('touchstart',()=>{lastMenuPointer='touch';},{capture:true,passive:true});
+  // A touch release can authorize audio even when its pointerdown could not.
+  // The guide transfers pointer capture to the canvas during that first press.
+  function resumeTouchAudio(event) {
+    const entering=Course.state==='ready' && !readingHelp && event.target.closest('#start');
+    if(!paused && (entering || guiding || Course.state==='run'))WheelSound.unlock();
+  }
+  game.addEventListener('touchend',resumeTouchAudio,{capture:true,passive:true});
+  game.addEventListener('pointerup',resumeTouchAudio,true);
   start.addEventListener('pointerdown',event=>{
     if(!guiding || event.button!==0)return;
     begin(true);steerPointer(event);
@@ -264,6 +278,7 @@
   byId('show-guide').addEventListener('click',showGuide);
   window.addEventListener('keydown', event => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
+    lastMenuPointer='';
     if(guiding && event.code==='Escape'){
       event.preventDefault();guiding=false;menu('ready');start.focus({preventScroll:true});return;
     }
