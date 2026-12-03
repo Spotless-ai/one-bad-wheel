@@ -12,7 +12,7 @@ Take Route 26 toward Millhaven or follow Exit 4 to Port Alder. Stay ahead of bot
 
 On the eight-lane expressway, look for the amber reflectors at the ends of the concrete divider. Steer through the paved openings to switch sides. Traffic on the other carriageway travels in the opposite direction.
 
-Around 5,000 metres the expressway narrows into a downtown boulevard at night. Federal vans pursue the cart through seven signalized intersections. The units and helicopter peel away beyond the city. Look across each red light for a gap in the crossing traffic. Beyond town, tumbleweeds can snag the caster on Dry Lake Road. If a light follows you across the sand, watch for its pool of light to settle and steer clear before the beam comes down.
+Around 5,000 metres the expressway narrows into a downtown boulevard at night. The concrete divider ends at the city limits. Four spaced intersections cycle through green, amber and red as cross traffic waits or moves through. Federal vans follow the cart into town. The units and helicopter peel away beyond the city. Look across each red light for a gap in the crossing traffic. Beyond town, tumbleweeds can snag the caster on Dry Lake Road. If a light follows you across the sand, watch for its pool of light to settle and steer clear before the beam comes down.
 
 The sidewalks on Main Street, Millhaven and Port Alder are rideable. Rolling onto grass brings the cart to a stop and ends the run. Streetlight and signal posts can stop the cart. Cyclists along the curb and in the road can be knocked down by moving traffic, including police. A startled driver may steer wide or hit another vehicle. Cruisers can dodge wrecks, brake behind them or crash when caught too close.
 

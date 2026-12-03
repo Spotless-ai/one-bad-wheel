@@ -682,7 +682,11 @@ const Scene = (() => {
     const deck=mix(mix('#3a454a','#40494e',tint),c.route==='market'?'#49474b':'#414e57',destTone);
     ink(g,southEnd,py,medianWidth,1,deck);
     if(clearance>=0) {
-      if(clearance<6) {
+      if(y>=c.cityStart-100){
+        const approach=eased((y-c.cityStart+100)/100);
+        ink(g,Math.round(southEnd-3+9*approach),py,1,1,'#b49c71');
+        ink(g,Math.round(northStart+2-9*approach),py,1,1,'#b49c71');
+      }else if(clearance<6) {
         ink(g,southEnd-3,py,1,1,'#bc9e6e'); ink(g,northStart+2,py,1,1,'#bc9e6e');
       }
     } else {
@@ -1061,11 +1065,13 @@ const Scene = (() => {
     const roof=roofs[kind];
     for(let yy=22;yy<h-33;yy+=21)ink(g,x+5,y+yy,w-10,1,mix(roof,'#242e37',.36));
     for(let xx=30+seed%12;xx<w-12;xx+=55)ink(g,x+xx,y+4,1,h-34,mix(roof,'#a2a19d',.13));
-    const plant=kind===3?28:16;
-    ink(g,edge+3,y+19,plant+2,12,'#343a43');ink(g,edge,y+15,plant,13,'#696e6d');
-    ink(g,edge+1,y+15,plant-2,1,'#92918a');
-    for(let i=2;i<plant-2;i+=3)ink(g,edge+i,y+18,1,7,'#434950');
-    if(kind!==3){
+    if(kind===1 || kind===3){
+      const plant=kind===3?28:16;
+      ink(g,edge+3,y+19,plant+2,12,'#343a43');ink(g,edge,y+15,plant,13,'#696e6d');
+      ink(g,edge+1,y+15,plant-2,1,'#92918a');
+      for(let i=2;i<plant-2;i+=3)ink(g,edge+i,y+18,1,7,'#434950');
+    }
+    if(kind===0 || kind===2){
       const roomX=x+Math.floor(w*.44),roomY=y+Math.floor(h*.34);
       ink(g,roomX+3,roomY+5,33,19,'#303640');ink(g,roomX,roomY,32,19,'#626365');
       ink(g,roomX+2,roomY+1,28,13,'#807c78');ink(g,roomX+4,roomY+14,7,5,'#393e46');
@@ -1123,17 +1129,21 @@ const Scene = (() => {
     // Parcels share party walls along the avenue. Keep the cross streets
     // continuous all the way out to the edge of the camera.
     for(let block=-1;block<c.junctions.length;block++){
-      const south=Math.max(c.cityStart+125,c.junctions[0]+block*900+74);
-      const north=Math.min(c.desertStart-160,c.junctions[0]+(block+1)*900-76);
+      const south=block<0?c.cityStart+125:c.junctions[block]+74;
+      const north=block+1===c.junctions.length?c.desertStart-160:c.junctions[block+1]-76;
       if(south>t.far+12 || north<t.near-12)continue;
       for(const side of [-1,1]){
-        const key=hash(block,side),step=99+key%44;
-        for(let base=south,i=0;base<north-55;base+=step,i++){
+        for(let base=south,i=0,step;base<north-55;base+=step,i++){
+          step=83+hash(block*41+i,side+13)%91;
           const roofY=Math.min(north,base+step-2);
           if(roofY<t.near-12 || base>t.far+12)continue;
           const n=hash(i+block*11,side),height=roofY-base-(i%4===2?13:2);
           const road=c.roads(base),width=92+n%67;
-          const edge=side>0?Math.ceil(road[1].right)+23:Math.floor(road[0].left)-30;
+          // The building line clears the entire sidewalk even while the last
+          // freeway lanes taper away along the length of the parcel.
+          const topRoad=c.roads(roofY),setback=[0,3,0,8,2][n%5];
+          const edge=side>0?Math.ceil(Math.max(road[1].right,topRoad[1].right))+23+setback:
+            Math.floor(Math.min(road[0].left,topRoad[0].left))-25-setback;
           // Back lots follow a service alley, then the next street frontage.
           for(let depth=0;depth<5;depth++){
             const w=depth?128:width,offset=depth?width+17+(depth-1)*137:0;
@@ -1173,7 +1183,7 @@ const Scene = (() => {
     trace(g,x+w-5,y+2,x+w-8,y+h,'#786860');
   }
   let streetGlow;
-  function cornerLamp(g,x,y,side){
+  function lampPool(g,x,y,side){
     if(!streetGlow){
       streetGlow=document.createElement('canvas');streetGlow.width=92;streetGlow.height=84;
       const ctx=streetGlow.getContext('2d'),pool=ctx.createRadialGradient(46,42,2,46,42,43);
@@ -1182,6 +1192,9 @@ const Scene = (() => {
     }
     const head=x+side*17;
     g.drawImage(streetGlow,head-46,y-48);
+  }
+  function cornerLamp(g,x,y,side){
+    const head=x+side*17;
     ink(g,x-2,y+2,6,4,'#4c535b');ink(g,x,y-20,2,24,'#889392');
     trace(g,x,y-20,head-side*3,y-24,'#a3aaa4');
     bevel(g,head-4,y-26,9,5,1,'#686d70');ink(g,head-3,y-24,7,2,'#ffe2aa');
@@ -1284,14 +1297,8 @@ const Scene = (() => {
         }
         if(delta===-66||delta===-65)ink(g,-124,py,right+121,1,'#c2c0ad');
         if(delta===65||delta===66)ink(g,l+3,py,-145-l,1,'#c2c0ad');
-        if(y>=c.desertStart){
-          const taper=eased((y-c.desertStart)/280);
-          ink(g,-143+Math.round(7*taper),py,1,1,'#b49c71');
-          ink(g,-126-Math.round(7*taper),py,1,1,'#b49c71');
-        } else if(c.crossoverClearance(y)<0){
-          ink(g,-144,py,1,1,'#ae986e');ink(g,-125,py,1,1,'#ae986e');
-          ink(g,-142,py,16,1,'#62676a');ink(g,-140,py,10,1,y%49?'#91918b':'#737677');
-          ink(g,-130,py,4,1,'#454e55');
+        if(Math.abs(delta)>63){
+          ink(g,-136,py,1,1,'#b49c71');ink(g,-133,py,1,1,'#b49c71');
         }
         if(sand>.08 && y%49<3){
           ink(g,right+2,py,4,1,'#898078');ink(g,l-6,py,4,1,'#898078');
@@ -1329,12 +1336,7 @@ const Scene = (() => {
     }
     cityBlocks(g,c,t);
     for(const f of c.streetFixtures(t.near-80,t.far+80)){
-      if(f.type==='lamp')cornerLamp(g,f.x,sy(f.y),f.side);
-      if(f.type==='signal'){
-        const head=f.x+f.side*42,py=sy(f.y);
-        roadGlow(g,head,py-6,'#bf5848',.25);
-        for(const [dx,dy,w] of [[-3,-3,5],[1,1,4],[-1,4,2]])ink(g,head+dx,py+dy,w,1,'#715451');
-      }
+      if(f.type==='lamp')lampPool(g,f.x,sy(f.y),f.side);
     }
     for(let k=Math.floor((t.near-65)/101);k<=Math.ceil((t.far+65)/101);k++){
       const n=hash(k,663),wy=k*101+n%39,side=k%2?1:-1;
@@ -1646,6 +1648,22 @@ const Scene = (() => {
     const dx=c.x-hit.x, dy=hit.y-c.distance;
     const norm=Math.hypot(dx,dy) || 1;
     const nx=hit.wall?hit.wall.nx:dx/norm,ny=hit.wall?-hit.wall.ny:dy/norm;
+    if(hit.wall?.post){
+      // Resolve the incoming velocity at the footing. The lateral moment
+      // determines yaw; a square hit compresses the basket and returns straight.
+      const into=Math.max(0,-(nx*hit.vx-ny*hit.vy)),tx=-ny,ty=nx;
+      const slide=(hit.vx*tx-hit.vy*ty)*.52*(1-Math.exp(-5.4*seconds))/5.4;
+      const bounce=into*.19*(1-Math.exp(-7.5*seconds))/7.5;
+      const flex=1.4*Math.sin(Math.min(1,seconds/.095)*Math.PI);
+      const arm=dy*nx-dx*ny;
+      const yaw=Math.max(-2.8,Math.min(2.8,arm*into*.00125));
+      const spin=yaw*(1-Math.exp(-3.1*seconds))/3.1,a=c.turn+spin;
+      // While yawing, keep the near basket corner against the fixed post.
+      const reach=7.5*Math.abs(nx*Math.cos(a)+ny*Math.sin(a))+
+        10.5*Math.abs(ny*Math.cos(a)-nx*Math.sin(a))+2*(Math.abs(nx)+Math.abs(ny));
+      const rebound=Math.max(bounce-flex,reach-dx*nx-dy*ny-1);
+      return {nx,ny,coast:0,dx:nx*rebound+tx*slide,dy:ny*rebound+ty*slide,spin,carJolt:0};
+    }
     const t=Math.max(0,Math.min(1,(seconds-.075)/.78));
     const slow=1-Math.pow(1-t,2.8);
     const curb=hit.kind==='curb';
@@ -1683,8 +1701,9 @@ const Scene = (() => {
     const lateral=(spill.x-spill.sourceX)*ca-(spill.y-spill.sourceY)*sa;
     const side=Math.sign(lateral)||(seed%2?1:-1);
     const curb=spill.panel==='curb',rear=spill.panel==='rear';
-    const kinds=curb?['stone','stone','metal','stone']:['paint','metal','glass','paint'];
-    if(!curb && spill.force>45) kinds.push(rear?'lens':'glass','rubber');
+    const post=spill.panel==='post';
+    const kinds=post?['paint','metal']:curb?['stone','stone','metal','stone']:['paint','metal','glass','paint'];
+    if(!curb && !post && spill.force>45) kinds.push(rear?'lens':'glass','rubber');
     if(spill.detached) kinds.push('bumper');
     const pieces=kinds.map((kind,i)=>{
       const n=hash(seed,i),large=kind==='bumper';
@@ -1977,20 +1996,34 @@ const Scene = (() => {
     g.rotate((v.angle||0)+(v.facing==='down'?Math.PI:0));
     g.globalAlpha=strength;g.drawImage(headlightPool,-23,v.federal?-56:-51);g.restore();
   }
-  function crossingSignals(g,c,left,far,near) {
+  function crossingSignals(g,c,left,far,near,seconds) {
     for(const f of c.streetFixtures(near-40,far+40)){
-        if(f.type!=='signal')continue;
+        if(f.type!=='signal' && f.type!=='lamp')continue;
         const sign=f.side,post=f.x-left,py=far-f.y;
+        g.save();
+        const impact=c.impact;
+        if(impact?.wall?.post && impact.x===f.x+1 && impact.y===f.y-3){
+          const bend=Math.sign(impact.vx || -sign)*Math.sin(seconds*24)*Math.exp(-seconds*5.3)*.057;
+          g.translate(post+1,py+3);g.rotate(bend);g.translate(-post-1,-py-3);
+        }
+        if(f.type==='lamp'){cornerLamp(g,post,py,sign);g.restore();continue;}
         ink(g,post-2,py+2,7,4,'#747477');ink(g,post,py-17,3,22,'#515e65');
         ink(g,post,py-18,1,21,'#b3aaa0');
         const head=post+sign*42;
         trace(g,post,py-18,head,py-24,'#9b9d96');
         trace(g,post,py-12,post+sign*15,py-20,'#78868a');
         bevel(g,head-3,py-25,7,14,1,'#232c32');ink(g,head-3,py-24,1,11,'#817861');
-        // Through traffic sees red for the entire cross-street phase.
-        ink(g,head-1,py-23,3,3,'#fa715a');ink(g,head,py-23,1,1,'#ffdf96');
-        ink(g,head-1,py-19,3,2,'#585044');ink(g,head-1,py-16,3,2,'#364e4b');
-        ink(g,post+sign*3-1,py-16,3,6,'#2e363d');ink(g,post+sign*3,py-12,2,2,'#8cbcaf');
+        const junction=c.cityJunction(f.y),color=c.signalColor(junction,c.elapsed);
+        for(const [i,lens,tint] of [[0,'red','#f47761'],[1,'amber','#f1bd6c'],[2,'green','#88d9ad']]){
+          const yy=py-23+i*4;
+          ink(g,head-1,yy,3,2,color===lens?tint:'#41494a');
+          if(color===lens)ink(g,head,yy,1,1,'#e7e4bf');
+        }
+        const cross=c.signalColor(junction,c.elapsed,true);
+        ink(g,post+sign*3-1,py-16,3,6,'#2e363d');
+        ink(g,post+sign*3,py-(cross==='green'?12:cross==='amber'?14:16),2,2,
+          cross==='green'?'#85bca0':cross==='amber'?'#c5a568':'#cb7e6d');
+        g.restore();
     }
   }
   function tumbleweed(g,w,left,far,clock) {
@@ -2023,13 +2056,13 @@ const Scene = (() => {
         const sheen=31*Math.max(0,facing)+43*Math.exp(-((u+.42)**2/.10+(v+.42)**2/.07));
         const cut=rad>.91?18:rad>.86?-11:rad>.78?6:0;
         const seam=rad>.48 && rad<.87 && Math.abs(Math.sin(angle*7+.23))<.048?11:0;
-        const value=91+sheen+facing*29+cut-seam+(hash(x,y)%3)-1;
+        const value=Math.round((91+sheen+facing*29+cut-seam)/7)*7;
         r=value+5;green=value+4;b=value;
       } else if(py>9) {r=44;green=48;b=50;}
       const cu=(px+2)/14,cv=(py+6)/9,dome=cu*cu+cv*cv;
       if(dome<1){
         const z=Math.sqrt(1-dome),glint=Math.exp(-((cu+.36)**2/.09+(cv+.48)**2/.035));
-        const sky=34*z-21*cv-12*cu+63*glint;
+        const sky=Math.round((34*z-21*cv-12*cu+63*glint)/8)*8;
         r=49+sky;green=66+sky;b=71+sky;
         if(dome>.79 && cv>0){r=54;green=57;b=59;}
       }
@@ -2043,11 +2076,12 @@ const Scene = (() => {
   function saucer(g,c,left,anchor,clock,front) {
     const u=c.ufo;if(!u)return;
     const x=Math.round(u.x-left),y=Math.round(anchor-u.lead),tx=Math.round(u.aim-left);
-    const appear=eased(u.age/1.6);
+    const entry=u.entry??1,appear=1;
     g.save();g.globalAlpha=appear;
     if(!front) {
       for(let i=0;i<4;i++){
-        g.fillStyle='rgba(38,33,37,.045)';g.beginPath();g.ellipse(x+17,y+59,34-i*2,13-i,.10,0,Math.PI*2);g.fill();
+          const scale=.35+.65*entry;
+          g.fillStyle='rgba(38,33,37,.045)';g.beginPath();g.ellipse(x+17,y+59,(34-i*2)*scale,(13-i)*scale,.10,0,Math.PI*2);g.fill();
       }
       if(!beamFoot){
         beamFoot=document.createElement('canvas');beamFoot.width=54;beamFoot.height=32;
@@ -2064,7 +2098,7 @@ const Scene = (() => {
           ink(g,u.origin-left+(u.end-u.origin)*f,anchor+4*Math.sin(i+clock*4),2,1,'#c5b69a');
         }
       }
-      g.globalAlpha=appear*(u.beam?.89:u.locked?.48+.35*u.warning:.27);
+      g.globalAlpha=eased(u.age/1.1)*(u.beam?.89:u.locked?.48+.35*u.warning:.27);
       g.drawImage(beamFoot,tx-foot,anchor-16,foot*2,32);
       g.globalAlpha=appear;
       if(u.locked){
@@ -2088,6 +2122,7 @@ const Scene = (() => {
     } else {
       if(!hullSprite)hullSprite=makeHull();
       g.translate(x,y);
+      g.scale(.35+.65*entry,.35+.65*entry);
       g.rotate(Math.max(-.105,Math.min(.105,(u.aim-u.x)*.0024)));
       g.drawImage(hullSprite,-35,-20);
       if(u.locked)ink(g,-4,13,8,1,u.beam?'#c2d4be':'#b8ac8f');
@@ -2259,7 +2294,7 @@ const Scene = (() => {
     drawDebris(g,c.debris,left,far,c.elapsed+crashSeconds,true);
     if(broken) tornCaster(g,c.x-left,anchor,c,crashSeconds,motion);
     if(c.air) airLight(g,c.air,left,anchor);
-    if(c.distance>=c.cityStart-500)crossingSignals(g,c,left,far,far-height);
+    if(c.distance>=c.cityStart-500)crossingSignals(g,c,left,far,far-height,crashSeconds);
     saucer(g,c,left,anchor,c.elapsed+crashSeconds,true);
     // The sign is mounted over the two approach lanes; traffic passes underneath.
     const signY=far-(c.forkStart-175), sx=-142-left;

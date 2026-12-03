@@ -10,18 +10,23 @@ const Course = (() => {
   const freewayStart = 9000, freewayEnd = 12000;
   const serviceStart=18400, serviceEnd=22500;
   const cityStart=50000, desertStart=cityStart+7000, ufoStart=desertStart+3300;
-  const junctions=Array.from({length:7},(_,i)=>cityStart+900+i*900);
+  const junctions=[1050,2660,4550,6140].map(offset=>cityStart+offset);
   function cityJunction(y) {
-    const i=Math.round((y-junctions[0])/900);
-    return junctions[i];
+    return junctions.reduce((a,b)=>Math.abs(b-y)<Math.abs(a-y)?b:a);
+  }
+  function signalPhase(y,time){
+    const index=junctions.indexOf(y),cycle=signalCycles[index];
+    const phase=time-cycle.arrival+cycle.phase+((riderRoll(index+712)%13)-6)*.15;
+    return (phase%24+24)%24;
+  }
+  function signalColor(y,time,cross=false){
+    const phase=signalPhase(y,time);
+    if(cross)return phase>=13 && phase<21?'green':phase>=21 && phase<23?'amber':'red';
+    return phase<10?'green':phase<12?'amber':'red';
   }
   // Signed distance to the nearest end of a paved median crossover.
   function crossoverClearance(y) {
-    if(y>=desertStart)return y-desertStart;
-    if(y>=cityStart && y<desertStart) {
-      const nearest=cityJunction(y);
-      return nearest===undefined?-500:49-Math.abs(y-nearest);
-    }
+    if(y>=cityStart-100)return y-(cityStart-100);
     const along=y-(freewayEnd+620),period=1680,length=308;
     if(along<0) return along;
     const pos=along%period;
@@ -38,6 +43,7 @@ const Course = (() => {
   const freewayTime = 2*(freewayStart-roadStart) /
     (lotCruise+Math.sqrt(lotCruise**2+2*(roadGain/roadRampTime)*(freewayStart-roadStart)));
   const pullDuration = 2.15, pullSpeed = 40;
+  const signalCycles=junctions.map((y,i)=>({arrival:timeAtDistance(y),phase:[5,17,10.5,17.8][i]}));
   const mainRoad = [{id:'main',left:roadLeft,right:roadRight,
     lanes:lanes.map((x,i)=>({x,facing:i<2?'down':'up'}))}];
   const districts = [
@@ -54,7 +60,7 @@ const Course = (() => {
     parked: layout.parked, marketBays: layout.marketBays, obstacles: [],
     lotTraffic: [], traffic: [], roads, spans, edges, routeX, driveway, crossoverClearance,
     reset, start, idle, step, walkWidth, shoulderWidth, terrainAt, riverWall, bankX, medianContact, dividerAt,
-    cityStart,desertStart,ufoStart,junctions,cityJunction,streetFixtures
+    cityStart,desertStart,ufoStart,junctions,cityJunction,streetFixtures,signalColor
   };
   let randomState, nextEncounter, wave, safeLane, streetWaves, carNumber, freewayPackStart;
   let laneSpeeds = [];
@@ -87,14 +93,13 @@ const Course = (() => {
     if(near<=routePost && far>=routePost-12)add(Math.round(roads(routePost)[0].right)+13,routePost-6,0,'route');
     add(game.route==='river'?91:104,18320,0,'gantry');
     if(far<cityStart || near>desertStart)return out;
-    for(let k=Math.ceil((near-35)/134);k<=Math.floor((far-35)/134);k++){
-      const y=k*134+35;
+    for(let k=Math.ceil((near-35)/257);k<=Math.floor((far-35)/257);k++){
+      const y=k*257+35;
       if(y<cityStart+320 || y>desertStart-220 || Math.abs(y-cityJunction(y))<108)continue;
       const r=roads(y),west=k%2===0;
       add(west?Math.floor(r[0].left)-9:Math.ceil(r[1].right)+8,y,west?1:-1,'lamp');
     }
     for(const y of junctions){
-      add(-14,y-76,-1,'lamp');add(-255,y+76,1,'lamp');
       add(-12,y-64,-1,'signal');add(-255,y+64,1,'signal');
     }
     return out;
@@ -110,7 +115,7 @@ const Course = (() => {
       const base={x:post.x+1,y:post.y-(post.type==='exit'?0:3),halfWidth:2,halfLength:2};
       const cart={x:game.x,y:game.distance,angle:game.turn,halfWidth:7.5,halfLength:10.5};
       const hit=contactAxis(base,cart);
-      if(hit)return {x:base.x,y:base.y,nx:hit.nx,ny:hit.ny};
+      if(hit)return {x:base.x,y:base.y,nx:hit.nx,ny:hit.ny,post:true};
     }
     return null;
   }
@@ -788,7 +793,7 @@ const Course = (() => {
     }
     game.impact={kind,vehicle:car,vehicleId:car?.id??null,side:hitSide,x,y,wall,
       vx:game.velocity,vy:game.forwardSpeed,carX:car?.x??null,carY:car?.y??null};
-    shedParts(car,x,y,car?hitSide:'curb',Math.min(65,Math.hypot(game.velocity-(car?.vx||0),game.forwardSpeed-(car?.vy||0))),false);
+    shedParts(car,x,y,car?hitSide:wall?.post?'post':'curb',Math.min(65,Math.hypot(game.velocity-(car?.vx||0),game.forwardSpeed-(car?.vy||0))),false);
     game.crashReason=kind==='lotTraffic'?'traffic':kind;
     game.state='crash';
   }
@@ -1178,7 +1183,14 @@ const Course = (() => {
     const t=game.elapsed,d=game.distance;
     if(p.wreck){slideWreck(p,t);return;}
     p.plan=null;p.avoid=null;
-    const road=pursuitRoad(p,roads(p.y));
+    const sections=roads(p.y),openCentre=p.y>cityStart+90;
+    if(openCentre && d<desertStart){
+      const west=game.x< -134;
+      if(west!==p.west && Math.abs(game.x+134)>33 && Math.abs(p.y-cityJunction(p.y))>280){
+        p.west=west;p.passX=null;p.strikeX=null;
+      }
+    }
+    const road=pursuitRoad(p,sections);
     const ahead=roads(p.y+Math.max(32,p.speed*.4));
     const next=ahead.find(r=>r.id===road.id)||ahead[p.west?0:1];
     const lane=next.lanes;
@@ -1200,7 +1212,7 @@ const Course = (() => {
       !(Math.abs(p.y-junction)<240);
     if(!active)p.strikeX=null;
     else if(p.strikeX==null)p.strikeX=game.x+game.velocity*.18;
-    if(p.passX==null)p.passX=p.federal?p.x:flank;
+    if(p.passX==null)p.passX=p.federal?lane.reduce((a,b)=>Math.abs(a.x-p.x)<Math.abs(b.x-p.x)?a:b).x:flank;
     let aim=active?p.strikeX:p.federal?p.passX:flank;
     if(!inCity && lead>53 && cycle<3)aim=game.x+game.velocity*.16;
     if(pullOff)aim=p.west?next.left+16:next.right-16;
@@ -1211,31 +1223,30 @@ const Course = (() => {
       if(lane.length>1){p.passX=flank;aim=flank;}
       speed=Math.min(speed,game.forwardSpeed+Math.max(-48,(-58-lead)*1.15));
     }
-    // Choose the corridor that will still be open when both axles have
-    // crossed. A car now on the far sidewalk can occupy this lane by then.
-    const crossing=game.crossings.find(v=>!v.wreck && v.y-p.y>0 && v.y-p.y<335);
-    if(crossing && !pullOff){
-      const rows=game.crossings.filter(v=>Math.abs(v.y-crossing.y)<42);
-      const options=[...lane.map(l=>l.x),next.left+18,next.right-18];
-      let best=-Infinity,chosen=aim;
-      for(const x of options){
-        let space=120;
-        for(const v of rows){
-          const eta=(v.y-p.y)/Math.max(45,p.speed);
-          if(eta<-.20)continue;
-          const cx=v.x+v.vx*eta;
-          const margin=(v.wreck?29:38)+Math.abs(v.vx)*.14;
-          const reach=Math.min(1,Math.max(0,eta)*2);
-          space=Math.min(space,Math.abs(blend(p.x,x,reach)-cx)-margin);
+    // Check the full time that the van occupies either crossing lane.
+    // Commit once the front bumper enters, otherwise brake behind the line.
+    const junctionAhead=junctions.find(y=>y-p.y>=50 && y-p.y<520);
+    let stopDistance=Infinity;
+    if(junctionAhead && !pullOff){
+      const dist=junctionAhead-p.y,stopLine=dist-91;
+      const rows=game.crossings.filter(v=>v.junction===junctionAhead);
+      if(rows.length){
+        aim=p.entryLane??lane.reduce((a,b)=>Math.abs(a.x-p.x)<Math.abs(b.x-p.x)?a:b).x;
+        p.entryLane=aim;
+        const pace=Math.max(1,p.speed),accel=91;
+        const eta=meters=>2*Math.max(0,meters)/(pace+Math.sqrt(pace*pace+2*accel*Math.max(0,meters)));
+        const conflict=rows.some(v=>{
+          const near=eta(v.y-p.y-41),far=Math.max(near+.4,(v.y-p.y+41)/Math.max(pace,115));
+          const first=v.wreck?v.x:crossingPose(v,t+near).x;
+          const last=v.wreck?v.x:crossingPose(v,t+far).x;
+          return aim>Math.min(first,last)-40 && aim<Math.max(first,last)+40;
+        });
+        if(conflict && stopLine>=-4){
+          stopDistance=Math.max(0,stopLine);
+          speed=Math.min(speed,Math.sqrt(2*150*stopDistance));p.brake=true;
         }
-        const score=Math.min(24,space)-Math.abs(x-p.x)*.13-Math.abs(x-aim)*.07;
-        if(score>best){best=score;chosen=x;}
       }
-      aim=chosen;
-      if(best< -8 && crossing.y-p.y>62){
-        speed=Math.min(speed,Math.max(40,(crossing.y-p.y-37)*1.8));p.brake=true;
-      }
-    }
+    }else p.entryLane=null;
     for(const v of others){
       if(v===p || Math.abs(v.y-p.y)>285)continue;
       if(v.arrival!==undefined && !v.wreck)continue;
@@ -1247,8 +1258,8 @@ const Course = (() => {
       if(Math.abs(vx-predicted)>31 && Math.abs(vx-p.x)>26)continue;
       const free=lane.filter(l=>Math.abs(vx-l.x)>38 && others.every(o=>o===p || o===v ||
         Math.abs(o.x+(o.vx||0)*eta-l.x)>29 || Math.abs(o.y+(o.vy||0)*eta-(p.y+p.speed*eta))>55));
-      if(v.unit && !v.wreck && gap<90 && Math.abs(v.x-p.x)<33) {
-        speed=Math.min(speed,Math.max(15,v.vy+(gap-66)*1.5));p.brake=true;
+      if(v.unit && !v.wreck && Math.abs(v.x-p.x)<35 && gap<75+closing*1.25) {
+        speed=Math.min(speed,Math.max(0,v.vy+(gap-76)*1.12));p.brake=true;
       } else if(free.length && gap>64)aim=free.reduce((a,b)=>Math.abs(a.x-p.x)<Math.abs(b.x-p.x)?a:b).x;
       else {speed=Math.min(speed,Math.max(12,(v.vy||0)+(gap-43)*1.8));p.brake=true;}
     }
@@ -1261,15 +1272,27 @@ const Course = (() => {
     }
     aim=bound(aim,next.left+16,next.right-16);
     if(p.bikeBrakeUntil>t){speed=Math.min(speed,p.speed-15);p.brake=true;}
-    p.speed+=bound(speed-p.speed,-180*dt,93*dt);
+    p.speed+=bound(speed-p.speed,-215*dt,93*dt);
     const desired=bound((aim-p.x)*2.8,-93,93);
-    p.vx+=bound(desired-p.vx,-208*dt,208*dt);
+    // Yield through the whole lane change, including to a partner in the
+    // blind spot. A following vehicle keeps enough room to brake to rest.
+    let steer=desired;
+    for(const v of inCity?others:[]){
+      if(v===p || v.arrival!==undefined && !v.wreck)continue;
+      const gap=v.y-p.y,dx=v.x-p.x;
+      if(Math.abs(gap)<63 && Math.abs(dx)<52 && dx*steer>0)steer=0;
+      if(gap<=0 || gap>300 || Math.abs(dx)>34)continue;
+      const limit=Math.sqrt(Math.max(0,(Math.max(0,v.vy||0))**2+2*158*Math.max(0,gap-68)));
+      if(p.speed>limit){p.speed=Math.max(limit,p.speed-230*dt);p.brake=true;}
+    }
+    if(dt>0)p.speed=Math.min(p.speed,stopDistance/dt);
+    p.vx+=bound(steer-p.vx,-208*dt,208*dt);
     p.x+=p.vx*dt;p.vy=p.speed;p.y+=p.vy*dt;
     p.angle=Math.atan2(p.vx,Math.max(22,p.speed))*.83;
     // Allow for both axles around the inside of a bend.
     const actual=roads(p.y),path=actual.find(r=>r.id===road.id)||actual[p.west?0:1];
     const half=bodyRadius(p,1,0)+2;
-    const edgeX=bound(p.x,path.left+half,path.right-half);
+    const edgeX=openCentre?bound(p.x,actual[0].left+half,actual[1].right-half):bound(p.x,path.left+half,path.right-half);
     if(edgeX!==p.x){p.x=edgeX;p.vx=bound(p.vx,-42,42);}
     p.homeX=p.x;p.phase=pullOff?'withdraw':active?'intercept':'pursuit';
     p.lights=!pullOff || p.speed>game.forwardSpeed-30;
@@ -1289,8 +1312,14 @@ const Course = (() => {
       }
       if(van || d>=desertStart)continue;
       const y=d-350-slot*105,west=game.x<-134,lanes=roads(y)[west?0:1].lanes;
-      const near=lanes.reduce((a,b)=>Math.abs(a.x-game.x)<Math.abs(b.x-game.x)?a:b);
-      const x=slot?near.x:lanes[near===lanes[0]?lanes.length-1:0].x;
+      const vehicles=[...game.traffic,...game.feds,...game.crossings,game.patrol,game.backup].filter(Boolean);
+      const choices=lanes.filter(l=>vehicles.every(v=>{
+        if(Math.abs(v.x-l.x)>42 && Math.abs(v.x+(v.vx||0)*.7-l.x)>42)return true;
+        const now=v.y-y,later=now+((v.vy||0)-game.forwardSpeed)*.85;
+        return Math.min(now,later)>90 || Math.max(now,later)<-77;
+      }));
+      if(!choices.length)continue;
+      const x=choices.sort((a,b)=>(slot?1:-1)*(Math.abs(a.x-game.x)-Math.abs(b.x-game.x)))[0].x;
       game.feds.push({id:'pursuit-van-'+slot,unit:3+slot,federal:true,model:2,color:'#3d494d',lane:slot,
         facing:'up',west,x,y,vx:0,vy:game.forwardSpeed,speed:game.forwardSpeed,angle:0,lights:true,
         trigger:game.elapsed,encounterTime:game.elapsed,phase:'pursuit'});
@@ -1418,30 +1447,39 @@ const Course = (() => {
     }
   }
 
+  function crossingPose(v,time){
+    const age=time-v.release,roll=1.15;
+    const u=Math.max(0,Math.min(1,age/roll));
+    // Approach the queue, coast to a stop, and pull away on the green.
+    const before=Math.min(0,time-v.stopTime),approach=Math.min(1,-before/1.4);
+    const incoming=before< -1.4?before+.7:-.7*approach*approach;
+    const travel=age<=0?incoming:age<roll?.5*roll*u*u:age-roll*.5;
+    return {x:v.line+v.cruise*travel,vx:v.cruise*(age<=0?approach:u)};
+  }
   function moveCrossings() {
     const d=game.distance,t=game.elapsed;
     for(const y of junctions) {
-      if(y<d-180 || y>d+1000 || game.lastJunction===y || game.practice && y<game.startDistance+170)continue;
-      if(game.lastJunction>=y)continue;
+      if(y<d-180 || y>d+1200 || game.lastJunction>=y)continue;
       game.lastJunction=y;
-      const arrival=timeAtDistance(y),bits=riderRoll(y);
-      for(let row=0;row<2;row++) {
-        const vx=row?-78:86,offsetY=row?17:-17;
-        // Both streams leave the same through lane open on each carriageway.
-        // Offset by travel time so the opening lines up as the cart reaches it.
-        const columns=[-220+52*(bits&1),-100+52*((bits>>>1)&1)];
-        for(const [n,column] of columns.entries()){
-          const at=column+(bits>>>(row*4+7))%9-4-vx*offsetY/game.forwardSpeed;
-          game.crossings.push({id:'cross-'+y+'-'+row+'-'+n,at,arrival,x:at,y:y+offsetY,
-            vx,vy:0,speed:0,angle:Math.sign(vx)*Math.PI/2,facing:'up',color:colors[(bits%6+n+row*3)%6],model:(n+row)%3});
+      const arrival=timeAtDistance(y),phase=signalPhase(y,arrival),bits=riderRoll(y);
+      const green=arrival-phase+13;
+      for(let row=0;row<2;row++){
+        const sign=row?-1:1,cruise=sign*(76+(bits>>>(row*5))%14);
+        const count=1+((bits>>>(row+4))&1);
+        for(let n=0;n<count;n++){
+          const line=(row?12:-280)-sign*n*58;
+          const release=green+.27+row*.34+n*.68;
+          const v={id:'cross-'+y+'-'+row+'-'+n,junction:y,line,release,stopTime:Math.min(arrival-2.8,green-.9),
+            cruise,arrival,y:y+(row?18:-18),vy:0,speed:0,angle:sign*Math.PI/2,
+            facing:'up',color:colors[(bits%6+n+row*3)%6],model:(n+row)%3};
+          Object.assign(v,crossingPose(v,t));game.crossings.push(v);
         }
       }
     }
-    for(const car of game.crossings){
-      if(car.wreck)slideWreck(car,t);
-      else car.x=car.at+car.vx*(t-car.arrival);
+    for(const v of game.crossings){
+      if(v.wreck)slideWreck(v,t);else Object.assign(v,crossingPose(v,t));
     }
-    game.crossings=game.crossings.filter(car=>car.y>d-480);
+    game.crossings=game.crossings.filter(v=>v.y>d-480);
   }
   function moveDesert(dt) {
     const d=game.distance,t=game.elapsed;
@@ -1461,9 +1499,18 @@ const Course = (() => {
         w.hit=t;game.snagUntil=t+.48;game.velocity+=Math.sign(w.vx)*22;
       }
     }
-    if(d<ufoStart)return;
-    if(!game.ufo)game.ufo={age:0,cycle:0,pass:0,aim:game.x+50,x:game.x+96,lead:185,exposure:0,beam:false,locked:false};
+    if(d<ufoStart-940)return;
+    if(!game.ufo)game.ufo={age:0,cycle:0,pass:0,aim:game.x,x:game.x-540,lead:450,
+      approachX:game.x-540,entry:0,exposure:0,beam:false,locked:false};
     const u=game.ufo;
+    if(d<ufoStart){
+      u.entry=smooth((d-ufoStart+940)/940);
+      u.x=blend(u.approachX,game.x,u.entry);
+      u.lead=blend(390,112,u.entry)-78*Math.sin(Math.PI*u.entry);
+      u.aim=game.x;return;
+    }
+    if(u.entry===0){u.x=game.x;u.lead=112;}
+    u.entry=1;
     u.age+=dt;u.cycle+=dt;
     const heat=1-Math.exp(-u.pass/5);
     // The first pass teaches the lock. Later salvos alternate a stationary
@@ -1487,7 +1534,7 @@ const Course = (() => {
     u.beam=activeAge>=0 && activeAge<duration;
     u.warning=u.locked && activeAge<0?1+activeAge/warning:0;
     if(u.locked)u.aim=blend(u.origin,u.end,smooth(activeAge/duration));
-    const altitude=105+12*Math.sin(u.age*.79)+68*Math.exp(-u.age);
+    const altitude=105+12*Math.sin(u.age*.79)+7*Math.exp(-u.age);
     u.lead+=(altitude-u.lead)*(1-Math.exp(-3*dt));
     const desired=u.aim+25*Math.sin(u.age*.93);
     u.x+=(desired-u.x)*(1-Math.exp(-dt*2.6));
