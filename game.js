@@ -35,6 +35,8 @@
   } catch { /* Local-file play can use a session high score. */ }
 
   function areaName() {
+    if(Course.distance>=Course.desertStart)return 'Dry Lake Road';
+    if(Course.distance>=Course.cityStart)return 'Downtown';
     if (Course.phase === 'lot') return 'Market lot';
     if (Course.phase === 'exit') return 'Driveway';
     if (Course.onService) return Course.route==='river'?'Lock Road':'Foundry Road';
@@ -46,7 +48,7 @@
   }
   function display() {
     const mode = guiding?'guide':readingHelp?'help':paused ? 'pause' : Course.state === 'crash' && !crashMenu ? 'impact' : Course.state;
-    PixelDisplay.draw(mode,Course,best,areaName(),challenge,newRecord,shareLabel,guideTouch,guideAge);
+    PixelDisplay.draw(mode,Course,best,areaName(),Course.practice?null:challenge,newRecord,shareLabel,guideTouch,guideAge);
   }
   function clearInput() {
     keys.clear();
@@ -70,6 +72,7 @@
     display();
   }
   function saveBest() {
+    if(Course.practice)return;
     newRecord=Course.score>best;
     if (Course.score <= best) return;
     best = Course.score;
@@ -107,17 +110,18 @@
     byId('hud').hidden = true;
     byId('retry').hidden = mode !== 'pause';
     byId('help').hidden=mode!=='ready';
+    byId('share').textContent=Course.practice?'Change practice start':'Challenge a friend';
     byId('show-guide').hidden=mode!=='help';
     sound.hidden = mode !== 'pause';
     full.hidden = mode !== 'pause' || !document.fullscreenEnabled;
     byId('results').hidden = mode !== 'crash';
     byId('share').hidden = mode !== 'crash';
     byId('start-text').textContent = {ready:'Tap to start',help:'Back to title',guide:'Start the run',pause:'Resume',crash:'Retry'}[mode];
-    byId('card-title').textContent = {ready:'One Bad Wheel',help:'How to play',guide:'Steering',pause:'Paused',crash:Course.runoff?'Off road':Course.impact?.vehicle?.unit?'Stopped':'Wrecked'}[mode];
+    byId('card-title').textContent = {ready:'One Bad Wheel',help:'How to play',guide:'Steering',pause:'Paused',crash:Course.crashReason==='abducted'?'Taken':Course.runoff?'Off road':Course.impact?.vehicle?.unit?'Stopped':'Wrecked'}[mode];
     byId('status').textContent = mode === 'crash' ? 'Run finished.' : mode === 'pause' ? 'Run paused.' : '';
     if(mode==='ready' && challenge) byId('status').textContent='Challenge. Beat '+challenge.target+' points on this run.';
     if(mode==='crash') byId('status').textContent=(newRecord?'New personal best. ':'')+Course.closeCalls+
-      ' close calls.'+(challenge?' Target score '+challenge.target+'.':'');
+      ' close calls.'+(Course.practice?' Practice run.':challenge?' Target score '+challenge.target+'.':'');
     if(mode==='help') byId('status').textContent='The cart pulls right. Skim traffic for 25 points. Chain passes within five seconds to earn up to 100 each. City sidewalks are rideable. Evade the searchlight to delay reinforcements.';
     if(mode==='guide') byId('status').textContent=guideTouch?'Tap the left half to go left or the right half to go right. Your first tap starts the run.':'Steer with A and D or the left and right arrows. Press a steering key to start.';
     byId('run-distance').textContent = (Course.distanceMetres ?? Math.floor(Course.distance/10)) + ' m';

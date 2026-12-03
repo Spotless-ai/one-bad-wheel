@@ -254,6 +254,17 @@ const WheelSound = (() => {
     theme.pause();
     silence();
     if(!enabled || ctx?.state!=='running') return;
+    if(c.crashReason==='abducted'){
+      for(const hz of [220,330]) {
+        const tone=ctx.createOscillator(),level=ctx.createGain(),now=ctx.currentTime;
+        tone.frequency.setValueAtTime(hz,now);tone.frequency.exponentialRampToValueAtTime(hz*1.5,now+.85);
+        level.gain.setValueAtTime(.001,now);level.gain.exponentialRampToValueAtTime(.18,now+.1);
+        level.gain.exponentialRampToValueAtTime(.001,now+.94);
+        tone.connect(level).connect(master);tone.start(now);tone.stop(now+.95);
+        tone.onended=()=>{tone.disconnect();level.disconnect();};
+      }
+      return;
+    }
     if(c.runoff){play(strikes.grass,.82);return;}
     const hit=c.impact, v=hit?.vehicle;
     const side=hit?.side==='left'||hit?.side==='right';

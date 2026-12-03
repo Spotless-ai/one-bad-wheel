@@ -222,9 +222,9 @@ const PixelDisplay = (() => {
     const pitch=Math.max(20,Math.ceil(44/scaleY));
     const actionY=h-safe.bottom-pitch*2-3;
     const y=Math.max(safe.top+2,Math.min(Math.round(h*.26),actionY-size*7-55));
-    centered(course.runoff?'OFF ROAD':course.impact?.vehicle?.unit?'STOPPED':'WRECKED',y,bone,size,true,.35);
+    centered(course.crashReason==='abducted'?'TAKEN':course.runoff?'OFF ROAD':course.impact?.vehicle?.unit?'STOPPED':'WRECKED',y,bone,size,true,.35);
     centered(course.score+' PTS',y+size*7+10,red,2,true,.37);
-    const record=newRecord?'NEW BEST':'BEST '+best;
+    const record=course.practice?'PRACTICE':newRecord?'NEW BEST':'BEST '+best;
     centered(record,y+size*7+29,newRecord?'#ffd36b':silver,1);
     const calls=course.closeCalls;
     const detail=calls+(calls===1?' CLOSE CALL':' CLOSE CALLS');
@@ -235,7 +235,7 @@ const PixelDisplay = (() => {
         y+size*7+53,'#ffd36b',1);
     }
     centered(touch.matches?'TAP TO RETRY':'SPACE TO RETRY',actionY+(pitch-7)/2,bone,1,true);
-    centered(shareLabel || 'CHALLENGE A FRIEND',actionY+pitch+(pitch-7)/2,active('share')?bone:silver,1);
+    centered(course.practice?'CHANGE START':shareLabel || 'CHALLENGE A FRIEND',actionY+pitch+(pitch-7)/2,active('share')?bone:silver,1);
     target('start',0,0,screen.width,screen.height);
     centeredTarget('share',actionY+pitch,132,pitch);
   }

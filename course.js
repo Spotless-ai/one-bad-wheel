@@ -9,8 +9,19 @@ const Course = (() => {
   const forkStart = 3600, forkEnd = 4080;
   const freewayStart = 9000, freewayEnd = 12000;
   const serviceStart=18400, serviceEnd=22500;
+  const cityStart=34000, desertStart=41000, ufoStart=44300;
+  const junctions=Array.from({length:7},(_,i)=>cityStart+900+i*900);
+  function cityJunction(y) {
+    const i=Math.round((y-junctions[0])/900);
+    return junctions[i];
+  }
   // Signed distance to the nearest end of a paved median crossover.
   function crossoverClearance(y) {
+    if(y>=desertStart)return y-desertStart;
+    if(y>=cityStart && y<desertStart) {
+      const nearest=cityJunction(y);
+      return nearest===undefined?-500:49-Math.abs(y-nearest);
+    }
     const along=y-(freewayEnd+620),period=1680,length=308;
     if(along<0) return along;
     const pos=along%period;
@@ -42,7 +53,8 @@ const Course = (() => {
     roadLeft, roadRight, exitStart, gate, lotEnd, roadStart, forkStart, forkEnd, freewayStart, freewayEnd,
     parked: layout.parked, marketBays: layout.marketBays, obstacles: [],
     lotTraffic: [], traffic: [], roads, spans, edges, routeX, driveway, crossoverClearance,
-    reset, start, idle, step, walkWidth, shoulderWidth, terrainAt, riverWall, bankX, medianContact, dividerAt
+    reset, start, idle, step, walkWidth, shoulderWidth, terrainAt, riverWall, bankX, medianContact, dividerAt,
+    cityStart,desertStart,ufoStart,junctions,cityJunction
   };
   let randomState, nextEncounter, wave, safeLane, streetWaves, carNumber, freewayPackStart;
   let laneSpeeds = [];
@@ -53,13 +65,14 @@ const Course = (() => {
     return Math.round(width*(1-smooth((y-freewayStart)/500)));
   }
   function shoulderWidth(y,west) {
+    if(y>=cityStart) return Math.round(19-10*smooth((y-desertStart)/1000));
     if(y<freewayStart) return y<forkStart?14:walkWidth(y,west);
     const opening=smooth((y-freewayStart)/(freewayEnd-freewayStart));
     const outer=west?19+Math.round(5*opening):14+Math.round(10*opening)-Math.round(16*smooth((y-14400)/640));
     const layby=Math.round(34*smooth((y-12010)/100)*smooth((14450-y)/120));
     return Math.max(outer,layby);
   }
-  function riverWall(y) {return game.route==='river' && y>=15040;}
+  function riverWall(y) {return game.route==='river' && y>=15040 && y<cityStart-650;}
   function bankX(y,edge) {
     const inland=Math.max(0,(forkEnd-y)/470);
     const shore=edge+36+Math.round(170*inland*inland+5*Math.sin(y/118));
@@ -67,7 +80,7 @@ const Course = (() => {
     const floodplain=smooth((y-freewayStart)/(freewayEnd-freewayStart))*(36+28*Math.sin((y-freewayStart)/630));
     const beyond=smooth((y-14400)/640),bank=shore+floodplain;
     if(game.route==='market') return Math.round(bank+380*beyond);
-    if(game.route==='river') return Math.round(blend(bank,edge+12+4*Math.sin(y/89),beyond));
+    if(game.route==='river') return Math.round(blend(bank,edge+12+4*Math.sin(y/89),beyond)+260*smooth((y-cityStart+900)/900));
     return Math.round(bank);
   }
 
@@ -168,6 +181,13 @@ const Course = (() => {
   }
   function roads(y) {
     if (y<forkStart) return mainRoad;
+    if(y>cityStart) {
+      const narrowing=104*smooth((y-cityStart)/780);
+      return freeway.map((r,i)=>{
+        const left=r.left+(i?0:narrowing),right=r.right-(i?narrowing:0);
+        return {...r,left,right,lanes:r.lanes.filter(lane=>lane.x>=left+18 && lane.x<=right-18)};
+      });
+    }
     if (y>serviceStart && y<serviceEnd) {
       const offset=serviceOffset(y);
       const x=56+offset;
@@ -261,7 +281,8 @@ const Course = (() => {
   function placeCart(state) {
     Object.assign(game,{x:133,velocity:-116,turn:-.84,distance:0,distanceMetres:0,score:0,bonusTotal:0,
       lastBonus:null,closeCalls:0,riders:[],debris:[],lastBikeHit:null,lastPileup:null,impact:null,elapsed:0,forwardSpeed:initialSpeed,state,phase:'lot',route:null,
-      crashReason:'',runoff:null,cameraX:132,onService:false,spilledOrange:null,patrol:null,backup:null,air:null,attackingUnit:1});
+      crashReason:'',runoff:null,cameraX:132,onService:false,spilledOrange:null,patrol:null,backup:null,air:null,attackingUnit:1,
+      crossings:[],weeds:[],ufo:null,practice:false,startDistance:0,snagUntil:0,lastJunction:null,lastWeed:null});
     game.lotTraffic=layout.departures.map(d=>({...d}));
     for(const car of game.parked) {car.close=false;car.bonusAwarded=false;}
     game.traffic.length=0;
@@ -281,7 +302,15 @@ const Course = (() => {
       car.y=(pos+1760)%1760-500;
     }
   }
-  function start(seed=Math.floor(Math.random()*4294967296)) {
+  function timeAtDistance(y) {
+    let lo=0,hi=y/initialSpeed+1;
+    for(let i=0;i<36;i++){
+      const mid=(lo+hi)/2;
+      if(distanceAt(mid)<y)lo=mid;else hi=mid;
+    }
+    return (lo+hi)/2;
+  }
+  function start(seed=Math.floor(Math.random()*4294967296),practice=null) {
     placeCart('run');
     game.seed=seed>>>0;
     randomState=game.seed;
@@ -289,7 +318,35 @@ const Course = (() => {
     nextEncounter=-5; wave=0; safeLane=1; streetWaves=false; carNumber=0; freewayPackStart=null;
     laneSpeeds=[-20-random()*8,-22-random()*8,32+random()*7,28+random()*7];
     laneSpeeds.push(laneSpeeds[2],-22-random()*8,-22-random()*8);
-    moveDepartures(0); moveTraffic(0);
+    if(practice) {
+      const d=game.startDistance=practice.metres*10,t=game.elapsed=timeAtDistance(d);
+      game.practice=true;game.distance=d;
+      game.distanceMetres=Math.floor(d/10);
+      game.phase=d<exitStart?'lot':d<roadStart?'exit':'road';
+      game.route=d>=forkStart?practice.route:null;
+      game.x=d<exitStart?95:d<roadStart?routeX(d):d<forkStart?-99:
+        d<freewayEnd?laneX(practice.route==='river'?3:2,0,d):-48;
+      if(practice.service && d>serviceStart && d<serviceEnd)game.x=roads(d)[2].lanes[0].x;
+      game.cameraX=game.x;game.velocity=0;game.turn=0;
+      game.forwardSpeed=(distanceAt(t+.01)-distanceAt(t))/.01;
+      nextEncounter=t+1.65;streetWaves=d>=roadStart;nextRider=Math.max(nextRider,d+540);
+      if(d>12190 && d<cityStart-650) {
+        movePatrol(0);
+        Object.assign(game.patrol,{x:game.x+25,y:d-165,phase:'pursuit',lights:true,trigger:t,readyAt:t+2,vy:game.forwardSpeed});
+      }
+    }
+    moveDepartures(game.elapsed); moveTraffic(game.elapsed);
+    if(practice && game.distance<lotEnd && game.distance>0) {
+      const desired=game.x;
+      const nearby=[...game.parked,...game.lotTraffic].filter(v=>Math.abs(v.y-game.distance)<52);
+      // A test start may land halfway through a shopper's pull-out.
+      const lane=spans(game.distance).find(s=>desired>=s.left && desired<=s.right);
+      let best=Infinity;
+      if(lane)for(let x=Math.ceil(lane.left+12);x<=lane.right-12;x+=2){
+        if(Math.abs(x-desired)>=best || nearby.some(v=>Math.abs(v.x-x)<33))continue;
+        game.x=x;game.cameraX=x;best=Math.abs(x-desired);
+      }
+    }
   }
   function random() {
     randomState=(Math.imul(randomState,1664525)+1013904223)>>>0;
@@ -302,7 +359,7 @@ const Course = (() => {
     return (h^(h>>>16))>>>0;
   }
   function moveRiders(dt) {
-    if(game.distance+640>=nextRider) {
+    if(nextRider<cityStart-600 && game.distance+640>=nextRider) {
       const n=riderNumber++,bits=riderRoll(n+31), highway=nextRider>=freewayStart-450;
       const road=highway || (n>0 && n%5===1+(riderRoll(Math.floor(n/5)+811)%4));
       const sides=nextRider>forkEnd && !highway?[false,true]:[n===0?false:!!(bits&1)];
@@ -351,7 +408,8 @@ const Course = (() => {
     if (!riverside && car.y<freewayEnd+380) return;
     // Keep exit traffic on its ramp through the fork and taper.
     if(car.y>serviceStart-500 && car.y<serviceEnd+500) return;
-    const codes=riverside?[[3,0],[3,1]]:freewayCodes(car.facing);
+    const codes=car.y>=desertStart?(car.facing==='down'?[[0,0],[1,0]]:[[2,0],[4,0]]):
+      riverside?[[3,0],[3,1]]:freewayCodes(car.facing);
     const current=codes.findIndex(([lane,branch])=>lane===car.lane&&branch===car.branchLane);
     if (current<0) return;
     const direction=current===0?1:current===codes.length-1?-1:random()<.5?-1:1;
@@ -375,6 +433,14 @@ const Course = (() => {
   }
   function addWave() {
     const y=distanceAt(nextEncounter);
+    if(y>=cityStart-650) {
+      if(y>desertStart+1100) {
+        const west=wave%2;
+        addTraffic(west?wave%4===1?0:1:wave%4===0?2:4,nextEncounter);
+        nextEncounter+=3.4+random()*2;
+      } else nextEncounter+=1;
+      wave++;return;
+    }
     // A break between packs gives the cruiser room to come off the shoulder.
     if(y>=12870 && y<14650) { nextEncounter+=.8; return; }
     // When pursuit is split by the divider, leave a break between the next
@@ -474,6 +540,9 @@ const Course = (() => {
         continue;
       }
       car.y=car.encounterY+car.speed*(time-car.encounterTime);
+      if(car.speed>0 && car.encounterY<cityStart && car.y>=cityStart-245) {
+        car.brake={y:car.y,speed:car.speed,time,duration:1.15};
+      }
       // Change while the car is approaching, where its indicator and lateral
       // move are readable. A change after encounter would happen off screen.
       if (!car.nextChange) car.nextChange=car.encounterTime-2.3-random()*1.4;
@@ -710,7 +779,7 @@ const Course = (() => {
         const amount=25*multiplier;
         game.closeCalls++;
         game.bonusTotal+=amount;
-        game.score=game.distanceMetres+game.bonusTotal;
+        game.score=game.distanceMetres-Math.floor(game.startDistance/10)+game.bonusTotal;
         game.lastBonus={amount,multiplier,time:game.elapsed,x:game.x,y:game.distance,vehicleId:car.id};
       }
     }
@@ -1018,6 +1087,15 @@ const Course = (() => {
   }
   function movePatrol(dt) {
     const d=game.distance,station=12180,time=game.elapsed;
+    if(d>=cityStart-600) {
+      for(const key of ['patrol','backup']){
+        const p=game[key];if(!p)continue;
+        if(p.wreck)slideWreck(p,time);
+        else {p.brake=true;p.vy*=Math.exp(-1.1*dt);p.y+=p.vy*dt;p.angle*=Math.exp(-3*dt);}
+        if(d-p.y>700)game[key]=null;
+      }
+      return;
+    }
     if(d<station-650) return;
     if(!game.patrol) {
       const west=game.x<-142,shoulder=west?-366:98;
@@ -1083,6 +1161,10 @@ const Course = (() => {
   }
 
   function moveAir(dt) {
+    if(game.distance>=cityStart-600) {
+      if(game.air) {game.air.beamLead-=220*dt;if(game.air.beamLead< -530)game.air=null;}
+      return;
+    }
     if(!game.backup || game.elapsed-game.backup.trigger<14) return;
     const t=game.elapsed,mid=game.x<-134?-246:-22;
     if(!game.air) game.air={start:t,x:mid+175,beamX:mid+92,exposure:0,
@@ -1104,6 +1186,62 @@ const Course = (() => {
     }
   }
 
+  function moveCrossings() {
+    const d=game.distance,t=game.elapsed;
+    for(const y of junctions) {
+      if(y<d-180 || y>d+1000 || game.lastJunction===y || game.practice && y<game.startDistance+170)continue;
+      if(game.lastJunction>=y)continue;
+      game.lastJunction=y;
+      const arrival=timeAtDistance(y),bits=riderRoll(y);
+      for(let row=0;row<2;row++) {
+        const vx=row?-78:86,offsetY=row?17:-17;
+        // Both streams leave the same through lane open on each carriageway.
+        // Offset by travel time so the opening lines up as the cart reaches it.
+        const columns=[-220+52*(bits&1),-100+52*((bits>>>1)&1)];
+        for(const [n,column] of columns.entries()){
+          const at=column+(bits>>>(row*4+7))%9-4-vx*offsetY/game.forwardSpeed;
+          game.crossings.push({id:'cross-'+y+'-'+row+'-'+n,at,arrival,x:at,y:y+offsetY,
+            vx,vy:0,speed:0,angle:Math.sign(vx)*Math.PI/2,facing:'up',color:colors[(bits%6+n+row*3)%6],model:(n+row)%3});
+        }
+      }
+    }
+    for(const car of game.crossings)car.x=car.at+car.vx*(t-car.arrival);
+    game.crossings=game.crossings.filter(car=>car.y>d-480);
+  }
+  function moveDesert(dt) {
+    const d=game.distance,t=game.elapsed;
+    const first=desertStart+950,spacing=535;
+    const next=Math.floor((d+730-first)/spacing);
+    if(next>=0 && next!==game.lastWeed) {
+      game.lastWeed=next;
+      const y=first+spacing*next,arrival=timeAtDistance(y),bits=riderRoll(next+1408);
+      for(let side=0;side<2;side++)game.weeds.push({y:y+side*42,arrival,
+        at:(side?-75:-205)+(bits>>>(side*8))%52-26,vx:(next%3===1?-1:1)*(48+bits%25),
+        spin:(bits%30)*.2,hit:null});
+    }
+    game.weeds=game.weeds.filter(w=>w.y>d-420);
+    for(const w of game.weeds) {
+      w.x=w.at+w.vx*(t-w.arrival);
+      if(w.hit===null && Math.hypot((game.x-w.x)/13,(d-w.y)/16)<1) {
+        w.hit=t;game.snagUntil=t+.48;game.velocity+=Math.sign(w.vx)*22;
+      }
+    }
+    if(d<ufoStart)return;
+    if(!game.ufo)game.ufo={age:0,cycle:0,aim:game.x+50,origin:game.x+110,lead:190,exposure:0,beam:false};
+    const u=game.ufo;
+    u.age+=dt;u.cycle+=dt;
+    if(u.cycle>6.1) {u.cycle=0;u.origin=u.aim;u.exposure=0;}
+    // Sweep, hold a warning ring, then commit to that patch of road.
+    if(u.cycle<2.7) {
+      const target=game.x+Math.sin(u.age*1.5)*27;
+      u.aim+=Math.max(-67*dt,Math.min(67*dt,(target-u.aim)*dt*2.4));
+    }
+    u.lead=112+9*Math.sin(u.age*.77)+76*Math.exp(-u.age);
+    u.x=u.aim+21*Math.sin(u.age*.83);
+    u.beam=u.cycle>=3.6 && u.cycle<5.55;
+    u.exposure=Math.max(0,u.exposure+(u.beam && Math.abs(game.x-u.aim)<18?1:-2)*dt);
+    if(u.exposure>=.70){game.state='crash';game.crashReason='abducted';}
+  }
   function advance(dt,direction) {
     game.elapsed+=dt;
     const t=game.elapsed,roadTime=t-openingTime;
@@ -1113,13 +1251,13 @@ const Course = (() => {
     const passed=game.distance-Math.max(600,(game.viewHeight||0)*.3+160);
     for(let i=game.debris.length-1;i>=0;i--) if(game.debris[i].y<passed) game.debris.splice(i,1);
     game.distanceMetres=Math.floor(game.distance/10);
-    game.score=game.distanceMetres+game.bonusTotal;
+    game.score=game.distanceMetres-Math.floor(game.startDistance/10)+game.bonusTotal;
     game.forwardSpeed=roadTime<0?initialSpeed+(lotCruise-initialSpeed)*Math.min(1,t/accelerationTime):
       lotCruise+roadGain*Math.min(1,roadTime/roadRampTime)+
       freewayGain*Math.min(1,Math.max(0,(roadTime-freewayTime)/freewayRampTime));
     game.phase=game.distance<exitStart?'lot':game.distance<roadStart?'exit':'road';
     moveTraffic(t); trafficReactions(); moveDepartures(t); movePatrol(dt);
-    const desired=132*direction+17+6*Math.sin(t*9);
+    const desired=(game.snagUntil>t?96:132)*direction+17+6*Math.sin(t*9);
     game.velocity+=(desired-game.velocity)*(direction===0?2.8:2.15)*dt;
     game.x+=game.velocity*dt;
     moveAir(dt);
@@ -1174,11 +1312,16 @@ const Course = (() => {
       checkCar(game.patrol,'traffic'); if(game.state==='crash') return;
     }
     if(game.backup) {checkCar(game.backup,'traffic'); if(game.state==='crash') return;}
+    if(game.distance>=cityStart-200 && game.distance<desertStart) {
+      moveCrossings();
+      for(const v of game.crossings){checkCar(v,'traffic');if(game.state==='crash')return;}
+    }
+    if(game.distance>=desertStart)moveDesert(dt);
     if(terrainAt(game.x,game.distance)==='grass') {rollOff();return;}
     settlePasses(game.lotTraffic);
     settlePasses(game.traffic);
     moveRiders(dt);
-    game.score=game.distanceMetres+game.bonusTotal;
+    game.score=game.distanceMetres-Math.floor(game.startDistance/10)+game.bonusTotal;
   }
   function step(dt,direction) {
     if (game.state!=='run' || !Number.isFinite(dt) || dt<=0) return;
