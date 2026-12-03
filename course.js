@@ -9,8 +9,8 @@ const Course = (() => {
   const forkStart = 3600, forkEnd = 4080;
   const freewayStart = 9000, freewayEnd = 12000;
   const serviceStart=18400, serviceEnd=22500;
-  const cityStart=50000, desertStart=cityStart+7000, ufoStart=desertStart+3300;
-  const junctions=[1050,2660,4550,6140].map(offset=>cityStart+offset);
+  const cityStart=50000, coreStart=cityStart+5800, desertStart=cityStart+17500, ufoStart=desertStart+3300;
+  const junctions=[1050,2660,4550,6140,8070,10080,12430,14580,16340].map(offset=>cityStart+offset);
   function cityJunction(y) {
     return junctions.reduce((a,b)=>Math.abs(b-y)<Math.abs(a-y)?b:a);
   }
@@ -43,7 +43,7 @@ const Course = (() => {
   const freewayTime = 2*(freewayStart-roadStart) /
     (lotCruise+Math.sqrt(lotCruise**2+2*(roadGain/roadRampTime)*(freewayStart-roadStart)));
   const pullDuration = 2.15, pullSpeed = 40;
-  const signalCycles=junctions.map((y,i)=>({arrival:timeAtDistance(y),phase:[5,17,10.5,17.8][i]}));
+  const signalCycles=junctions.map((y,i)=>({arrival:timeAtDistance(y),phase:[5,17,10.5,17.8,6,18,4,16.5,9][i]}));
   const mainRoad = [{id:'main',left:roadLeft,right:roadRight,
     lanes:lanes.map((x,i)=>({x,facing:i<2?'down':'up'}))}];
   const districts = [
@@ -60,7 +60,7 @@ const Course = (() => {
     parked: layout.parked, marketBays: layout.marketBays, obstacles: [],
     lotTraffic: [], traffic: [], roads, spans, edges, routeX, driveway, crossoverClearance,
     reset, start, idle, step, walkWidth, shoulderWidth, terrainAt, riverWall, bankX, medianContact, dividerAt,
-    cityStart,desertStart,ufoStart,junctions,cityJunction,streetFixtures,signalColor
+    cityStart,coreStart,desertStart,ufoStart,junctions,cityJunction,streetFixtures,signalColor,cityParcels,staticContact,aftermath
   };
   let randomState, nextEncounter, wave, safeLane, streetWaves, carNumber, freewayPackStart;
   let laneSpeeds = [];
@@ -92,6 +92,12 @@ const Course = (() => {
     const routePost=freewayStart-390;
     if(near<=routePost && far>=routePost-12)add(Math.round(roads(routePost)[0].right)+13,routePost-6,0,'route');
     add(game.route==='river'?91:104,18320,0,'gantry');
+    for(let k=Math.ceil((near-45)/340);k<=(far-27)/340;k++){
+      const y=k*340+45;if(y<freewayStart+240 || y>=cityStart)continue;
+      const r=roads(y);
+      add(Math.round(r[0].left)-shoulderWidth(y,true)-12,y,1,'mast');
+      if(game.route!=='river'||y<14400)add(Math.round(r.at(-1).right)+shoulderWidth(y,false)+16,y-(k%2?14:0),-1,'mast');
+    }
     if(far<cityStart || near>desertStart)return out;
     for(let k=Math.ceil((near-35)/257);k<=Math.floor((far-35)/257);k++){
       const y=k*257+35;
@@ -636,6 +642,13 @@ const Course = (() => {
     const w=car.wreck,drag=Math.exp(-2.8*(time-w.time)),travel=(1-drag)/2.8;
     car.x=w.x+w.vx*travel;car.y=w.y+w.vy*travel;
     car.vx=w.vx*drag;car.vy=w.vy*drag;car.angle=w.angle+w.spin*travel;
+    const wall=staticContact(car);
+    if(wall){
+      car.x+=wall.nx*(wall.depth+.05);car.y+=wall.ny*(wall.depth+.05);
+      const inward=Math.min(0,car.vx*wall.nx+car.vy*wall.ny);
+      car.vx=(car.vx-1.09*inward*wall.nx)*.78;car.vy=(car.vy-1.09*inward*wall.ny)*.78;
+      Object.assign(w,{x:car.x,y:car.y,vx:car.vx,vy:car.vy,time,angle:car.angle,spin:w.spin*drag*.5});
+    }
     if(riverWall(car.y)){
       const r=roads(car.y).at(-1),edge=r.right+shoulderWidth(car.y,false)-3;
       const limit=edge-bodyRadius(car,1,0);
@@ -735,13 +748,100 @@ const Course = (() => {
     for(let i=0;i<cars.length;i++)for(let j=i+1;j<cars.length;j++){
       const a=cars[i],b=cars[j];
       if(b.y-a.y>59)break;
-      if(a.wreck && b.wreck || Math.abs(a.x-b.x)>59)continue;
+      if(Math.abs(a.x-b.x)>59)continue;
+      if(a.wreck && b.wreck && Math.hypot(a.vx-b.vx,a.vy-b.vy)<1)continue;
       if(!collideVehicles(a,b))continue;
       for(const v of [a,b])if(v.unit){v.lights=false;v.phase='wreck';v.plan=null;v.avoid=null;}
     }
   }
+  function parcelHash(a, b = 0) {
+    let n = Math.imul(a, 374761393) + Math.imul(b, 668265263);
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return (n ^ (n >>> 16)) >>> 0;
+  }
+
+  // World-space masonry footprints are also the renderer's parcel plan.
+  const parcelBands=new Map(),parcelBandSize=256;
+  function buildCity(){
+    for(let block=-1;block<junctions.length;block++){
+      const south=block<0?cityStart+125:junctions[block]+74;
+      const north=block+1===junctions.length?desertStart-160:junctions[block+1]-76;
+      for(const side of [-1,1]){
+        for(let base=south,i=0,step;base<north-55;base+=step,i++){
+          const rise=smooth((base-coreStart+1400)/3200)*(1-smooth((base-desertStart+3000)/1600));
+          step=Math.round(100*rise)+83+parcelHash(block*41+i,side+13)%91;
+          const roofY=Math.min(north,base+step-2);
+          const n=parcelHash(i+block*11,side),height=roofY-base-(i%4===2?13:2);
+          const road=roads(base),width=92+n%67+Math.round(rise*(190+n%93));
+          // The building line clears the entire sidewalk even while the last
+          // freeway lanes taper away along the length of the parcel.
+          const topRoad=roads(roofY),setback=[0,3,0,8,2][n%5];
+          const edge=side>0?Math.ceil(Math.max(road[1].right,topRoad[1].right))+23+setback:
+            Math.floor(Math.min(road[0].left,topRoad[0].left))-25-setback;
+          // Back lots follow a service alley, then the next street frontage.
+          for(let depth=0;depth<5;depth++){
+            const w=depth?128:width,offset=depth?width+17+(depth-1)*137:0;
+            const x=side>0?edge+offset:edge-offset-w;
+            const parcel={left:x,right:x+w,near:roofY-height,far:roofY,side,depth,seed:n,kind:(n+depth)%4,rise};
+            for(let band=Math.floor(parcel.near/parcelBandSize);band<=Math.floor(roofY/parcelBandSize);band++){
+              if(!parcelBands.has(band))parcelBands.set(band,[]);
+              parcelBands.get(band).push(parcel);
+            }
+          }
+        }
+      }
+    }
+  }
+  function cityParcels(near,far){
+    if(!parcelBands.size)buildCity();
+    const first=Math.floor(near/parcelBandSize),last=Math.floor(far/parcelBandSize);
+    if(first===last)return parcelBands.get(first)||[];
+    const found=new Set();
+    for(let band=first;band<=last;band++)for(const p of parcelBands.get(band)||[])found.add(p);
+    return found;
+  }
+  // Footprints include only the material at ground level. A roof overhang,
+  // tree canopy, painted parking space or cast shadow is clear underneath.
+  const localSolids=[
+    [207,341,35,129],[215,343,833,908],[-343,-247,1234,1309],
+    [-252,-234,520,545],[12,108,2979,3040],[-1,17,3235,3260],
+    [-375,-287,5750,5820],[198,275,4437,4490],[-64,-42,5707,5717],
+    [-60,-56,5737,5741],[-40,-36,5732,5736],[-1,3,5672,5676]
+  ].map(([left,right,near,far])=>({left,right,near,far}));
+  for(const bay of layout.marketBays){
+    if(parcelHash(bay.row,bay.x)%6!==0)localSolids.push({left:bay.x-11,right:bay.x+11,near:bay.y-21,far:bay.y+21});
+  }
+  const corralRails=[
+    {x:148.5,y:-29,angle:-.855,halfWidth:1.2,halfLength:15.3},
+    {x:164.5,y:-11,angle:-.855,halfWidth:1.2,halfLength:15.3},
+    {x:168,y:-30,angle:.727,halfWidth:1.2,halfLength:12.1},
+    {x:153,y:-18,angle:-.84,halfWidth:8,halfLength:15}
+  ];
+  function staticContact(body){
+    const rx=bodyRadius(body,1,0),ry=bodyRadius(body,0,1);
+    const city=body.y+ry>=cityStart+120 && body.y-ry<=desertStart-150;
+    if(city && body.x+rx< -23 && body.x-rx> -245 || !city && body.y>6000)return null;
+    if(body.y<14 && body.y>-57)for(const rail of corralRails){
+      const hit=contactAxis(rail,body);if(hit)return {...hit,x:body.x-hit.nx*rx,y:body.y-hit.ny*ry};
+    }
+    for(const p of city?cityParcels(body.y-ry,body.y+ry):localSolids){
+      if(body.x+rx<=p.left || body.x-rx>=p.right || body.y+ry<=p.near || body.y-ry>=p.far)continue;
+      const masonry={x:(p.left+p.right)/2,y:(p.near+p.far)/2,halfWidth:(p.right-p.left)/2,halfLength:(p.far-p.near)/2};
+      const hit=contactAxis(masonry,body,true);
+      if(hit)return {...hit,x:Math.max(p.left,Math.min(p.right,body.x)),y:Math.max(p.near,Math.min(p.far,body.y)),building:true};
+    }
+    return null;
+  }
   function terrainAt(x,y) {
     const sections=roads(y),first=sections[0],last=sections.at(-1);
+    if(y>=cityStart+100 && y<desertStart-145){
+      if(x<first.left || x>last.right){
+        for(const p of cityParcels(y,y)){
+          if(x>=p.left && x<p.right && y>=p.near && y<=p.far)return 'building';
+        }
+      }
+      return 'paved';
+    }
     if(riverWall(y) && x>last.right+shoulderWidth(y,false)-7) return 'barrier';
     if(x>=first.left-shoulderWidth(y,true) && x<=first.left ||
        x>=last.right && x<=last.right+shoulderWidth(y,false)) return 'paved';
@@ -794,6 +894,10 @@ const Course = (() => {
     game.impact={kind,vehicle:car,vehicleId:car?.id??null,side:hitSide,x,y,wall,
       vx:game.velocity,vy:game.forwardSpeed,carX:car?.x??null,carY:car?.y??null};
     shedParts(car,x,y,car?hitSide:wall?.post?'post':'curb',Math.min(65,Math.hypot(game.velocity-(car?.vx||0),game.forwardSpeed-(car?.vy||0))),false);
+    if(wall){
+      const spill=game.debris.at(-1);
+      spill.normal={x:wall.nx,y:-wall.ny};spill.masonry=!!wall.building;
+    }
     game.crashReason=kind==='lotTraffic'?'traffic':kind;
     game.state='crash';
   }
@@ -1029,8 +1133,8 @@ const Course = (() => {
   }
 
   // Test the actual rotated car bodies. A spun wreck can lie across two lanes.
-  function contactAxis(a,b) {
-    if(Math.abs(a.y-b.y)>60 || Math.abs(a.x-b.x)>60) return null;
+  function contactAxis(a,b,large=false) {
+    if(!large && (Math.abs(a.y-b.y)>60 || Math.abs(a.x-b.x)>60)) return null;
     const aa=a.angle||0,bb=b.angle||0;
     let shallowest=Infinity,nx=0,ny=0;
     for(const axis of [aa,aa+Math.PI/2,bb,bb+Math.PI/2]) {
@@ -1048,6 +1152,130 @@ const Course = (() => {
     const a=car.angle||0,co=Math.cos(a),si=Math.sin(a);
     return (car.halfWidth??(car.federal?12:11))*Math.abs(x*co-y*si)+
       (car.halfLength??(car.federal?25:21))*Math.abs(x*si+y*co);
+  }
+  // The score and encounter clock stop on impact. This small, separate world
+  // advances the bodies already on screen until their momentum dissipates.
+  let crashWorld;
+  function aftermath(seconds){
+    const event=game.impact||game.runoff;
+    if(!event)return null;
+    const target=Math.max(0,Math.min(300,Math.round(seconds*120)));
+    if(!crashWorld || crashWorld.event!==event || target<crashWorld.tick){
+      const poses=new Map(),bodies=[];
+      const parked=new Set(game.parked);
+      const cart={x:game.x,y:game.distance,angle:game.turn,vx:game.velocity,vy:game.forwardSpeed,
+        halfWidth:8,halfLength:12,inv:3.4,spin:0,drag:4.5};
+      bodies.push(cart);
+      for(const v of [...game.parked,...game.lotTraffic,...game.traffic,...game.crossings,...game.feds,game.patrol,game.backup]){
+        if(!v || Math.abs(v.y-game.distance)>Math.max(780,game.viewHeight||0)+200 || poses.has(v))continue;
+        const fixed=parked.has(v)||v.phase==='parked';
+        const b={x:v.x,y:v.y,angle:v.angle||0,vx:v.vx||0,vy:v.vy??v.speed??0,
+          halfWidth:v.federal?13:12,halfLength:v.federal?26:v.model===2?23:22,
+          inv:fixed?0:v.federal?.54:1,drag:v.wreck?2.8:2.45,
+          spin:v.wreck?v.wreck.spin*Math.exp(-2.8*(game.elapsed-v.wreck.time)):0};
+        if(fixed){b.vx=0;b.vy=0;}
+        bodies.push(b);poses.set(v,b);
+      }
+      const radius=Math.max(840,game.viewHeight||0)+220,near=game.distance-radius,far=game.distance+radius;
+      const posts=streetFixtures(near,far).map(p=>({x:p.x+1,y:p.y-(p.type==='exit'?0:3),halfWidth:2,halfLength:2}));
+      const cyclists=new Map();
+      for(const rider of game.riders){
+        if(rider.y<near || rider.y>far)continue;
+        const f=rider.fall,t=f?Math.max(0,game.elapsed-f.time):0,heading=(rider.angle||0)+(rider.west?Math.PI:0);
+        const bike={x:rider.x,y:rider.y,vx:0,vy:rider.speed,angle:heading,spin:0,drag:2.2,inv:5,halfWidth:4,halfLength:10};
+        const pair={bike,fall:f,person:null};cyclists.set(rider,pair);bodies.push(bike);bike.cyclist=pair;
+        if(f){
+          const bikeLoss=Math.exp(-1.65*t),personLoss=Math.exp(-2.25*t);
+          const sx=f.vx*.4-f.side*(21+f.force*29),sy=f.vy*1.27;
+          Object.assign(bike,{x:rider.x+f.vx*(1-bikeLoss)/1.65,y:rider.y+f.vy*(1-bikeLoss)/1.65,
+            vx:f.vx*bikeLoss,vy:f.vy*bikeLoss,angle:heading+f.spin*(1-bikeLoss)/1.65,spin:f.spin*bikeLoss,drag:1.65});
+          const rate=-f.side*(2.4+f.force*2);
+          pair.person={x:rider.x+sx*(1-personLoss)/2.25,y:rider.y+sy*(1-personLoss)/2.25,
+            vx:sx*personLoss,vy:sy*personLoss,angle:heading+rate*(1-personLoss)/2.25-.6*f.side*smooth(t/.28),
+            spin:rate*personLoss,drag:2.25,inv:3,halfWidth:4,halfLength:7};
+          bodies.push(pair.person);
+        }
+      }
+      crashWorld={event,cart,bodies,poses,posts,cyclists,tick:0};
+    }
+    const w=crashWorld,dt=1/120;
+    while(w.tick<target){
+      w.tick++;
+      for(const b of w.bodies){
+        if(!b.inv)continue;
+        b.x+=b.vx*dt;b.y+=b.vy*dt;b.angle+=b.spin*dt;
+        const loss=Math.exp(-b.drag*dt);b.vx*=loss;b.vy*=loss;b.spin*=loss;
+      }
+      if(game.runoff){
+        const frame=Math.min(30,w.tick/4),lo=Math.floor(frame),a=game.runoff[lo],b=game.runoff[Math.min(30,lo+1)];
+        Object.assign(w.cart,{x:blend(a.x,b.x,frame-lo),y:blend(a.y,b.y,frame-lo),angle:blend(a.angle,b.angle,frame-lo),inv:0});
+      }
+      w.bodies.sort((a,b)=>a.y-b.y);
+      for(let pass=0;pass<4;pass++){
+        for(let i=0;i<w.bodies.length;i++){
+          const a=w.bodies[i];
+          for(let j=i+1;j<w.bodies.length;j++){
+            const b=w.bodies[j];if(b.y-a.y>65)break;
+            if(a.inv+b.inv===0)continue;
+            const hit=contactAxis(a,b);
+            if(!hit)continue;
+            const {nx,ny,depth}=hit,mass=a.inv+b.inv;
+            a.x-=nx*(depth+.04)*a.inv/mass;a.y-=ny*(depth+.04)*a.inv/mass;
+            b.x+=nx*(depth+.04)*b.inv/mass;b.y+=ny*(depth+.04)*b.inv/mass;
+            const closing=(a.vx-b.vx)*nx+(a.vy-b.vy)*ny;
+            if(closing<=0)continue;
+            const impulse=1.08*closing/mass;
+            a.vx-=nx*impulse*a.inv;a.vy-=ny*impulse*a.inv;
+            b.vx+=nx*impulse*b.inv;b.vy+=ny*impulse*b.inv;
+            const offset=(b.x-a.x)*ny-(b.y-a.y)*nx;
+            const twist=Math.max(-2.6,Math.min(2.6,offset*impulse*.0015));
+            a.spin-=twist*Math.min(1,a.inv);b.spin-=twist*Math.min(1,b.inv);
+            for(const bike of [a,b]){
+              const pair=bike.cyclist;
+              if(!pair || pair.fall || closing<8)continue;
+              const side=Math.sign(bike===a?-nx:nx)||1,force=Math.min(1,closing/175);
+              pair.fall={side,force,time:game.elapsed+w.tick*dt,vx:bike.vx,vy:bike.vy,spin:side*(3+4*force)};
+              bike.spin=pair.fall.spin;
+              pair.person={x:bike.x,y:bike.y,angle:bike.angle,vx:bike.vx-side*22,vy:bike.vy*1.1,
+                spin:-side*2.8,drag:2.25,inv:3,halfWidth:4,halfLength:7};
+              w.bodies.push(pair.person);
+            }
+          }
+          if(!a.inv)continue;
+          const stop=hit=>{
+            if(!hit)return;
+            const {nx,ny,depth}=hit;
+            a.x+=nx*(depth+.04);a.y+=ny*(depth+.04);
+            const incoming=a.vx*nx+a.vy*ny;
+            if(incoming<0){
+              const arm=(a.x-hit.x)*ny-(a.y-hit.y)*nx;
+              if(Number.isFinite(arm))a.spin+=Math.max(-2.4,Math.min(2.4,arm*incoming*.001));
+              a.vx=(a.vx-incoming*1.12*nx)*.8;a.vy=(a.vy-incoming*1.12*ny)*.8;
+            }
+          };
+          stop(staticContact(a));
+          for(const post of w.posts){
+            const hit=contactAxis(post,a);if(hit)stop({...hit,x:post.x,y:post.y});
+          }
+          if(a.y>=freewayStart-28 && a.y<cityStart && (Math.abs(a.x+134)<70 || a.y<freewayEnd)){
+            const extent=bodyRadius(a,0,1);
+            for(let row=Math.floor(a.y-extent);row<=a.y+extent;row+=3){
+              if(row<freewayStart)continue;
+              const island=dividerAt(roads(row),1,row);if(!island?.concrete)continue;
+              const wall={x:(island.left+island.right)/2,y:row+1,halfWidth:(island.right-island.left)/2,halfLength:1.5};
+              const hit=contactAxis(wall,a);
+              if(hit){stop(hit);break;}
+            }
+          }
+          if(riverWall(a.y)){
+            const edge=roads(a.y).at(-1).right+shoulderWidth(a.y,false)-2;
+            const pen=a.x+bodyRadius(a,1,0)-edge;
+            if(pen>0)stop({nx:-1,ny:0,depth:pen});
+          }
+        }
+      }
+    }
+    return w;
   }
   function vehicleContact(a,b) {return !!contactAxis(a,b);}
   function collideVehicles(a,b) {
@@ -1603,6 +1831,8 @@ const Course = (() => {
     const median=medianContact(game.x,game.distance,game.turn);
     moveRiders(dt);
     if(median){contact('curb',null,0,0,median);return;}
+    const wall=staticContact({x:game.x,y:game.distance,angle:game.turn,halfWidth:7.5,halfLength:10.5});
+    if(wall){contact('building',null,0,0,wall);return;}
     const post=postContact();
     if(post){contact('curb',null,0,0,post);return;}
     if(riverWall(game.distance)) {

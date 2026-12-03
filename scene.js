@@ -1125,30 +1125,162 @@ const Scene = (() => {
     }
   }
 
+  // The pavement is the reference plane for both the camera and collisions.
+  // Storeys rise from that plane toward the lens. A strip at constant height
+  // is parallel to the ground, so it can be sampled without splitting quads.
+  const towerArt=new Map();
+  function towerMaterial(parcel,z,span,base,stone,shade,sideFace){
+    const canvas=document.createElement('canvas');
+    canvas.width=sideFace?z:span;canvas.height=sideFace?span:z;
+    const b=canvas.getContext('2d'),seed=parcel.seed;
+    // Paint in elevation coordinates, with the lobby at level zero.
+    if(sideFace)b.transform(0,1,1,0,0,0);
+    const brick=parcel.kind===2,face=stone?(brick?'#765853':'#827b70'):'#334956';
+    const surface=mix(face,'#182435',shade);
+    ink(b,0,0,span,z,surface);
+    const bay=stone?12:15,floor=9;
+    for(let y=0,row=0;y<z;y+=floor,row++){
+      const lobby=base===0 && row<2;
+      for(let x=2,i=0;x<span-3;x+=bay,i++){
+        const suite=hash(seed+Math.floor(i/3)*37,row+base);
+        const light=suite%10<3 && (i+row+seed)%7!==0;
+        const reflection=3+hash(Math.floor((x+y*.38)/23),seed)%15;
+        const glass=stone?'#374855':row+base/9<reflection?'#4b6777':'#2e4254';
+        const w=Math.min(span-x-2,bay-(stone?4:1));
+        const tint=light?(suite%3?'#c6a783':'#b1b3a1'):glass;
+        ink(b,x,y+1,w,7,'#263440');
+        ink(b,x+1,y+2,w-1,lobby?5:4,mix(tint,'#172638',shade*.56));
+        if(light){
+          if(suite%2)ink(b,x+1,y+5,w-1,1,'#877a6e');
+          if((i+row)%3===0)ink(b,x+3,y+2,2,2,'#645e59');
+        }
+        if(!stone || lobby)ink(b,x+Math.floor(w*.5),y+1,1,6,'#354350');
+        if(stone && i%3===0)ink(b,x-2,y,2,9,mix(brick?'#98776b':'#a19881','#293540',shade));
+      }
+      if(!stone)ink(b,0,y+8,span,1,mix('#6d7980','#28394b',shade+.12));
+    }
+    if(base===0){
+      const door=Math.floor(span*.52);
+      ink(b,door-12,0,26,15,'#34414a');ink(b,door-9,1,20,11,'#ba9c76');
+      ink(b,door,0,2,12,'#4b5053');ink(b,door-13,13,28,2,'#a89c82');
+    }
+    ink(b,0,z-2,span,2,stone?'#aaa18e':'#7b8c93');
+    return canvas;
+  }
+  function towerModel(p){
+    if(towerArt.has(p))return towerArt.get(p);
+    const stone=p.kind%2===0,w=p.right-p.left,h=p.far-p.near;
+    const total=Math.round((36+p.rise*(105+p.seed%72))/9)*9;
+    const levels=stone?[0,27,Math.round(total*.69/9)*9,total]:[0,18,total];
+    const model=[];
+    for(let i=0;i<levels.length-1;i++){
+      const inset=i===0?0:i===1?(stone?7:4):16;
+      const width=w-inset*2,length=h-inset*2,z=levels[i+1]-levels[i];
+      const roof=document.createElement('canvas');roof.width=width;roof.height=length;
+      const r=roof.getContext('2d');
+      ink(r,0,0,width,length,stone?'#6a6663':'#57636c');
+      ink(r,2,2,width-4,length-4,stone?'#515257':'#404c57');
+      for(let line=17;line<length-4;line+=22)ink(r,4,line,width-8,1,'#39434b');
+      for(let yy=8;yy<length-7;yy+=7)for(let xx=6;xx<width-6;xx+=8){
+        const bit=hash(xx+p.seed,yy);
+        if(bit%3===0)ink(r,xx+bit%5,yy+(bit>>>8)%4,1+(bit>>>16)%3,1,stone?'#58595c':'#46535c');
+      }
+      ink(r,0,0,width,2,'#9c9c91');ink(r,0,0,2,length,'#828888');
+      ink(r,width-3,2,2,length-4,'#323e47');ink(r,2,length-3,width-4,2,'#35414a');
+      if(i===levels.length-2){
+        const px=p.side>0?14:width-50,py=Math.floor(length*(.23+(p.seed%29)*.01));
+        ink(r,px+4,py+5,31,16,'#323d46');ink(r,px,py,31,17,'#667078');
+        ink(r,px+1,py+1,29,1,'#949892');
+        for(let dx=3;dx<14;dx+=2)ink(r,px+dx,py+4,1,8,'#424f58');
+        bevel(r,px+17,py+3,11,11,3,'#47535b');
+        for(const [dx,dy] of [[18,7],[19,5],[21,4],[24,4],[26,6],[26,9],[24,11],[20,11],[18,9]]){
+          ink(r,px+dx,py+dy,2,1,'#748087');
+        }
+        trace(r,px+19,py+6,px+24,py+10,'#879194');ink(r,px+22,py+7,2,2,'#a4a59d');
+        const ductX=px+15;
+        ink(r,ductX,py+17,5,19,'#333e47');ink(r,ductX-1,py+17,4,18,'#798489');
+        for(const dy of [21,29])ink(r,ductX-1,py+dy,4,1,'#49565e');
+        ink(r,ductX-8,py+32,11,4,'#727d81');ink(r,ductX-10,py+30,4,8,'#4e5c64');
+        const stairX=p.side>0?width*.52:width*.30,stairY=length*.68;
+        ink(r,stairX+4,stairY+7,32,23,'#333c44');ink(r,stairX,stairY,32,25,'#697075');
+        ink(r,stairX+2,stairY+2,28,18,'#888981');ink(r,stairX+13,stairY+19,8,6,'#404950');
+        for(const vent of [11,30,68]){
+          const vx=width*.37+vent,vy=length*.24;
+          ink(r,vx,vy+2,5,4,'#353e46');ink(r,vx,vy,3,4,'#8d918b');ink(r,vx,vy,3,1,'#4a5155');
+        }
+      }
+      model.push({inset,low:levels[i],high:levels[i+1],roof,
+        side:towerMaterial(p,z,length,levels[i],stone,p.side>0?.12:.31,true),
+        end:towerMaterial(p,z,width,levels[i],stone,.24,false)});
+    }
+    if(towerArt.size>=18)towerArt.delete(towerArt.keys().next().value);
+    towerArt.set(p,model);return model;
+  }
+  function drawTowers(g,c,left,far,width,height){
+    if(far<c.coreStart-1400 || far-height>c.desertStart)return;
+    const eye=345,cx=width*.5,cy=height*.53+95;
+    const groundX=left+cx,groundY=far-cy;
+    // The nearest bases occlude farther faces. Only camera-facing walls
+    // can be seen; the back of a block never draws through its roof.
+    const parcels=[...c.cityParcels(far-height-220,far+110)].filter(p=>
+      !p.depth && p.rise>.15 && p.left<left+width+2 && p.right>left-2);
+    const depth=p=>Math.hypot(Math.max(p.left-groundX,0,groundX-p.right),Math.max(p.near-groundY,0,groundY-p.far));
+    parcels.sort((a,b)=>depth(b)-depth(a));
+    for(const p of parcels){
+      const project=(x,y,z)=>{
+        const scale=eye/(eye-z);
+        return [cx+(x-left-cx)*scale,cy+(far-y-cy)*scale];
+      };
+      for(const tier of towerModel(p)){
+        const a=p.left+tier.inset,b=p.right-tier.inset,n=p.far-tier.inset,s=p.near+tier.inset;
+        const [x0,y0]=project(a,n,tier.low),[x1,y1]=project(b,s,tier.low);
+        const [x2,y2]=project(a,n,tier.high),[x3,y3]=project(b,s,tier.high);
+        if(Math.min(x0,x2)>width || Math.max(x1,x3)<0 || Math.min(y0,y2)>height || Math.max(y1,y3)<0)continue;
+        if(groundX<a || groundX>b){
+          const lo=groundX<a?x0:x1,hi=groundX<a?x2:x3,delta=hi-lo;
+          for(let x=Math.max(0,Math.ceil(Math.min(lo,hi)-.5));x<Math.min(width,Math.ceil(Math.max(lo,hi)-.5));x++){
+            const t=(x+.5-lo)/delta,top=Math.round(y0+(y2-y0)*t),bottom=Math.round(y1+(y3-y1)*t);
+            const u=t*(eye-tier.low)/(eye-tier.high+t*(tier.high-tier.low));
+            const sx=Math.min(tier.side.width-1,Math.max(0,Math.floor(u*tier.side.width)));
+            g.drawImage(tier.side,sx,0,1,tier.side.height,x,top,1,bottom-top);
+          }
+        }
+        if(groundY>=n || groundY<=s){
+          const lo=groundY>=n?y0:y1,hi=groundY>=n?y2:y3,delta=hi-lo;
+          for(let y=Math.max(0,Math.ceil(Math.min(lo,hi)-.5));y<Math.min(height,Math.ceil(Math.max(lo,hi)-.5));y++){
+            const t=(y+.5-lo)/delta,l=Math.round(x0+(x2-x0)*t),r=Math.round(x1+(x3-x1)*t);
+            const u=t*(eye-tier.low)/(eye-tier.high+t*(tier.high-tier.low));
+            const sy=Math.min(tier.end.height-1,Math.max(0,Math.floor(u*tier.end.height)));
+            g.drawImage(tier.end,0,sy,tier.end.width,1,l,y,r-l,1);
+          }
+        }
+        const lx=Math.round(x2),ty=Math.round(y2);
+        g.drawImage(tier.roof,lx,ty,Math.round(x3)-lx,Math.round(y3)-ty);
+      }
+    }
+  }
   function cityBlocks(g,c,t) {
     // Parcels share party walls along the avenue. Keep the cross streets
     // continuous all the way out to the edge of the camera.
-    for(let block=-1;block<c.junctions.length;block++){
-      const south=block<0?c.cityStart+125:c.junctions[block]+74;
-      const north=block+1===c.junctions.length?c.desertStart-160:c.junctions[block+1]-76;
-      if(south>t.far+12 || north<t.near-12)continue;
-      for(const side of [-1,1]){
-        for(let base=south,i=0,step;base<north-55;base+=step,i++){
-          step=83+hash(block*41+i,side+13)%91;
-          const roofY=Math.min(north,base+step-2);
-          if(roofY<t.near-12 || base>t.far+12)continue;
-          const n=hash(i+block*11,side),height=roofY-base-(i%4===2?13:2);
-          const road=c.roads(base),width=92+n%67;
-          // The building line clears the entire sidewalk even while the last
-          // freeway lanes taper away along the length of the parcel.
-          const topRoad=c.roads(roofY),setback=[0,3,0,8,2][n%5];
-          const edge=side>0?Math.ceil(Math.max(road[1].right,topRoad[1].right))+23+setback:
-            Math.floor(Math.min(road[0].left,topRoad[0].left))-25-setback;
-          // Back lots follow a service alley, then the next street frontage.
-          for(let depth=0;depth<5;depth++){
-            const w=depth?128:width,offset=depth?width+17+(depth-1)*137:0;
-            const x=side>0?edge+offset:edge-offset-w;
-            if(x-20>=t.left+TILE || x+w+20<t.left)continue;
+    for(const p of c.cityParcels(t.near-12,t.far+12)){
+      const x=p.left,w=p.right-x,roofY=p.far,height=roofY-p.near;
+      if(roofY<t.near-12 || p.near>t.far+12 || x-20>=t.left+TILE || x+w+20<t.left)continue;
+      const {side,depth,seed:n}=p;
+      if(p.rise>.15 && depth===0){ink(g,x,t.far-roofY,w,height,'#343c45');continue;}
+      if(!depth && roofY>c.desertStart-1100){
+        const top=t.far-roofY,face=side>0?x:x+w-11;
+        ink(g,x,top,w,height,'#655b55');ink(g,x+3,top+3,w-6,height-6,'#797573');
+        for(let y=9;y<height-5;y+=14){
+          ink(g,x+3,top+y,w-6,1,'#8b8680');ink(g,x+3,top+y+1,w-6,1,'#66676a');
+        }
+        ink(g,face,top,11,height,'#655951');
+        for(let y=10;y<height-19;y+=32){
+          ink(g,face+1,top+y,8,20,'#394046');
+          for(let yy=2;yy<18;yy+=3)ink(g,face+2,top+y+yy,6,1,'#767b7a');
+          ink(g,face+1,top+y-2,8,2,'#ae9477');
+        }
+        continue;
+      }
             cityFront(g,x,t.far-roofY,w,height,(n+depth)%4,n%893+depth);
             if(depth===0){
               const face=side>0?x:x+w-5,top=t.far-roofY;
@@ -1170,9 +1302,6 @@ const Scene = (() => {
                 }
               }
             }
-          }
-        }
-      }
     }
   }
 
@@ -1643,41 +1772,6 @@ const Scene = (() => {
     g.restore();
   }
 
-  function recoil(c,seconds) {
-    const hit=c.impact;
-    const dx=c.x-hit.x, dy=hit.y-c.distance;
-    const norm=Math.hypot(dx,dy) || 1;
-    const nx=hit.wall?hit.wall.nx:dx/norm,ny=hit.wall?-hit.wall.ny:dy/norm;
-    if(hit.wall?.post){
-      // Resolve the incoming velocity at the footing. The lateral moment
-      // determines yaw; a square hit compresses the basket and returns straight.
-      const into=Math.max(0,-(nx*hit.vx-ny*hit.vy)),tx=-ny,ty=nx;
-      const slide=(hit.vx*tx-hit.vy*ty)*.52*(1-Math.exp(-5.4*seconds))/5.4;
-      const bounce=into*.19*(1-Math.exp(-7.5*seconds))/7.5;
-      const flex=1.4*Math.sin(Math.min(1,seconds/.095)*Math.PI);
-      const arm=dy*nx-dx*ny;
-      const yaw=Math.max(-2.8,Math.min(2.8,arm*into*.00125));
-      const spin=yaw*(1-Math.exp(-3.1*seconds))/3.1,a=c.turn+spin;
-      // While yawing, keep the near basket corner against the fixed post.
-      const reach=7.5*Math.abs(nx*Math.cos(a)+ny*Math.sin(a))+
-        10.5*Math.abs(ny*Math.cos(a)-nx*Math.sin(a))+2*(Math.abs(nx)+Math.abs(ny));
-      const rebound=Math.max(bounce-flex,reach-dx*nx-dy*ny-1);
-      return {nx,ny,coast:0,dx:nx*rebound+tx*slide,dy:ny*rebound+ty*slide,spin,carJolt:0};
-    }
-    const t=Math.max(0,Math.min(1,(seconds-.075)/.78));
-    const slow=1-Math.pow(1-t,2.8);
-    const curb=hit.kind==='curb';
-    const clipped=hit.vehicle?.phase==='pit' || hit.vehicle?.phase==='disengage';
-    const travel=curb?13:clipped?24:14;
-    const spin=curb?(nx<0?-.92:.92):Math.max(-2.8,Math.min(2.8,(dx*.19-nx*.45)*(clipped?1.45:1)))+c.turn*.3;
-    const coast=.63*(1-Math.exp(-2.5*seconds));
-    const vehicle=hit.vehicle;
-    const carry=vehicle?Math.max(0,(vehicle.vx||0)*nx-(vehicle.vy||0)*ny)*coast:0;
-    const tangent=vehicle?(hit.vx*ny+hit.vy*nx)*.085*slow:0;
-    return {nx,ny,coast,dx:nx*(slow*travel+carry)+ny*tangent,dy:ny*(slow*travel+carry)-nx*tangent+2*Math.sin(t*Math.PI),
-      spin:spin*slow, carJolt:-Math.sin(Math.PI*t*4)*Math.exp(-7*t)*3};
-  }
-
   function tornCaster(g,x,y,c,t,motion) {
     const a=c.turn, baseX=x+5*Math.cos(a)+8*Math.sin(a), baseY=y+5*Math.sin(a)-8*Math.cos(a);
     const flight=Math.max(0,Math.min(1,(t-.09)/.74));
@@ -1712,8 +1806,12 @@ const Scene = (() => {
       const across=large?side*(19+n%9):((n%31)-15)*(curb?.8:1)+side*6;
       const along=(rear?-1:1)*(large?4+(n>>>8)%6:2+(n>>>8)%15);
       const carry=large?.12:Math.min(.16,.055+i*.016);
-      const dx=ca*across+sa*along+Math.max(-24,Math.min(24,spill.vx*carry));
-      const dy=sa*across-ca*along-Math.max(-28,Math.min(28,spill.vy*carry));
+      let dx=ca*across+sa*along+Math.max(-24,Math.min(24,spill.vx*carry));
+      let dy=sa*across-ca*along-Math.max(-28,Math.min(28,spill.vy*carry));
+      if(spill.normal){
+        const {x,y}=spill.normal,inward=Math.min(0,dx*x+dy*y);
+        dx+=x*(2-inward*1.3);dy+=y*(2-inward*1.3);
+      }
       return {kind,dx,dy,rear,hop:large?5+n%3:2+(n>>>10)%5,
         duration:large?.88+(n%9)*.015:.46+((n>>>16)%30)*.01,
         start:spill.heading+(large?0:(n%628)*.01),spin:side*(large?2.2+(n%17)*.12:1+(n%40)*.16),
@@ -1757,7 +1855,16 @@ const Scene = (() => {
     for(const spill of spills) {
       const x=spill.x-left,y=far-spill.y,age=clock-spill.time;
       if(age<0 || airborne && age>1.05 || x< -72 || x>g.canvas.width+72 || y< -72 || y>g.canvas.height+72) continue;
-      if(airborne && age<.24) {
+      if(airborne && spill.masonry && age<.5){
+        const normal=spill.normal,u=age*2;
+        g.save();g.globalAlpha=.46*(1-u);
+        for(let i=0;i<7;i++){
+          const drift=2+u*(5+i%3*2),spread=(i-3)*u*2;
+          const dx=normal.x*drift-normal.y*spread,dy=normal.y*drift+normal.x*spread;
+          bevel(g,x+dx-2,y+dy-2-u*4,3+Math.floor(u*3),3+Math.floor(u*2),1,i%2?'#b6aa98':'#898580');
+        }
+        g.restore();
+      }else if(airborne && age<.24) {
         const spread=age*61,sign=spill.sourceX<spill.x?1:-1;
         for(let i=0;i<3;i++) {
           const sx=sign*(1-i*.75),sy=i===1?.85:-.65;
@@ -1806,15 +1913,16 @@ const Scene = (() => {
     ink(g,-5,-6,2,2,'#344146');ink(g,4,-5,2,2,'#344146');
     ink(g,crank-2,2+pedal,4,1,'#687876');
   }
-  function cyclist(g,wx,wy,b,clock) {
-    const f=b.fall,t=f?Math.max(0,clock-f.time):0;
+  function cyclist(g,wx,wy,b,clock,poses) {
+    const f=poses?.fall||b.fall,t=f?Math.max(0,clock-f.time):0;
     const heading=(b.angle||0)+(b.west?Math.PI:0);
     const pedal=Math.sin((f?f.time:clock)*10+b.phase),side=f?.side||1;
     const travel=(rate)=>(1-Math.exp(-rate*t))/rate;
     const force=f?.force??.6;
     const ride=travel(1.65), slide=travel(2.25);
-    const bx=wx+(f?f.vx*ride:0),by=wy-(f?f.vy*ride:0);
-    const rx=wx+(f?(f.vx*.4-side*(21+force*29))*slide:0),ry=wy-(f?f.vy*1.27*slide:0);
+    const bx=wx+(poses?poses.bike.x-b.x:f?f.vx*ride:0),by=wy-(poses?poses.bike.y-b.y:f?f.vy*ride:0);
+    const rx=poses?wx+(poses.person||poses.bike).x-b.x:wx+(f?(f.vx*.4-side*(21+force*29))*slide:0);
+    const ry=poses?wy-(poses.person||poses.bike).y+b.y:wy-(f?f.vy*1.27*slide:0);
     const hop=(start,duration,height)=>{
       const u=(t-start)/duration;
       return u>0 && u<1 ? 4*height*u*(1-u) : 0;
@@ -1823,8 +1931,8 @@ const Scene = (() => {
     const bikeLift=hop(0,.26,3+force*7)+hop(.26,.19,1+force*2)+hop(.45,.13,force);
     const riderLift=hop(0,landing,4+force*9)+hop(landing,.22,1+force*3);
     const lean=eased(t/.28)*(1-.29*hop(.26,.19,1));
-    const bikeAngle=heading+(f?.spin??side*4)*ride+side*.22*hop(.26,.19,1);
-    const riderAngle=heading-side*((2.4+force*2)*slide+.6*lean);
+    const bikeAngle=poses?.bike.angle??(heading+(f?.spin??side*4)*ride+side*.22*hop(.26,.19,1));
+    const riderAngle=poses?(poses.person||poses.bike).angle:heading-side*((2.4+force*2)*slide+.6*lean);
     g.save();g.globalAlpha=.35;
     g.save();g.translate(Math.round(bx+1),Math.round(by+1));g.rotate(bikeAngle);
     bevel(g,-2,-9,5+Math.round(3*lean),19,2,'#18282a');g.restore();
@@ -2133,22 +2241,15 @@ const Scene = (() => {
   function draw(g,c,crashSeconds=0) {
     const width=g.canvas.width,height=g.canvas.height;
     const impact=c.state==='crash'?c.impact:null;
-    const motion=impact?recoil(c,crashSeconds):null;
     const path=c.runoff;
-    const frame=Math.min(30,crashSeconds*30),n=Math.floor(frame);
-    const a=path?.[n],b=path?.[Math.min(n+1,30)],f=frame-n;
-    let dx=a?a.x+(b.x-a.x)*f-c.x:motion?.dx||0;
-    let dy=a?c.distance-a.y-(b.y-a.y)*f:motion?.dy||0;
-    const angle=a?a.angle+(b.angle-a.angle)*f:c.turn+(motion?.spin||0);
-    if(motion){
-      // The body grows wider as it yaws. Keep the complete rebound on the
-      // road side of the divider, including a strike on a crossover end.
-      for(let i=0;i<32;i++){
-        const wall=c.medianContact(c.x+dx,c.distance-dy,angle);
-        if(!wall) break;
-        dx+=wall.nx;dy-=wall.ny;
-      }
-    }
+    const settled=(impact || path)?c.aftermath?.(crashSeconds):null;
+    const cartPose=settled?.cart;
+    const dx=cartPose?cartPose.x-c.x:0,dy=cartPose?c.distance-cartPose.y:0;
+    const angle=cartPose?.angle??c.turn;
+    const n=Math.min(30,Math.floor(crashSeconds*30));
+    const normalX=impact?.wall?.nx??(c.x-(impact?.x??c.x)),normalY=impact?.wall?-impact.wall.ny:(impact?.y??c.distance)-c.distance;
+    const length=Math.hypot(normalX,normalY)||1;
+    const motion={nx:normalX/length,ny:normalY/length};
     const anchor=Math.round(height*.7-dy*.45);
     const lead=path?eased(crashSeconds/.95)*.45*(c.x-c.cameraX):0;
     const left=Math.round(c.cameraX-width/2+dx*(path ? .73 : .45)+lead);
@@ -2168,22 +2269,17 @@ const Scene = (() => {
       g.globalAlpha=.37*night;ink(g,0,0,width,height,'#10192c');
       g.restore();
     }
-    const broken=impact&&impact.vehicle&&crashSeconds>.09;
-    function coast(v) {
-      if(!impact && !path) return 0;
-      if(v.wreck) return (1-Math.exp(-2.8*crashSeconds))/2.8;
-      return v===impact?.vehicle?motion.coast:Math.min(2,crashSeconds)*.76;
-    }
+    const broken=impact && (impact.vehicle || impact.wall?.building) && crashSeconds>.09;
     // At dusk the paired lamps pick out lane paint ahead of each vehicle.
     // Cast onto the ground before drawing any vehicle or its shadow.
     const lamps=eased((c.distance-c.freewayStart)/4700);
     if(lamps>0) {
       for(const v of [...c.traffic,...(c.crossings||[]),...(c.feds||[]),c.patrol,c.backup]) {
         if(!v || v.phase==='parked' || v.wreck?.fire) continue;
-        const slide=coast(v);
-        const x=v.x-left+(v.vx||0)*slide,y=far-v.y-(v.vy??v.speed??0)*slide;
+        const pose=settled?.poses.get(v)||v;
+        const x=pose.x-left,y=far-pose.y;
         if(x<-55 || x>width+55 || y< -60 || y>height+60)continue;
-        headlights(g,v,x,y,lamps);
+        headlights(g,pose===v?v:{...v,angle:pose.angle},x,y,lamps);
         if(v.unit && !v.wreck && v.lights!==false && night>.02){
           const pulse=(c.elapsed+crashSeconds+(v.encounterTime??v.unit)*.3)*Math.PI*2;
           roadGlow(g,x-12,y-5,v.federal?'#8ab3cf':'#c96459',night*.44*Math.max(0,Math.cos(pulse))**2);
@@ -2208,7 +2304,7 @@ const Scene = (() => {
       if(!v) continue;
       const w=v.wreck;
       if(!w || Math.abs(v.y-c.distance)>height+70) continue;
-      const travel=(1-Math.exp(-2.8*Math.max(0,c.elapsed+crashSeconds-w.time)))/2.8;
+      const travel=(1-Math.exp(-2.8*Math.max(0,c.elapsed-w.time)))/2.8;
       for(const offset of [-8,8]) {
         let px,py;
         for(let i=0;i<=4;i++) {
@@ -2223,16 +2319,16 @@ const Scene = (() => {
     drawDebris(g,c.debris,left,far,c.elapsed+crashSeconds,false);
     for(const b of c.riders||[]) {
       if(b.y>far+165 || b.y<far-height-165 || Math.abs(b.x-c.cameraX)>width/2+96) continue;
-      cyclist(g,b.x-left,far-b.y,b,c.elapsed+crashSeconds);
+      cyclist(g,b.x-left,far-b.y,b,c.elapsed+crashSeconds,settled?.cyclists.get(b));
     }
     function actor(v,index) {
       const face=v.facing||'up';
       const struck=impact&&v===impact.vehicle;
-      const slide=coast(v);
+      const pose=settled?.poses.get(v)||v;
       const w=v.wreck,age=w?c.elapsed+crashSeconds-w.time:0;
-      const angle=w?w.angle+w.spin*(1-Math.exp(-2.8*age))/2.8:v.angle||0;
-      const x=v.x-left+(v.vx||0)*slide+(struck?motion.nx*motion.carJolt:0);
-      const y=far-Math.round(v.y)-(v.vy??v.speed??0)*slide+(struck?motion.ny*motion.carJolt:0);
+      const angle=pose.angle||0;
+      const x=pose.x-left;
+      const y=far-Math.round(pose.y);
       if(x<-32||x>width+32||y<-32||y>height+32) return;
       let damage=null;
       if(struck && crashSeconds>.045) {
@@ -2295,6 +2391,7 @@ const Scene = (() => {
     if(broken) tornCaster(g,c.x-left,anchor,c,crashSeconds,motion);
     if(c.air) airLight(g,c.air,left,anchor);
     if(c.distance>=c.cityStart-500)crossingSignals(g,c,left,far,far-height,crashSeconds);
+    drawTowers(g,c,left,far,width,height);
     saucer(g,c,left,anchor,c.elapsed+crashSeconds,true);
     // The sign is mounted over the two approach lanes; traffic passes underneath.
     const signY=far-(c.forkStart-175), sx=-142-left;
