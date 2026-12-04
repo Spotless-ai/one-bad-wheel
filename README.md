@@ -8,7 +8,7 @@ An endless pixel-art driving game from Spotless057. Your shopping cart has one s
 
 Watch the highway shoulder. If a patrol car lights up behind you, dodge its braking pass. Dodge three brake checks and it starts coming at you from the side. Survive the first swipe and a second unit joins the chase.
 
-Take Route 26 toward Millhaven or follow Exit 4 to Port Alder. Stay ahead of both cruisers and a helicopter joins the search. Lingering in its light brings federal convoys sooner. The first vans leave wide gaps. Later formations come in staggered rows.
+Take Route 26 toward Millhaven or follow Exit 4 to Port Alder. Stay ahead of both cruisers and a helicopter joins the search. If its spotlight catches you, it radios your position to a federal van. The beam brightens when the van takes the call. Change your line before it reaches that spot. The first highway convoys leave wide gaps. Later formations come in staggered rows.
 
 On the eight-lane expressway, look for the amber reflectors at the ends of the concrete divider. Steer through the paved openings to switch sides. Traffic on the other carriageway travels in the opposite direction.
 

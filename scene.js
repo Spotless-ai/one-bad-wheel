@@ -112,6 +112,11 @@ const Scene = (() => {
     ink(g,-8,-7,17,3,'#243337');
     ink(g,-7,-7,5,2,lit && pulse<.20?'#c0e9f1':'#596b78');
     ink(g,3,-7,5,2,lit && pulse>.48&&pulse<.70?'#abd9ed':'#4c606e');
+    if(lit && van.strike && time<van.strike.end){
+      // The unit taking the call switches on its steady forward-facing lamps.
+      for(const x of [-8,6])ink(g,x,-23,3,2,'#fff3d3');
+      for(const x of [-7,3])ink(g,x,-7,5,2,'#c2e6ec');
+    }
     // Pressed reinforcing beads run across the front half of the roof.
     for(const y of [-2,2]) {
       ink(g,-6,y,13,1,'#64767a');ink(g,-5,y+1,11,1,'#405256');
@@ -744,15 +749,6 @@ const Scene = (() => {
     }
   }
 
-  function lightMast(g,x,y,side) {
-    ink(g,x+1,y+1,5,5,'#59675f');
-    trace(g,x+2,y+3,x+14,y+11,'#69756a');
-    ink(g,x,y-15,2,19,'#596a67'); ink(g,x,y-15,1,17,'#99a397');
-    trace(g,x+1,y-15,x+side*8,y-20,'#8f9e94');
-    ink(g,x+side*8-3,y-21,7,3,'#5d6a68');
-    ink(g,x+side*8-2,y-20,5,1,'#e7cea0');
-  }
-
   function gantry(g,x,y,west) {
     // A short cantilever puts the sign over the shoulder and leaves the lanes clear.
     const signX=west?x-29:x-4,post=west?x:x+22;
@@ -891,11 +887,6 @@ const Scene = (() => {
       if(wy<starts+240) continue;
       const roads=c.roads(wy),left=Math.round(roads[0].left),right=Math.round(roads[roads.length-1].right);
       const y=sy(wy),dy=k%2===0?0:14;
-      lightMast(g,left-c.shoulderWidth(wy,true)-12,y,1);
-      // The east shoulder narrows to a parapet at the river. That side's
-      // masts stop at the bridge approach.
-      if(c.route!=='river' || wy<LATE_DISTRICT)
-        lightMast(g,right+c.shoulderWidth(wy,false)+16,y+dy,-1);
       grate(g,left-8,y+15,4,12); grate(g,right+5,y+dy+15,4,12);
       if(k%4===3) tree(g,left-54,y-57,k+6);
       if(k%5===0) {
@@ -1372,12 +1363,6 @@ const Scene = (() => {
     }
     const head=x+side*17;
     g.drawImage(streetGlow,head-46,y-48);
-  }
-  function cornerLamp(g,x,y,side){
-    const head=x+side*17;
-    ink(g,x-2,y+2,6,4,'#4c535b');ink(g,x,y-20,2,24,'#889392');
-    trace(g,x,y-20,head-side*3,y-24,'#a3aaa4');
-    bevel(g,head-4,y-26,9,5,1,'#686d70');ink(g,head-3,y-24,7,2,'#ffe2aa');
   }
   function windPumps(g,c,left,far,width,height,clock){
     for(const k of [5,16]){
@@ -2140,7 +2125,7 @@ const Scene = (() => {
     g.restore();
   }
   let lightPool;
-  function airLight(g,a,left,anchor) {
+  function airLight(g,a,left,anchor,time) {
     // A high lamp leaves a bright core and a feathered edge on every surface below.
     if(!lightPool) {
       lightPool=document.createElement('canvas');
@@ -2155,15 +2140,13 @@ const Scene = (() => {
       light.addColorStop(1,'rgba(233,224,195,0)');
       brush.fillStyle=light;brush.fillRect(-1,-1,2,2);
     }
+    const age=time-(a.answered??-Infinity);
+    const focus=eased(age/.14)*(1-eased((age-1.1)/1.45));
     const x=Math.round(a.beamX-left),y=Math.round(anchor-a.beamLead);
-    g.save();g.globalAlpha=a.fade??1;g.drawImage(lightPool,x-30,y-38);
-    if(a.exposure>.18) {
-      g.globalAlpha=.65;g.fillStyle='#e2c177';
-      const marks=Math.min(12,Math.ceil(a.exposure*8));
-      for(let i=0;i<marks;i++) {
-        const angle=i*Math.PI/6;
-        g.fillRect(x+Math.round(23*Math.sin(angle)),y-Math.round(29*Math.cos(angle)),2,2);
-      }
+    g.save();g.globalAlpha=(a.fade??1)*(.76+.24*focus);g.drawImage(lightPool,x-30,y-38);
+    if(focus>0){
+      g.globalAlpha=focus*(a.fade??1)*.94;
+      g.drawImage(lightPool,x-23,y-30,47,61);
     }
     g.restore();
   }
@@ -2199,34 +2182,49 @@ const Scene = (() => {
     g.rotate((v.angle||0)+(v.facing==='down'?Math.PI:0));
     g.globalAlpha=strength;g.drawImage(headlightPool,-23,v.federal?-56:-51);g.restore();
   }
-  function crossingSignals(g,c,left,far,near,seconds) {
-    for(const f of c.streetFixtures(near-40,far+40)){
-        if(f.type!=='signal' && f.type!=='lamp')continue;
-        const sign=f.side,post=f.x-left,py=far-f.y;
-        g.save();
-        const impact=c.impact;
-        if(impact?.wall?.post && impact.x===f.x+1 && impact.y===f.y-3){
-          const bend=Math.sign(impact.vx || -sign)*Math.sin(seconds*24)*Math.exp(-seconds*5.3)*.057;
-          g.translate(post+1,py+3);g.rotate(bend);g.translate(-post-1,-py-3);
-        }
-        if(f.type==='lamp'){cornerLamp(g,post,py,sign);g.restore();continue;}
-        ink(g,post-2,py+2,7,4,'#747477');ink(g,post,py-17,3,22,'#515e65');
-        ink(g,post,py-18,1,21,'#b3aaa0');
-        const head=post+sign*42;
-        trace(g,post,py-18,head,py-24,'#9b9d96');
-        trace(g,post,py-12,post+sign*15,py-20,'#78868a');
-        bevel(g,head-3,py-25,7,14,1,'#232c32');ink(g,head-3,py-24,1,11,'#817861');
-        const junction=c.cityJunction(f.y),color=c.signalColor(junction,c.elapsed);
-        for(const [i,lens,tint] of [[0,'red','#f47761'],[1,'amber','#f1bd6c'],[2,'green','#88d9ad']]){
-          const yy=py-23+i*4;
-          ink(g,head-1,yy,3,2,color===lens?tint:'#41494a');
-          if(color===lens)ink(g,head,yy,1,1,'#e7e4bf');
-        }
-        const cross=c.signalColor(junction,c.elapsed,true);
-        ink(g,post+sign*3-1,py-16,3,6,'#2e363d');
-        ink(g,post+sign*3,py-(cross==='green'?12:cross==='amber'?14:16),2,2,
-          cross==='green'?'#85bca0':cross==='amber'?'#c5a568':'#cb7e6d');
-        g.restore();
+  function overheadFixtures(g,c,left,far,fixtures,seconds,night) {
+    const cx=g.canvas.width*.5,cy=g.canvas.height*.53+95;
+    for(const f of fixtures){
+      const signal=f.type==='signal',mast=f.type==='mast',side=f.side;
+      const x=f.x+1-left,y=far-f.y+3;
+      const hit=c.impact?.wall?.post && c.impact.x===f.x+1 && c.impact.y===f.y-3;
+      const wobble=hit?Math.sign(c.impact.vx || -side)*Math.sin(seconds*23)*Math.exp(-seconds*4.8)*.07:0;
+      const height=mast?52:signal?31:37,reach=signal?44:mast?19:17;
+      function point(across,along,z){
+        const k=345/(345-z);
+        return [Math.round(cx+(x+side*across+z*wobble-cx)*k),Math.round(cy+(y+along-cy)*k)];
+      }
+      function beam(a,b,tint){trace(g,...a,...b,tint);}
+      const base=point(0,0,0),collar=point(0,0,5),top=point(0,0,height);
+      const head=point(reach,0,height+3),elbow=point(5,0,height+2);
+      const shadow=night>.55?'#424853':'#586461',edge=night>.55?'#899495':'#b1b6aa';
+      bevel(g,x-3,y-2,7,6,1,shadow);ink(g,x-2,y-2,4,1,edge);
+      beam([base[0]+1,base[1]],[top[0]+1,top[1]],shadow);
+      beam(base,top,edge);beam([base[0]-1,base[1]],collar,'#6c7876');
+      ink(g,collar[0]-1,collar[1],3,1,'#89918b');
+      beam(top,elbow,edge);beam(elbow,head,edge);
+      beam(point(0,0,height-6),point(signal?17:9,0,height+2),'#71817f');
+      if(!signal){
+        const [hx,hy]=head;
+        bevel(g,hx-4,hy-2,9,5,2,'#435254');ink(g,hx-3,hy-2,6,1,edge);
+        ink(g,hx-2,hy,5,2,night>.3?'#f4dfb3':'#b9bcb0');
+        if(night>.3)ink(g,hx-1,hy,3,1,'#fff1cf');
+        continue;
+      }
+      const junction=c.cityJunction(f.y),color=c.signalColor(junction,c.elapsed);
+      const cross=c.signalColor(junction,c.elapsed,true);
+      const [hx,hy]=head;
+      // A horizontal three-lens head hangs below the arm on two saddles.
+      for(const dx of [-4,4])ink(g,hx+dx,hy,1,3,'#586260');
+      bevel(g,hx-7,hy+2,15,7,1,'#242c30');ink(g,hx-6,hy+2,13,1,'#96917c');
+      for(const [i,lens,tint] of [[0,'red','#ed7664'],[1,'amber','#f0bc69'],[2,'green','#8ed4ac']]){
+        const xx=hx-5+4*i;
+        ink(g,xx,hy+4,3,3,color===lens?tint:'#434948');ink(g,xx-1,hy+3,4,1,'#161f23');
+        if(color===lens)ink(g,xx+1,hy+4,1,1,'#f8efc4');
+      }
+      const [bx,by]=point(2,0,13);
+      bevel(g,bx-2,by-2,5,6,1,'#343e40');
+      ink(g,bx-1,by,2,2,cross==='green'?'#84ba99':cross==='amber'?'#c6ad75':'#c88070');
     }
   }
   // A dry plant has a broken root and crooked, forked stems around an open
@@ -2410,6 +2408,19 @@ const Scene = (() => {
       g.globalAlpha=.37*night;ink(g,0,0,width,height,'#10192c');
       g.restore();
     }
+    const fixtures=far>=c.freewayStart?c.streetFixtures(far-height-96,far+96)
+      .filter(f=>f.type==='mast' || f.type==='lamp' || f.type==='signal'):[];
+    for(const f of fixtures){
+      const x=f.x+1-left,y=far-f.y+3;
+      if(night<.86){
+        g.save();g.globalAlpha=.22*(1-night);
+        const sx=x+12+15*sunset,sy=y+8+5*sunset;
+        trace(g,x,y,sx,sy,'#263237');trace(g,sx,sy,sx+f.side*(f.type==='signal'?42:16),sy,'#263237');g.restore();
+      }
+      if(f.type==='mast' && night>.03){
+        g.save();g.globalAlpha=night*.68;lampPool(g,x,y,f.side);g.restore();
+      }
+    }
     const broken=impact && (impact.vehicle || impact.wall?.building) && crashSeconds>.09;
     // At dusk the paired lamps pick out lane paint ahead of each vehicle.
     // Cast onto the ground before drawing any vehicle or its shadow.
@@ -2530,8 +2541,8 @@ const Scene = (() => {
     } else cart(g,c.x-left+dx,anchor+dy,c,angle,broken);
     drawDebris(g,c.debris,left,far,c.elapsed+crashSeconds,true);
     if(broken) tornCaster(g,c.x-left,anchor,c,crashSeconds,motion);
-    if(c.air) airLight(g,c.air,left,anchor);
-    if(c.distance>=c.cityStart-500)crossingSignals(g,c,left,far,far-height,crashSeconds);
+    if(c.air) airLight(g,c.air,left,anchor,c.elapsed+crashSeconds);
+    overheadFixtures(g,c,left,far,fixtures,crashSeconds,night);
     drawArchitecture(g,c,left,far,width,height);
     saucer(g,c,left,anchor,c.elapsed+crashSeconds,true);
     // The sign is mounted over the two approach lanes; traffic passes underneath.

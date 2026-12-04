@@ -1421,7 +1421,7 @@ const Course = (() => {
     if(openCentre && d<desertStart){
       const west=game.x< -134;
       if(west!==p.west && Math.abs(game.x+134)>33 && Math.abs(p.y-cityJunction(p.y))>280){
-        p.west=west;p.passX=null;p.strikeX=null;
+        p.west=west;p.passX=null;
       }
     }
     const road=pursuitRoad(p,sections);
@@ -1433,27 +1433,37 @@ const Course = (() => {
     const seen=t-(p.trigger??t);
     const pressure=smooth((d-cityStart)/(desertStart-cityStart));
     const cycle=(seen+p.unit*2.6)%(10.6-1.6*pressure);
-    // The rear van pushes through in the adjacent lane. The leading van
-    // eases across the cart's line before braking, then opens the lane again.
-    const attack=p.federal && cycle>3.4 && cycle<7.3;
+    // One van commits to a reported position while its partner holds station.
+    // The target stays fixed through the pass so the cart can break away.
     const singleFile=!inCity && lane.length===1 && Math.abs(p.x-game.x)<33;
-    const targetLead=p.federal?(p.unit===3?(attack?43:89):(attack?-45:-108)):
-      inCity?(p.unit===1?-145:-230):singleFile?-57:68;
     const lead=p.y-d;
+    const air=game.air,reachable=openCentre || (game.x>=road.left-5 && game.x<=road.right+5);
+    if(p.strike && (pullOff || !reachable || t>p.strike.end)){
+      p.strike=null;p.readyAt=t+3.6;
+    }
+    if(p.federal && !p.strike && !pullOff && reachable && t>=(p.readyAt||0) &&
+        Math.abs(lead)<145 && !game.feds.some(v=>v!==p && !v.wreck && v.strike)){
+      const radio=air && air.order && t-air.order.time<8;
+      const clear=Math.abs(p.y-cityJunction(p.y))>140;
+      if(radio || inCity && clear && cycle>3.4 && cycle<6.8){
+        const aim=radio?air.order.x:game.x+game.velocity*.18;
+        const warning=radio ? .78 : 1.05;
+        p.strike={x:aim,fromAhead:lead>0,go:t+warning,end:t+warning+2.65,radio:!!radio};
+        if(radio){air.answerX=aim;air.order=null;air.answered=t;}
+      }
+    }
+    const strike=p.strike,active=strike && t>=strike.go;
+    const targetLead=p.federal?(active?(strike.fromAhead?-58:58):(p.unit===3?-71:89)):
+      inCity?(p.unit===1?-145:-230):singleFile?-57:68;
     const flank=lane.reduce((best,l)=>Math.abs(l.x-game.x)>Math.abs(best.x-game.x)?l:best).x;
-    const junction=cityJunction(p.y);
-    const active=p.federal && attack && Math.abs(lead-targetLead)<21 &&
-      !(Math.abs(p.y-junction)<240);
-    if(!active)p.strikeX=null;
-    else if(p.strikeX==null)p.strikeX=game.x+game.velocity*.18;
     if(p.passX==null)p.passX=p.federal?lane.reduce((a,b)=>Math.abs(a.x-p.x)<Math.abs(b.x-p.x)?a:b).x:flank;
-    let aim=active?p.strikeX:p.federal?p.passX:flank;
-    if(!inCity && lead>53 && cycle<3)aim=game.x+game.velocity*.16;
+    let aim=strike?strike.x:p.federal?p.passX:flank;
+    if(!p.federal && !inCity && lead>53 && cycle<3)aim=game.x+game.velocity*.16;
     if(pullOff)aim=p.west?next.left+16:next.right-16;
     let speed=pullOff?Math.max(29,game.forwardSpeed-(d-desertStart)*.095):
       game.forwardSpeed+Math.max(-55,Math.min(p.federal?89:65,(targetLead-lead)*1.25));
     p.brake=null;
-    if(!pullOff && lead<0 && lead> -120 && targetLead>0 && Math.abs(p.x-game.x)<32){
+    if(!strike && !pullOff && lead<0 && lead> -120 && targetLead>0 && Math.abs(p.x-game.x)<32){
       if(lane.length>1){p.passX=flank;aim=flank;}
       speed=Math.min(speed,game.forwardSpeed+Math.max(-48,(-58-lead)*1.15));
     }
@@ -1500,11 +1510,11 @@ const Course = (() => {
     const bound=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
     // Finish overtaking before returning across the cart's lane. In a
     // tightening turn the rear axle needs clearance, too.
-    if(!pullOff && Math.abs(lead)<61 && Math.abs(p.x-game.x)>20){
+    if(!strike && !pullOff && Math.abs(lead)<61 && Math.abs(p.x-game.x)>20){
       const side=Math.sign(p.x-game.x),clearX=game.x+side*33;
       if((aim-clearX)*side<0)aim=clearX;
     }
-    aim=bound(aim,next.left+16,next.right-16);
+    aim=strike && openCentre?bound(aim,ahead[0].left+16,ahead[1].right-16):bound(aim,next.left+16,next.right-16);
     if(p.bikeBrakeUntil>t){speed=Math.min(speed,p.speed-15);p.brake=true;}
     p.speed+=bound(speed-p.speed,-215*dt,93*dt);
     const desired=bound((aim-p.x)*2.8,-93,93);
@@ -1528,7 +1538,7 @@ const Course = (() => {
     const half=bodyRadius(p,1,0)+2;
     const edgeX=openCentre?bound(p.x,actual[0].left+half,actual[1].right-half):bound(p.x,path.left+half,path.right-half);
     if(edgeX!==p.x){p.x=edgeX;p.vx=bound(p.vx,-42,42);}
-    p.homeX=p.x;p.phase=pullOff?'withdraw':active?'intercept':'pursuit';
+    p.homeX=p.x;p.phase=pullOff?'withdraw':active?'intercept':strike?'warning':'pursuit';
     p.lights=!pullOff || p.speed>game.forwardSpeed-30;
     for(const v of others){
       if(v===p || p.wreck || !collideVehicles(p,v))continue;
@@ -1537,9 +1547,9 @@ const Course = (() => {
   }
   function cityResponse(dt) {
     const d=game.distance;
-    if(d<cityStart-2100)return;
+    if(d<cityStart-2100 && !game.air)return;
     for(let slot=0;slot<2;slot++){
-      if(d<cityStart-2100+slot*950)continue;
+      if(slot && d<cityStart-1150)continue;
       let van=game.feds.find(v=>v.unit===3+slot);
       if(van && ((van.wreck && d-van.y>720) || d>=desertStart && d-van.y>760)){
         game.feds.splice(game.feds.indexOf(van),1);van=null;
@@ -1559,7 +1569,10 @@ const Course = (() => {
         trigger:game.elapsed,encounterTime:game.elapsed,phase:'pursuit'});
     }
     const fleet=[...game.traffic,...game.crossings,...game.feds,game.patrol,game.backup].filter(Boolean);
-    for(const v of game.feds)driveDistrict(v,dt,fleet);
+    for(const v of game.feds){
+      if(!v.wreck && !v.strike && d<cityStart-2100 && !game.onService && followAcross(v,null,dt))continue;
+      driveDistrict(v,dt,fleet);
+    }
   }
   function movePatrol(dt) {
     const d=game.distance,station=12180,time=game.elapsed;
@@ -1573,6 +1586,7 @@ const Course = (() => {
       cityResponse(dt);return;
     }
     if(d<station-650) return;
+    if(game.air)cityResponse(dt);
     if(!game.patrol) {
       const west=game.x<-142,shoulder=west?-366:98;
       game.patrol={id:'highway-patrol',unit:1,brakesDodged:0,phase:'parked',x:shoulder,y:station,west,
@@ -1669,15 +1683,15 @@ const Course = (() => {
     a.x=blend(mid+175,mid+orbit*85,approach);
     a.lead=blend(-330,76+20*Math.cos(age*.66),approach);
     const sweeping=Math.sin(age*(.85+.001*Math.min(age,180)));
-    const searching=t-a.taggedAt>5;
+    const searching=t-a.taggedAt>7;
     const aim=game.x+(searching && a.exposure>.05?4:44)*sweeping;
     const speed=29+heat*17;
     a.beamX+=Math.max(-speed*dt,Math.min(speed*dt,(aim-a.beamX)*dt*2.5));
     a.beamLead=blend(-260,10*Math.cos(age*.77),approach);
     const lit=searching && approach===1 && Math.hypot((a.beamX-game.x)/22,a.beamLead/29)<1;
     a.exposure=Math.max(0,a.exposure+(lit?1:-2)*dt);
-    if(a.exposure>=1.45) {
-      a.taggedAt=t;a.nextConvoy-=3;a.exposure=0;
+    if(a.exposure>=1.45 && game.distance<desertStart) {
+      a.taggedAt=t;a.order={x:game.x,time:t};a.exposure=0;
     }
   }
 
