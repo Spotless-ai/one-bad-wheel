@@ -80,7 +80,19 @@ const Scene = (() => {
     }
   }
 
-  function federalVan(g,van,time,hit) {
+  function beaconState(unit,time){
+    if(!unit || unit.wreck || unit.lights===false)return 0;
+    if(unit.federal){
+      if(unit.strike && time<unit.strike.end)return 3;
+      const beat=(time+unit.encounterTime*.3)%1;
+      return beat<.2?1:beat>.48 && beat<.7?2:0;
+    }
+    if(!unit.lights)return 0;
+    const beat=(time+(unit.unit===2 ? .37 : 0))%1.1;
+    if(beat<.11 || beat>.18 && beat<.29)return 1;
+    return beat>.55 && beat<.66 || beat>.74 && beat<.85?2:0;
+  }
+  function federalVan(g,van,beacons,hit) {
     const dark='#202b30',edge='#88968f',panel='#506268';
     // The cab sits lower and narrower than the riveted carrier behind it.
     for(const y of [-18,13]) {
@@ -108,11 +120,10 @@ const Scene = (() => {
     for(const y of [-2,7,17]) {
       ink(g,-9,y,1,1,'#bec5b6');ink(g,8,y,1,1,'#8d9c94');
     }
-    const pulse=(time+van.encounterTime*.3)%1,lit=van.lights!==false && !van.wreck;
     ink(g,-8,-7,17,3,'#243337');
-    ink(g,-7,-7,5,2,lit && pulse<.20?'#c0e9f1':'#596b78');
-    ink(g,3,-7,5,2,lit && pulse>.48&&pulse<.70?'#abd9ed':'#4c606e');
-    if(lit && van.strike && time<van.strike.end){
+    ink(g,-7,-7,5,2,beacons&1?'#b2dcfa':'#596b78');
+    ink(g,3,-7,5,2,beacons&2?'#b2dcfa':'#4c606e');
+    if(beacons===3){
       // The unit taking the call switches on its steady forward-facing lamps.
       for(const x of [-8,6])ink(g,x,-23,3,2,'#fff3d3');
       for(const x of [-7,3])ink(g,x,-7,5,2,'#c2e6ec');
@@ -145,9 +156,8 @@ const Scene = (() => {
     const trim = mix(color, '#192a33', .4);
     const lit = mix(color, '#ebdfae', .34);
     const body = model % 3, stretch = body === 2 ? 2 : 0;
-    const pulse=(time+(patrol?.unit===2?.37:0))%1.1;
-    const red=patrol?.lights && (pulse<.11 || pulse>.18 && pulse<.29);
-    const blue=patrol?.lights && (pulse>.55 && pulse<.66 || pulse>.74 && pulse<.85);
+    const beacons=beaconState(patrol,time);
+    const red=beacons===1 && !patrol?.federal,blue=beacons===2 && !patrol?.federal;
     g.save();
     g.translate(Math.round(cx), Math.round(cy));
     g.save(); g.translate(light?light.dx:2,light?light.dy:3); g.rotate(angle);
@@ -157,11 +167,6 @@ const Scene = (() => {
     else bevel(g, -10, -21, 23, 43 + stretch, 3, shadow);
     g.restore();
     g.rotate(angle + (facing === 'down' ? Math.PI : 0));
-    if(red || blue) {
-      const edge=red?-18:10;
-      ink(g,edge,-7,8,4,red?'#654b4c':'#455c71');
-      ink(g,edge+2,-6,5,2,red?'#855855':'#57768d');
-    }
     if (impact) {
       // Cut a kink out of the actual struck panel (the ground shows through).
       g.beginPath(); g.rect(-18,-28,36,56);
@@ -183,7 +188,7 @@ const Scene = (() => {
       g.clip('evenodd');
     }
     if(patrol?.federal) {
-      federalVan(g,patrol,time,impact);g.restore();return;
+      federalVan(g,patrol,beacons,impact);g.restore();return;
     }
     // Wheels, tapering fenders, reflective bonnet, glass and distinct boot.
     for (const axle of [-12, 10]) {
@@ -1354,15 +1359,19 @@ const Scene = (() => {
     trace(g,x+w-5,y+2,x+w-8,y+h,'#786860');
   }
   let streetGlow;
-  function lampPool(g,x,y,side){
+  function lampReach(type){return type==='mast'?29:type==='lamp'?19:43;}
+  function lampPool(g,x,y,reach,strength){
     if(!streetGlow){
       streetGlow=document.createElement('canvas');streetGlow.width=92;streetGlow.height=84;
       const ctx=streetGlow.getContext('2d'),pool=ctx.createRadialGradient(46,42,2,46,42,43);
       pool.addColorStop(0,'rgba(255,202,146,.49)');pool.addColorStop(.48,'rgba(242,183,122,.23)');
       pool.addColorStop(1,'rgba(239,173,112,0)');ctx.fillStyle=pool;ctx.fillRect(0,0,92,84);
     }
-    const head=x+side*17;
-    g.drawImage(streetGlow,head-46,y-48);
+    // An asymmetric street lens throws most of its light beyond the curb.
+    const side=Math.sign(reach),head=x+reach;
+    g.save();g.globalAlpha=strength;g.translate(head,y);g.scale(side,1);
+    g.beginPath();g.rect(-Math.abs(reach)-8,-44,105,88);g.clip();
+    g.drawImage(streetGlow,-29,-35,82,70);g.restore();
   }
   function windPumps(g,c,left,far,width,height,clock){
     for(const k of [5,16]){
@@ -1423,12 +1432,18 @@ const Scene = (() => {
     }
     roadsideStone(g,x+span-2,y+depth-2,n>>>4);
   }
+  function lakeShore(y){
+    const approach=eased((y-Course.desertStart-6900)/5600);
+    return 8+470*(1-approach)+14*Math.sin(y/205)+6*Math.sin(y/83)+3*Math.sin(y/23);
+  }
   function desertFloor(g,t,py,y,lo,hi,ground,sand) {
     // A shallow wash cuts across the fan; deposits vary over broad patches.
     const step=2;
-    const colors=['#a28d76','#aa937c','#b39c81','#b9a286','#bda78c','#c5af92'];
+    const colors=['#a28d76','#aa937c','#b39c81','#b9a286','#bda78c','#c5af92',
+      '#ac9b87','#c6b69e','#d6c9b1','#d0c1aa'];
     const palette=colors.map(color=>mix(ground,color,sand));
     let start=Math.max(lo,t.left),end=Math.min(hi,t.left+TILE);
+    const shore=y>Course.desertStart+6900?lakeShore(y):Infinity;
     let last=-1,run=start;
     for(let wx=Math.floor(start/step)*step;wx<end;wx+=step){
       const bank=52*Math.sin(wx/139)+14*Math.sin(wx/43);
@@ -1439,6 +1454,14 @@ const Scene = (() => {
       if(channel<edge)tone=cut>edge-2?0:1;
       else if(cut<0 && channel<edge+3)tone=5;
       else if(channel<15 && patch>.25)tone=4;
+      // Fan deposits end in a darker mud margin, then a pale bed of evaporites.
+      // The shoreline meanders along the east of the highway.
+      const inland=wx-shore;
+      if(inland>0){
+        if(inland<7+patch*2)tone=6;
+        else if(inland<16+patch*3)tone=7;
+        else tone=patch>.22 || inland<21?8:9;
+      }
       if(tone!==last){
         if(last>=0)ink(g,run,py,wx-run,1,palette[last]);
         run=Math.max(start,wx);last=tone;
@@ -1544,14 +1567,12 @@ const Scene = (() => {
       }
     }
     cityBlocks(g,c,t);
-    for(const f of c.streetFixtures(t.near-80,t.far+80)){
-      if(f.type==='lamp')lampPool(g,f.x,sy(f.y),f.side);
-    }
     for(let k=Math.floor((t.near-65)/101);k<=Math.ceil((t.far+65)/101);k++){
       const n=hash(k,663),wy=k*101+n%39,side=k%2?1:-1;
       if(wy<c.desertStart+60)continue;
       const edge=side>0?-22:-246,x=edge+side*(27+(n>>>7)%101),y=sy(wy);
       const root=x-(side<0?21:0);
+      if(root>lakeShore(wy)-12)continue;
       if(n%3)roadsideStone(g,root,y,n);else yucca(g,root,y,n);
       if(n%6===0) {roadsideStone(g,root+side*18,y+7,n>>>5);yucca(g,root+side*24,y-6,n);}
     }
@@ -1569,12 +1590,14 @@ const Scene = (() => {
         }
         if(x>-244 && x< -25){
           if(n%3===0 && Math.abs(x%52)>4)ink(g,x,sy(y),1+n%2,1,n%2?'#525053':'#48494d');
-        } else if(x< -263 || x> -4)ink(g,x,sy(y),n%3+1,1,n%2?'#ab937b':'#b8a185');
+        } else if(x>lakeShore(y)+12){
+          if(n%5===0)trace(g,x,sy(y),x+2+n%4,sy(y)+(n%2),'#bdaf9a');
+        }else if(x< -263 || x> -4)ink(g,x,sy(y),n%3+1,1,n%2?'#ab937b':'#b8a185');
       }
     for(let gy=Math.floor((t.near-30)/50);gy<=Math.ceil((t.far+30)/50);gy++)
       for(let gx=Math.floor((t.left-20)/43);gx<=Math.ceil((t.left+TILE+20)/43);gx++){
         const n=hash(gx,gy+83),x=gx*43+n%31,y=gy*50+(n>>>8)%39;
-        if(y<c.desertStart+280 || n%7>2 || x> -270 && x<0)continue;
+        if(y<c.desertStart+280 || n%7>2 || x> -270 && x<0 || x>lakeShore(y)-5)continue;
         const z=sy(y);
         for(let branch=0;branch<5;branch++){
           const pick=hash(n,branch),dx=pick%13-6,dy=(pick>>>7)%6-3;
@@ -1587,7 +1610,7 @@ const Scene = (() => {
       const n=hash(k,83),wy=c.desertStart+540+k*450;
       if(wy<t.near-90||wy>t.far+90)continue;
       const east=k%3!==1,x=east?7+(n%19):-322-(n%22);
-      if(k===5 || k===16)continue;
+      if(k===5 || k===16 || east && x+35>lakeShore(wy))continue;
       if(n%3!==0)sandstone(g,x,sy(wy),n);
       else {yucca(g,x+7,sy(wy),n);yucca(g,x+21,sy(wy)+9,n>>>3);}
     }
@@ -2189,39 +2212,45 @@ const Scene = (() => {
       const x=f.x+1-left,y=far-f.y+3;
       const hit=c.impact?.wall?.post && c.impact.x===f.x+1 && c.impact.y===f.y-3;
       const wobble=hit?Math.sign(c.impact.vx || -side)*Math.sin(seconds*23)*Math.exp(-seconds*4.8)*.07:0;
-      const height=mast?52:signal?31:37,reach=signal?44:mast?19:17;
+      const height=mast?43:signal?27:30,reach=lampReach(f.type);
       function point(across,along,z){
         const k=345/(345-z);
         return [Math.round(cx+(x+side*across+z*wobble-cx)*k),Math.round(cy+(y+along-cy)*k)];
       }
       function beam(a,b,tint){trace(g,...a,...b,tint);}
       const base=point(0,0,0),collar=point(0,0,5),top=point(0,0,height);
-      const head=point(reach,0,height+3),elbow=point(5,0,height+2);
+      const head=point(reach,0,height+4),elbow=point(signal?2:4,0,height+2);
       const shadow=night>.55?'#424853':'#586461',edge=night>.55?'#899495':'#b1b6aa';
       bevel(g,x-3,y-2,7,6,1,shadow);ink(g,x-2,y-2,4,1,edge);
       beam([base[0]+1,base[1]],[top[0]+1,top[1]],shadow);
       beam(base,top,edge);beam([base[0]-1,base[1]],collar,'#6c7876');
       ink(g,collar[0]-1,collar[1],3,1,'#89918b');
       beam(top,elbow,edge);beam(elbow,head,edge);
-      beam(point(0,0,height-6),point(signal?17:9,0,height+2),'#71817f');
+      if(signal || mast)beam(point(0,0,height-6),point(signal?17:11,0,height+3),'#71817f');
       if(!signal){
         const [hx,hy]=head;
-        bevel(g,hx-4,hy-2,9,5,2,'#435254');ink(g,hx-3,hy-2,6,1,edge);
-        ink(g,hx-2,hy,5,2,night>.3?'#f4dfb3':'#b9bcb0');
-        if(night>.3)ink(g,hx-1,hy,3,1,'#fff1cf');
+        // From above the metal hood is visible, with only a sliver of lens below it.
+        const lx=hx+(side<0?-5:0);
+        bevel(g,lx-1,hy-2,8,4,1,'#495656');ink(g,lx,hy-2,5,1,edge);
+        ink(g,lx+1,hy-1,4,1,'#798481');ink(g,lx+1,hy+1,4,1,night>.3?'#efdab2':'#b5b6a6');
         continue;
       }
       const junction=c.cityJunction(f.y),color=c.signalColor(junction,c.elapsed);
       const cross=c.signalColor(junction,c.elapsed,true);
       const [hx,hy]=head;
-      // A horizontal three-lens head hangs below the arm on two saddles.
-      for(const dx of [-4,4])ink(g,hx+dx,hy,1,3,'#586260');
-      bevel(g,hx-7,hy+2,15,7,1,'#242c30');ink(g,hx-6,hy+2,13,1,'#96917c');
-      for(const [i,lens,tint] of [[0,'red','#ed7664'],[1,'amber','#f0bc69'],[2,'green','#8ed4ac']]){
-        const xx=hx-5+4*i;
-        ink(g,xx,hy+4,3,3,color===lens?tint:'#434948');ink(g,xx-1,hy+3,4,1,'#161f23');
-        if(color===lens)ink(g,xx+1,hy+4,1,1,'#f8efc4');
+      const toward=side<0?1:-1;
+      const faceHeight=Math.min(4,Math.round(Math.abs(cy-hy)/38));
+      const below=cy>=hy,faceY=below?hy+1:hy-faceHeight-1;
+      bevel(g,hx-7,faceY,15,faceHeight+1,1,'#303a3c');
+      if(faceHeight && (cy-hy)*toward>0){
+        for(const [i,lens,tint] of [[0,'red','#ed7664'],[1,'amber','#f0bc69'],[2,'green','#8ed4ac']]){
+          const xx=hx-5+4*i,yy=below?faceY+1:faceY;
+          ink(g,xx,yy,3,Math.min(2,faceHeight),color===lens?tint:'#47504e');
+          if(color===lens && faceHeight>2)ink(g,xx+1,yy,1,1,'#f8efc4');
+        }
       }
+      bevel(g,hx-7,hy-2,15,4,1,'#495253');ink(g,hx-6,hy-2,12,1,'#8a8c80');
+      for(const dx of [-4,4])ink(g,hx+dx,hy-2,1,3,'#68726d');
       const [bx,by]=point(2,0,13);
       bevel(g,bx-2,by-2,5,6,1,'#343e40');
       ink(g,bx-1,by,2,2,cross==='green'?'#84ba99':cross==='amber'?'#c6ad75':'#c88070');
@@ -2414,17 +2443,18 @@ const Scene = (() => {
       const x=f.x+1-left,y=far-f.y+3;
       if(night<.86){
         g.save();g.globalAlpha=.22*(1-night);
-        const sx=x+12+15*sunset,sy=y+8+5*sunset;
-        trace(g,x,y,sx,sy,'#263237');trace(g,sx,sy,sx+f.side*(f.type==='signal'?42:16),sy,'#263237');g.restore();
+        const length=f.type==='mast'?1.4:1;
+        const sx=x+(12+15*sunset)*length,sy=y+(8+5*sunset)*length;
+        trace(g,x,y,sx,sy,'#263237');trace(g,sx,sy,sx+f.side*lampReach(f.type),sy,'#263237');g.restore();
       }
-      if(f.type==='mast' && night>.03){
-        g.save();g.globalAlpha=night*.68;lampPool(g,x,y,f.side);g.restore();
+      if(f.type!=='signal' && night>.03){
+        lampPool(g,x,y,f.side*lampReach(f.type),night*(f.type==='mast'?.72:.90));
       }
     }
     const broken=impact && (impact.vehicle || impact.wall?.building) && crashSeconds>.09;
     // At dusk the paired lamps pick out lane paint ahead of each vehicle.
     // Cast onto the ground before drawing any vehicle or its shadow.
-    const lamps=eased((c.distance-c.freewayStart)/4700);
+    const lamps=night+.52*sunset*(1-night);
     if(lamps>0) {
       for(const v of [...c.traffic,...(c.crossings||[]),...(c.feds||[]),c.patrol,c.backup]) {
         if(!v || v.phase==='parked' || v.wreck?.fire) continue;
@@ -2433,9 +2463,11 @@ const Scene = (() => {
         if(x<-55 || x>width+55 || y< -60 || y>height+60)continue;
         headlights(g,pose===v?v:{...v,angle:pose.angle},x,y,lamps);
         if(v.unit && !v.wreck && v.lights!==false && night>.02){
-          const pulse=(c.elapsed+crashSeconds+(v.encounterTime??v.unit)*.3)*Math.PI*2;
-          roadGlow(g,x-12,y-5,v.federal?'#8ab3cf':'#c96459',night*.44*Math.max(0,Math.cos(pulse))**2);
-          roadGlow(g,x+12,y-4,'#729cd9',night*.45*Math.max(0,-Math.cos(pulse))**2);
+          const beacons=beaconState(v,c.elapsed+crashSeconds);
+          g.save();g.translate(x,y);g.rotate((pose.angle||0)+(v.facing==='down'?Math.PI:0));
+          if(beacons&1)roadGlow(g,-11,-6,v.federal?'#74b4ea':'#c96459',night*.48);
+          if(beacons&2)roadGlow(g,11,-6,v.federal?'#74b4ea':'#729cd9',night*.48);
+          g.restore();
         }
       }
     }

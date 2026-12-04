@@ -263,11 +263,7 @@ const PixelDisplay = (() => {
   function draw(mode,course,best,areaName,challenge,newRecord,shareLabel,guideTouch,guideAge) {
     const age=course.lastBonus ? course.elapsed-course.lastBonus.time : Infinity;
     const showBonus=mode==='run' && age>=0 && age<1.15;
-    let dispatch='';
-    if(mode==='run' && course.air) {
-      if(course.elapsed-course.air.taggedAt<1.35) dispatch='SPOTTED';
-      else if(course.elapsed-course.air.start<2.4) dispatch='AIR SUPPORT';
-    }
+    const dispatch=mode==='run' && course.air && course.elapsed-course.air.start<2.4?'AIR SUPPORT':'';
     const fade=reduced.matches?1:Math.min(1,Math.floor(guideAge*60)/12);
     const key=[mode,course.score,areaName,best,fade,guideTouch,newRecord,shareLabel,challenge?.target,
       mode==='run' && age<=5?Math.floor(age*(showBonus?30:8)):-1,hover,document.activeElement?.id,

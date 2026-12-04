@@ -9,8 +9,8 @@ const Course = (() => {
   const forkStart = 3600, forkEnd = 4080;
   const freewayStart = 9000, freewayEnd = 12000;
   const serviceStart=18400, serviceEnd=22500;
-  const cityStart=50000, coreStart=cityStart+5800, desertStart=cityStart+17500, ufoStart=desertStart+3300;
-  const junctions=[1050,2660,4550,6140,8070,10080,12430,14580,16340].map(offset=>cityStart+offset);
+  const cityStart=50000, coreStart=cityStart+5800, desertStart=80000, ufoStart=100000;
+  const junctions=[1050,2660,4550,6140,8070,10080,12430,14580,16340,18600,21050,23480,26140,28750].map(offset=>cityStart+offset);
   function cityJunction(y) {
     return junctions.reduce((a,b)=>Math.abs(b-y)<Math.abs(a-y)?b:a);
   }
@@ -43,7 +43,8 @@ const Course = (() => {
   const freewayTime = 2*(freewayStart-roadStart) /
     (lotCruise+Math.sqrt(lotCruise**2+2*(roadGain/roadRampTime)*(freewayStart-roadStart)));
   const pullDuration = 2.15, pullSpeed = 40;
-  const signalCycles=junctions.map((y,i)=>({arrival:timeAtDistance(y),phase:[5,17,10.5,17.8,6,18,4,16.5,9][i]}));
+  const signalPhases=[5,17,10.5,17.8,6,18,4,16.5,9,17,7,11.2,16,4.8];
+  const signalCycles=junctions.map((y,i)=>({arrival:timeAtDistance(y),phase:signalPhases[i]}));
   const mainRoad = [{id:'main',left:roadLeft,right:roadRight,
     lanes:lanes.map((x,i)=>({x,facing:i<2?'down':'up'}))}];
   const districts = [
@@ -1752,12 +1753,12 @@ const Course = (() => {
         w.hit=t;w.hitX=w.x;game.snagUntil=t+.48;game.velocity+=Math.sign(w.vx)*22;
       }
     }
-    if(d<ufoStart-940)return;
+    if(d<ufoStart)return;
     if(!game.ufo)game.ufo={age:0,cycle:0,pass:0,aim:game.x,x:game.x-540,lead:450,
       approachX:game.x-540,entry:0,exposure:0,beam:false,locked:false};
     const u=game.ufo;
-    if(d<ufoStart){
-      u.entry=smooth((d-ufoStart+940)/940);
+    if(d<ufoStart+940){
+      u.entry=smooth((d-ufoStart)/940);
       u.x=blend(u.approachX,game.x,u.entry);
       u.lead=blend(390,112,u.entry)-78*Math.sin(Math.PI*u.entry);
       u.aim=game.x;return;
