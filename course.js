@@ -448,9 +448,12 @@ const Course = (() => {
           if(!hit)continue;
           const vx=v.vx||0,vy=v.vy||0,relative=Math.hypot(vx,vy-b.speed);
           const force=Math.min(1,relative/175),side=Math.sign(b.x-v.x)||Math.sign(vx)||1;
-          b.fall={time:game.elapsed,side,force,source:v.id||'cart',
-            vx:vx*.48+side*(13+force*26),vy:b.speed*.48+vy*.59,
-            spin:side*(2.8+force*5+Math.abs(hit.ny)*1.4)};
+          const style=Math.abs(hit.ny)>.62?(relative>118?1:0):(relative>128?2:3);
+          const sideKick=style===1?.72:style===2?1.28:1;
+          const forwardKick=style===1?1.42:style===2?.78:1.05;
+          const spin=style===1?-side*(3+force*4):style===3?side*(2+force*3):side*(2.8+force*5+Math.abs(hit.ny)*1.4);
+          b.fall={time:game.elapsed,side,force,style,source:v.id||'cart',
+            vx:vx*.38+side*(13+force*26)*sideKick,vy:b.speed*.28+vy*.59*forwardKick,spin};
           if(v!==cart)v.bikeBrakeUntil=game.elapsed+.55;
           if(Math.abs(b.y-game.distance)<245)game.lastBikeHit=b.fall;
           break;
@@ -1249,10 +1252,12 @@ const Course = (() => {
         const pair={bike,fall:f,person:null};cyclists.set(rider,pair);bodies.push(bike);bike.cyclist=pair;
         if(f){
           const bikeLoss=Math.exp(-1.65*t),personLoss=Math.exp(-2.25*t);
-          const sx=f.vx*.4-f.side*(21+f.force*29),sy=f.vy*1.27;
+          const style=f.style||0;
+          const sx=f.vx*.4-f.side*(21+f.force*29)*(style===1?.72:style===2?1.3:1);
+          const sy=f.vy*(style===1?1.48:style===2?.76:1.12);
           Object.assign(bike,{x:rider.x+f.vx*(1-bikeLoss)/1.65,y:rider.y+f.vy*(1-bikeLoss)/1.65,
             vx:f.vx*bikeLoss,vy:f.vy*bikeLoss,angle:heading+f.spin*(1-bikeLoss)/1.65,spin:f.spin*bikeLoss,drag:1.65});
-          const rate=-f.side*(2.4+f.force*2);
+          const rate=style===1?-f.side*(4.2+f.force*3):style===3?f.side*(1.5+f.force*2):-f.side*(2.4+f.force*2);
           pair.person={x:rider.x+sx*(1-personLoss)/2.25,y:rider.y+sy*(1-personLoss)/2.25,
             vx:sx*personLoss,vy:sy*personLoss,angle:heading+rate*(1-personLoss)/2.25-.6*f.side*smooth(t/.28),
             spin:rate*personLoss,drag:2.25,inv:3,halfWidth:4,halfLength:7};
@@ -1297,7 +1302,9 @@ const Course = (() => {
               const pair=bike.cyclist;
               if(!pair || pair.fall || closing<8)continue;
               const side=Math.sign(bike===a?-nx:nx)||1,force=Math.min(1,closing/175);
-              pair.fall={side,force,time:game.elapsed+w.tick*dt,vx:bike.vx,vy:bike.vy,spin:side*(3+4*force)};
+              const style=Math.abs(ny)>.62?(closing>118?1:0):(closing>128?2:3);
+              pair.fall={side,force,style,time:game.elapsed+w.tick*dt,vx:bike.vx,vy:bike.vy,
+                spin:style===1?-side*(3+4*force):side*(3+4*force)};
               bike.spin=pair.fall.spin;
               pair.person={x:bike.x,y:bike.y,angle:bike.angle,vx:bike.vx-side*22,vy:bike.vy*1.1,
                 spin:-side*2.8,drag:2.25,inv:3,halfWidth:4,halfLength:7};
@@ -1823,7 +1830,7 @@ const Course = (() => {
         for(const [left,right] of spans){
           for(let lo=left;lo<right;lo+=12){
             const hi=Math.min(lo+12,right),x=(lo+hi)/2;
-            out.push({x,lead:faultLead(a,p,x),angle:0,halfWidth:(hi-lo)/2,halfLength:5,pass,p});
+            out.push({x,lead:faultLead(a,p,x),angle:0,halfWidth:(hi-lo)/2,halfLength:2.5,pass,p});
           }
         }
       }

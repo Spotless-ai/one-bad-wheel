@@ -164,8 +164,11 @@ const Scene = (() => {
     ink(g,-8,25,17,2,'#293337');ink(g,-6,25,13,1,'#889088');
     if(hit) {
       const x=hit.x,y=hit.y,side=x<0?-1:1;
-      trace(g,x-side*3,y-2,x,y+2,'#233139');trace(g,x,y+2,x+side*2,y,'#a5afa3');
-      if(y<0) trace(g,side*7,-13,side*3,-9,'#beccc3');
+      const py=Math.max(-20,Math.min(20,Math.round(y))),push=Math.round((hit.compression??1)*(hit.force??.5)*2);
+      ink(g,Math.round(x)-2,py+push,5,2,'#334146');
+      trace(g,Math.round(x)-3,py-2,Math.round(x)-1,py-1,'#a5afa3');
+      trace(g,Math.round(x)-1,py-1,Math.round(x)+2,py-2,'#233139');
+      if(hit.heavy)trace(g,Math.round(x)+1,py+2,Math.round(x)+4,py+3,'#89948b');
     }
   }
 
@@ -191,26 +194,6 @@ const Scene = (() => {
     if(ride){g.translate(0,-ride.lift);g.scale(1,ride.pitch);}
     g.rotate(angle + (facing === 'down' ? Math.PI : 0));
     const eye=spriteEye(g);
-    if (impact) {
-      // Cut a kink out of the actual struck panel (the ground shows through).
-      g.beginPath(); g.rect(-18,-28,36,56);
-      const side=impact.x<0?-1:1,depth=impact.heavy?4:2;
-      if (Math.abs(impact.y) > 15) {
-        const end=impact.y<0?-1:1;
-        const tip=end*(patrol?.federal?26:end<0?22:21+stretch);
-        const x=Math.max(-7,Math.min(7,impact.x));
-        g.moveTo(x-6,tip+end*4);g.lineTo(x-6,tip);
-        g.lineTo(x+side,tip-end*depth);g.lineTo(x+6,tip-end);
-        g.lineTo(x+6,tip+end*4);
-      } else {
-        const edge=side*(patrol?.federal?13:12),y=impact.y;
-        g.moveTo(edge+side*2,y-5);g.lineTo(edge,y-5);
-        g.lineTo(edge-side*depth,y-1);g.lineTo(edge-side*2,y+3);
-        g.lineTo(edge+side*2,y+5);
-      }
-      g.closePath();
-      g.clip('evenodd');
-    }
     if(patrol?.federal) {
       federalVan(g,patrol,beacons,impact);g.restore();return;
     }
@@ -317,29 +300,30 @@ const Scene = (() => {
     if (impact) {
       const x=impact.x, y=impact.y, side=x<0?-1:1;
       const bumper=Math.abs(y)>15;
-      const creaseX=bumper?x:side*8;
-      const creaseY=bumper?(y<0?-17:16):y;
-      if(impact.heavy && bumper) {
-        const end=y<0?-1:1;
-        const fold=Math.max(-6,Math.min(6,x));
-        trace(g,fold-5,end*18,fold,end*15,trim);
-        trace(g,fold,end*15,fold+4,end*17,lit);
-        trace(g,fold-4,end*19,fold,end*17,'#354044');
-        trace(g,fold,end*17,fold+3,end*18,'#8b928c');
-      }
-      trace(g,creaseX-2,creaseY-2,creaseX+2,creaseY+2,'#4c5857');
-      trace(g,creaseX+2,creaseY+2,creaseX+side,creaseY+4,'#a9aa96');
+      const force=Math.max(.25,Math.min(1,impact.force??(impact.heavy?1:.45)));
+      const squeeze=Math.round((impact.compression??1)*force*2);
       if (bumper) {
-        ink(g,side<0?-8:5,y<0?-19:16+stretch,4,2,'#354549');
-        ink(g,side<0?-8:6,y<0?-19:16+stretch,1,1,'#bdc4b1');
+        const cx=Math.max(-6,Math.min(6,Math.round(x))),cy=y<0?-19:16+stretch;
+        ink(g,cx-2,cy+squeeze,5,2,'#354044');
+        trace(g,cx-3,cy-2,cx-1,cy-1,lit);
+        trace(g,cx-1,cy-1,cx+2,cy-2,trim);
+        trace(g,cx-2,cy+2,cx+2,cy+1,'#89918a');
+        if(impact.heavy){
+          trace(g,cx-3,cy-4,cx-1,cy-2,'#414b4a');
+          trace(g,cx+2,cy-2,cx+4,cy-4,trim);
+        }
       } else {
-        trace(g,side*9,y,side*6,y+4,'#bcc1ae');
-        ink(g,side*9,y+2,1,2,'#56635d');
+        const edge=side*8,py=Math.max(-8,Math.min(12,Math.round(y)));
+        trace(g,edge,py-3,side*(7-squeeze),py-1,'#3b4949');
+        trace(g,side*(7-squeeze),py-1,edge,py+1,lit);
+        trace(g,side*9,py-2,side*7,py-1,'#bac0aa');
+        ink(g,side*8,py+2,1,2,'#56635d');
       }
-      const glassY=y<2?top+4:top+(body===2?25:22);
-      trace(g,side*6,glassY-2,side*3,glassY+1,'#c5d5c7');
-      trace(g,side*3,glassY+1,side*1,glassY-1,'#b0c4b9');
-      ink(g,side*3,glassY+2,1,1,'#d1ddc9');
+      if(Math.abs(y-top-3)<4){
+        const gx=side*4,gy=top+4;
+        trace(g,gx-1,gy-1,gx,gy,'#bac8be');trace(g,gx,gy,gx+side*2,gy+1,'#61777a');
+        trace(g,gx,gy,gx-1,gy+2,'#839694');
+      }
     }
     g.restore();
   }
@@ -760,8 +744,8 @@ const Scene = (() => {
   function riverCurrent(g,c,left,far,width,height,time){
     const near=far-height;
     if(far<c.forkStart || near>=c.cityStart || left+width<0)return;
-    // A fixed patch of wind roughens the surface; individual crests travel
-    // downstream through it and dissolve. No moving texture or tile edges.
+    // Sparse, offset ripples drift with the current; each keeps its place in
+    // world space so the surface never crawls with the camera.
     const obstructions=[];
     const landing=c.forkEnd+410;
     if(landing>=near-20 && landing<=far+95){
@@ -773,37 +757,35 @@ const Scene = (() => {
       const reach=c.bankX(site,edge)+(site===15340?55:46);
       obstructions.push([-Infinity,reach,site-27,site+22]);
     }
-    for(let row=Math.floor((near-30)/29);row<=Math.ceil((far+30)/29);row++){
-      const wy=row*29;
-      if(wy<c.forkStart || wy+24>=c.cityStart)continue;
+    for(let row=Math.floor((near-42)/37);row<=Math.ceil((far+42)/37);row++){
+      const rowSeed=hash(row,731),wy=row*37+(rowSeed>>>8)%31;
+      if(wy<c.forkStart || wy+28>=c.cityStart)continue;
       const bank=c.bankX(wy,c.roads(wy).at(-1).right);
       if(bank>left+width+38)continue;
-      const start=Math.floor(Math.max(left-42,bank-45)/42);
-      for(let col=start;col<=Math.floor((left+width)/42);col++){
-        const seed=hash(col,row),wx=col*42+seed%40;
-        const phase=(time*(.28+(seed%9)*.014)+(seed>>>8)%811/811)%1;
-        const crest=4*phase*(1-phase);
-        if(crest<.14)continue;
-        const y=Math.round(wy+(seed>>>12)%27-phase*19);
+      const start=Math.floor(Math.max(left-54,bank-52)/53);
+      for(let col=start;col<=Math.floor((left+width)/53);col++){
+        const seed=hash(col,row),wx=col*53+seed%49;
+        const phase=(time*(.075+(seed%5)*.006)+(seed>>>8)%997/997)%1;
+        const crest=Math.sin(Math.PI*phase);
+        if(crest<.2)continue;
+        const y=Math.round(wy+(seed>>>12)%25-phase*7);
         const shore=c.bankX(y,c.roads(y).at(-1).right);
         const depth=wx-shore;
-        if(depth<15 || obstructions.some(([x0,x1,y0,y1])=>wx+25>x0 && wx-3<x1 && y>=y0-4 && y<=y1+4))continue;
-        const wind=.55+.45*Math.sin(wx/69+y/99+time*.15);
-        const span=Math.round((depth<32?8:9+(seed>>>18)%12)*crest);
-        const x=wx-left+phase*4,py=far-y;
-        g.globalAlpha=crest*(.39+.58*wind);
-        // The trough follows the crest. A second, shorter curl travels
-        // beside it while the middle of the wave catches the sky.
-        const shoulder=Math.max(1,Math.round(span*.25)),centre=span-2*shoulder;
-        ink(g,x,py,shoulder,1,'#789491');
-        ink(g,x+shoulder,py-1,centre,1,depth<32?'#91a897':'#9db5ad');
-        ink(g,x+span-shoulder,py-2,shoulder,1,'#749392');
-        if(span>8){
-          ink(g,x+shoulder,py+1,centre+1,1,'#44676b');
-          if(wind>.43){
-            ink(g,x+span*.37,py+4,span*.28,1,'#7c9e9b');
-            ink(g,x+span*.64,py+3,span*.21,1,'#89a5a0');
-          }
+        if(depth<15 || obstructions.some(([x0,x1,y0,y1])=>wx+28>x0 && wx-3<x1 && y>=y0-4 && y<=y1+4))continue;
+        const wind=.5+.5*Math.sin(wx/83+y/117+time*.09);
+        const span=Math.round((depth<32?4:8+(seed>>>18)%17)*crest);
+        const x=wx-left+phase*2,py=far-y;
+        const alpha=crest*(.18+.32*wind);
+        const first=Math.max(1,Math.round(span*.23)),middle=Math.max(1,span-2*first);
+        g.globalAlpha=alpha*.72;
+        ink(g,x+first,py+2,middle,1,depth<32?'#426264':'#38565a');
+        g.globalAlpha=alpha;
+        ink(g,x,py,first,1,'#728c83');
+        ink(g,x+first,py-1,middle,1,depth<32?'#8fa99a':'#9aafa3');
+        ink(g,x+first+middle,py,first,1,'#6f8a82');
+        if(span>12 && (seed&3)!==0){
+          g.globalAlpha=alpha*.62;
+          ink(g,x+first+2,py-2,Math.max(2,first),1,'#afbaaa');
         }
       }
     }
@@ -2712,6 +2694,7 @@ const Scene = (() => {
     const f=poses?.fall||b.fall,t=f?Math.max(0,clock-f.time):0;
     const heading=(b.angle||0)+(b.west?Math.PI:0);
     const pedal=Math.sin((f?f.time:clock)*10+b.phase),side=f?.side||1;
+    const style=f?.style||0;
     const travel=(rate)=>(1-Math.exp(-rate*t))/rate;
     const force=f?.force??.6;
     const ride=travel(1.65), slide=travel(2.25);
@@ -2723,11 +2706,21 @@ const Scene = (() => {
       return u>0 && u<1 ? 4*height*u*(1-u) : 0;
     };
     const landing=.26+.10*force;
-    const bikeLift=hop(0,.26,3+force*7)+hop(.26,.19,1+force*2)+hop(.45,.13,force);
-    const riderLift=hop(0,landing,4+force*9)+hop(landing,.22,1+force*3);
+    const bikeLift=style===1
+      ? hop(0,.29,5+force*9)+hop(.29,.18,1+force*2)
+      : style===2
+        ? hop(0,.20,2+force*3)+hop(.20,.16,force)
+        : hop(0,.26,3+force*7)+hop(.26,.19,1+force*2)+hop(.45,.13,force);
+    const riderLift=style===1
+      ? hop(0,landing+.07,7+force*11)+hop(landing+.07,.23,1+force*3)
+      : style===2
+        ? hop(0,landing*.72,2+force*4)+hop(landing*.72,.18,1)
+        : hop(0,landing,4+force*9)+hop(landing,.22,1+force*3);
     const lean=eased(t/.28)*(1-.29*hop(.26,.19,1));
     const bikeAngle=poses?.bike.angle??(heading+(f?.spin??side*4)*ride+side*.22*hop(.26,.19,1));
-    const riderAngle=poses?(poses.person||poses.bike).angle:heading-side*((2.4+force*2)*slide+.6*lean);
+    const riderAngle=poses?(poses.person||poses.bike).angle:
+      heading-side*((style===1?3.8:style===2?1.5:2.4+force*2)*slide+.6*lean)+
+        (style===1?-side*1.05*eased(t/.12)*(1-eased((t-.24)/.28)):0);
     g.save();g.globalAlpha=.35;
     g.save();g.translate(Math.round(bx+1),Math.round(by+1));g.rotate(bikeAngle);
     bevel(g,-2,-9,5+Math.round(3*lean),19,2,'#18282a');g.restore();
@@ -2753,7 +2746,7 @@ const Scene = (() => {
       // Foreshorten the body through the forward roll. The darker back
       // crosses the shoulders at ground contact, then the knees unfold.
       const pitch=eased((t-.07)/(.47+.14*force))*Math.PI;
-      g.scale(1,1-Math.sin(pitch)*(.29+force*.21));
+      g.scale(1,1-Math.sin(pitch)*(.29+force*.21)*(style===1?1.12:style===2?.64:1));
     }
     // Bent knees tuck on landing, then the outside boot and forearm settle.
     for(const s of [-1,1]) {
@@ -3168,15 +3161,14 @@ const Scene = (() => {
     const rise=stress*(.04+.96*eased((clock-a.warn+.08)/.31))*(1-eased((p-.79)/.23))*strength;
     if(stress<=0)return;
     const west=lo===a.left;
-    const depth=a.kind===1?33:25;
-    // The fractured edge advances outwards from the nearest fingertip.
+    // A narrow fracture crawls across the asphalt from the touched edge.
     const reach=(hi-lo)*eased(clock/(a.warn*.66));
     const low=west?hi-reach:lo,high=west?hi:lo+reach;
     for(let wx=Math.ceil(Math.max(low,left));wx<Math.min(high,left+g.canvas.width);wx+=2){
       const width=Math.min(2,Math.ceil(high-wx)),edge=Math.min(1,(wx-low+1)/8,(high-wx)/8);
       const slip=hash(Math.floor(wx/9),pass)%4;
       const ground=Math.round(anchor-c.faultLead(a,p,wx)),screen=wx-left;
-      const lip=Math.round((10+2*Math.sin(wx*.053)+slip)*rise*edge);
+      const lip=Math.round((1.5+.6*Math.sin(wx*.053)+slip*.18)*rise*edge);
       if(stress>.12){
         ink(g,screen,ground-slip*.43,width,1,'#252830');
         const bank=Math.floor(wx/17),chip=hash(bank,pass+53);
@@ -3188,15 +3180,11 @@ const Scene = (() => {
         }
       }
       if(lip<1)continue;
-      const top=ground-lip,back=ground-depth;
-      // Fold this frame's graded pavement, including paint and scorch marks.
-      g.drawImage(signalFrame,screen,back,width,depth,screen,back,width,top-back);
-      ink(g,screen,back,width,Math.max(1,top-back),'rgba(165,161,152,.09)');
-      ink(g,screen,top,width,lip,'#23262c');
-      ink(g,screen,top,width,Math.min(lip,2+slip),'#555453');
-      if(slip%2===0)ink(g,screen,top,width,1,'#96928a');
-      if(lip>5 && slip===2)ink(g,screen,top+3,1,2,'#79736b');
-      ink(g,screen,ground,width,Math.max(1,lip*.30),'rgba(21,23,27,.32)');
+      const top=ground-lip;
+      ink(g,screen,ground-slip*.43,width,1,'#20242b');
+      ink(g,screen,top,width,1,'#6d6b65');
+      if(slip===0)ink(g,screen+1,top-1,1,1,'#aaa18a');
+      if(lip>1)ink(g,screen,top+1,width,1,'#34383b');
     }
   }
   function wheelLift(c,car){
@@ -3206,7 +3194,7 @@ const Scene = (() => {
       const p=(b.clock-a.warn-pass*a.delay)/a.travel;
       if(p<0 || p>1 || !a.cuts[pass].some(([l,r])=>car.x+8>l && car.x-8<r))continue;
       const seam=c.distance+c.faultLead(a,p,car.x),axle=15*Math.cos(car.angle||0)*(car.facing==='down'?-1:1);
-      const height=y=>6*eased(1-Math.abs(y-seam)/23);
+      const height=y=>2*eased(1-Math.abs(y-seam)/18);
       nose=Math.max(nose,height(car.y+axle));tail=Math.max(tail,height(car.y-axle));
     }
     return nose+tail>.01?{lift:(nose+tail)*.5,pitch:1-Math.abs(nose-tail)*.009}:null;
@@ -3540,6 +3528,9 @@ const Scene = (() => {
     const left=Math.round(c.cameraX-width/2+dx*(path ? .73 : .45)+lead);
     const far=Math.round(c.distance)+anchor;
     g.imageSmoothingEnabled=false;
+    const strikeForce=impact?Math.min(1,Math.hypot(impact.vx-(impact.vehicle?.vx||0),impact.vy-(impact.vehicle?.vy||0))/190):0;
+    const shake=strikeForce*Math.exp(-crashSeconds*13)*Math.min(1,crashSeconds*18);
+    g.save();g.translate(Math.round(Math.sin(crashSeconds*52)*shake*2),Math.round(Math.cos(crashSeconds*61)*shake));
     for(let row=Math.floor((far-height)/TILE);row<=Math.floor((far-1)/TILE);row++) {
       for(let col=Math.floor(left/TILE);col<=Math.floor((left+width-1)/TILE);col++) {
         g.drawImage(staticTile(g,c,col,row),col*TILE-left,far-(row+1)*TILE);
@@ -3687,7 +3678,12 @@ const Scene = (() => {
         const a=w.angle+(face==='down'?Math.PI:0),dx=w.hitX-w.x,dy=w.y-w.hitY;
         damage={x:Math.round(dx*Math.cos(a)+dy*Math.sin(a)),y:Math.round(dy*Math.cos(a)-dx*Math.sin(a))};
       }
-      if(damage) damage.heavy=(w?.force||0)>55 || (struck && Math.abs(impact.vy-(v.vy||0))>145);
+      if(damage) {
+        const force=w?.force??Math.hypot(impact.vx-(v.vx||0),impact.vy-(v.vy||0));
+        damage.force=Math.min(1,force/125);
+        damage.compression=eased((w?age:crashSeconds)/.14);
+        damage.heavy=force>55;
+      }
       const signal=v.turnSignal&&Math.floor((c.elapsed+crashSeconds)*3)%2===0?(v.turnSignal==='left'?-1:1):0;
       car(g,x,y,v.color,face,model,angle,damage,signal,v.unit?v:null,c.elapsed+crashSeconds,!!(v.bikeBrakeUntil>c.elapsed || v.brake || v.swerve && c.elapsed-v.swerve.start<v.swerve.out),light,wheelLift(c,pose));
       const headOn=struck && impact.side==='front' && Math.abs(impact.vy-(v.vy||0))>154;
@@ -3715,7 +3711,6 @@ const Scene = (() => {
       bevel(g,x-1,y-lift-2,4,4,1,'#bc733c');ink(g,x,y-lift-2,2,1,'#e3aa61');
     }
     saucer(g,c,left,anchor,c.elapsed+crashSeconds,false);
-    if(takeover)drawPlayback(g,c,left,anchor,crashSeconds);
     if(c.crashReason==='abducted'){
       const lift=eased(crashSeconds/1.1);
       if(lift<1) {
@@ -3724,6 +3719,9 @@ const Scene = (() => {
       }
     } else if(c.crashReason!=='erased')cart(g,c.x-left+dx,anchor+dy,c,angle,broken);
     drawDebris(g,c.debris,left,far,c.elapsed+crashSeconds,true);
+    // Keep the reaching hand in front of the cart at contact depth; it can no
+    // longer appear as a flat decal the cart simply drives over.
+    if(takeover)drawPlayback(g,c,left,anchor,crashSeconds);
     if(broken) tornCaster(g,c.x-left,anchor,c,crashSeconds,motion);
     if(c.air) airLight(g,c.air,left,anchor,c.elapsed+crashSeconds);
     parkBench(g,left,far);drawTrees(g,trees,false,night);
@@ -3743,6 +3741,7 @@ const Scene = (() => {
       }
       g.restore();
     }
+    g.restore();
   }
   return {draw};
 })();
