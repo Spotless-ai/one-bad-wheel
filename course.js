@@ -123,7 +123,7 @@ const Course = (() => {
     for(const post of nearbyPosts){
       if(Math.abs(post.y-game.distance)>22 || Math.abs(post.x-game.x)>19)continue;
       const base={x:post.x+1,y:post.y-(post.type==='exit'?0:3),halfWidth:2,halfLength:2};
-      const cart={x:game.x,y:game.distance,angle:game.turn,halfWidth:7.5,halfLength:10.5};
+      const cart={x:game.x,y:game.distance,angle:game.turn,halfWidth:7,halfLength:9.5};
       const hit=contactAxis(base,cart);
       if(hit)return {x:base.x,y:base.y,nx:hit.nx,ny:hit.ny,post:true};
     }
@@ -440,7 +440,7 @@ const Course = (() => {
         b.angle=Math.atan2((b.placed?x-b.x:0)*Math.sign(b.speed),Math.abs(b.speed)*dt);
         b.x=x;b.placed=true;
         const cart={x:game.x,y:game.distance,angle:game.turn,vx:game.velocity,vy:game.forwardSpeed,
-          halfWidth:7,halfLength:10};
+          halfWidth:7,halfLength:10.5};
         b.halfWidth=4;b.halfLength=10;
         for(const v of [cart,game.patrol,game.backup,...game.feds,...game.traffic,...game.crossings,...game.lotTraffic]){
           if(!v || Math.abs(v.y-b.y)>40)continue;
@@ -946,9 +946,11 @@ const Course = (() => {
     } else if(wall) {
       x=wall.x;y=wall.y;hitSide=wall.nx>0?'left':wall.nx<0?'right':'front';
     }
-    game.impact={kind,vehicle:car,vehicleId:car?.id??null,side:hitSide,x,y,wall,
+    const closing=Math.hypot(game.velocity-(car?.vx||0),game.forwardSpeed-(car?.vy||0));
+    const detachable=!!car && closing>92 && (hitSide==='front'||hitSide==='rear');
+    game.impact={kind,vehicle:car,vehicleId:car?.id??null,side:hitSide,x,y,wall,force:closing,detached:detachable,
       vx:game.velocity,vy:game.forwardSpeed,carX:car?.x??null,carY:car?.y??null};
-    shedParts(car,x,y,car?hitSide:wall?.post?'post':'curb',Math.min(65,Math.hypot(game.velocity-(car?.vx||0),game.forwardSpeed-(car?.vy||0))),false);
+    shedParts(car,x,y,car?hitSide:wall?.post?'post':'curb',Math.min(150,closing),detachable);
     if(wall){
       const spill=game.debris.at(-1);
       spill.normal={x:wall.nx,y:-wall.ny};spill.masonry=!!wall.building;
@@ -957,7 +959,7 @@ const Course = (() => {
     game.state='crash';
   }
   // Outline vertices in sprite space, excluding the cast shadow.
-  const basket=[[-7,-9],[7,-9],[8,9],[8,11],[6,13],[-5,13],[-8,11],[-8,9]];
+  const basket=[[-6.16,-7.92],[6.16,-7.92],[7.04,7.92],[7.04,9.68],[5.28,11.44],[-4.4,11.44],[-7.04,9.68],[-7.04,7.92]];
   function medianContact(x,y,turn) {
     if(y<freewayStart-16 || x< -174 || x> -106) return null;
     const angle=Math.round(turn*28)/28,co=Math.cos(angle),si=Math.sin(angle);
@@ -1227,7 +1229,7 @@ const Course = (() => {
       const poses=new Map(),bodies=[];
       const parked=new Set([...game.parked,game.dinerCar]);
       const cart={x:game.x,y:game.distance,angle:game.turn,vx:game.velocity,vy:game.forwardSpeed,
-        halfWidth:8,halfLength:12,inv:3.4,spin:0,drag:4.5};
+        halfWidth:7,halfLength:10.5,inv:3.4,spin:0,drag:4.5};
       // The run detects the first occupied pixel after a step. Seat the wreck
       // on the approach side of that face before displaying the impact frame.
       if(event.wall)seatCartAtMedian(cart);
@@ -1863,7 +1865,7 @@ const Course = (() => {
       return;
     }
     const a=b.attack;
-    const cart={x:game.x,y:game.distance,angle:game.turn,halfWidth:7.5,halfLength:10.5};
+    const cart={x:game.x,y:game.distance,angle:game.turn,halfWidth:7,halfLength:9.5};
     for(const shape of playbackShapes(a,b.clock)){
       const body={...shape,y:game.distance+shape.lead};
       if(contactAxis(cart,body,true)){game.state='crash';game.crashReason='erased';return;}
@@ -2028,13 +2030,13 @@ const Course = (() => {
     const median=medianContact(game.x,game.distance,game.turn);
     moveRiders(dt);
     if(median){contact('curb',null,0,0,median);return;}
-    const wall=staticContact({x:game.x,y:game.distance,angle:game.turn,halfWidth:7.5,halfLength:10.5});
+    const wall=staticContact({x:game.x,y:game.distance,angle:game.turn,halfWidth:7,halfLength:9.5});
     if(wall){contact('building',null,0,0,wall);return;}
     const post=postContact();
     if(post){contact('curb',null,0,0,post);return;}
     if(riverWall(game.distance)) {
       const edge=roads(game.distance).at(-1).right+shoulderWidth(game.distance,false)-2;
-      const extent=8*Math.abs(Math.cos(game.turn))+12*Math.abs(Math.sin(game.turn));
+      const extent=7*Math.abs(Math.cos(game.turn))+10.5*Math.abs(Math.sin(game.turn));
       if(game.x+extent>=edge){contact('curb',null,0,0,{x:edge,y:game.distance,nx:-1,ny:0});return;}
     }
     if (game.distance<=lotEnd) {

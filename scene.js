@@ -301,10 +301,12 @@ const Scene = (() => {
       const x=impact.x, y=impact.y, side=x<0?-1:1;
       const bumper=Math.abs(y)>15;
       const force=Math.max(.25,Math.min(1,impact.force??(impact.heavy?1:.45)));
-      const squeeze=Math.round((impact.compression??1)*force*2);
+      const squeeze=Math.round((impact.compression??1)*(1+force*4));
       if (bumper) {
         const cx=Math.max(-6,Math.min(6,Math.round(x))),cy=y<0?-19:16+stretch;
+        const width=3+Math.round(force*4),height=2+Math.round(force*1.5);
         ink(g,cx-2,cy+squeeze,5,2,'#354044');
+        if(force>.55)ink(g,cx-Math.floor(width/2),cy+squeeze,width,height,'#293438');
         trace(g,cx-3,cy-2,cx-1,cy-1,lit);
         trace(g,cx-1,cy-1,cx+2,cy-2,trim);
         trace(g,cx-2,cy+2,cx+2,cy+1,'#89918a');
@@ -312,10 +314,17 @@ const Scene = (() => {
           trace(g,cx-3,cy-4,cx-1,cy-2,'#414b4a');
           trace(g,cx+2,cy-2,cx+4,cy-4,trim);
         }
+        if(impact.detached){
+          ink(g,cx-3,cy-2,7,4,'#202a2e');
+          trace(g,cx-4,cy-3,cx-2,cy-2,'#92958a');
+          trace(g,cx+2,cy+2,cx+4,cy+3,'#606966');
+        }
       } else {
         const edge=side*8,py=Math.max(-8,Math.min(12,Math.round(y)));
-        trace(g,edge,py-3,side*(7-squeeze),py-1,'#3b4949');
-        trace(g,side*(7-squeeze),py-1,edge,py+1,lit);
+        const dent=side*(7-squeeze);
+        if(force>.55)ink(g,dent,py-1,Math.max(1,Math.round(force*3)),2,'#293438');
+        trace(g,edge,py-3,dent,py-1,'#3b4949');
+        trace(g,dent,py-1,edge,py+1,lit);
         trace(g,side*9,py-2,side*7,py-1,'#bac0aa');
         ink(g,side*8,py+2,1,2,'#56635d');
       }
@@ -2477,6 +2486,7 @@ const Scene = (() => {
   }
   function cartGroundShadow(g,x,y,angle,night){
     g.save();g.translate(Math.round(x),Math.round(y));g.rotate(Math.round(angle*28)/28);
+    g.scale(cartScale,cartScale);
     const shade=1-.55*night;
     // Two muted stepped layers soften the contact edge while keeping the
     // shadow crisp enough to belong in the low-bit art style.
@@ -2484,11 +2494,22 @@ const Scene = (() => {
     g.globalAlpha=shade*.36;bevel(g,-3,-4,10,16,2,'#1f2b2e');
     g.restore();
   }
+  const cartScale=.88;
+  function cartDamage(c){
+    const hit=c.impact;if(!hit)return null;
+    const dx=hit.x-c.x,dy=hit.y-c.distance,a=c.turn||0,co=Math.cos(a),si=Math.sin(a);
+    const x=Math.max(-8,Math.min(8,dx*co-dy*si));
+    const y=Math.max(-10,Math.min(12,-dx*si-dy*co));
+    const force=Math.min(1,Math.hypot(hit.vx-(hit.vehicle?.vx||0),hit.vy-(hit.vehicle?.vy||0))/180);
+    const wheel=Math.hypot(x-5,y+8)<4.6 && force>.38;
+    return {x,y,force,wheel,panel:y< -4?'front':y>6?'rear':x<0?'left':'right'};
+  }
   function cart(g,x,y,c,angle=c.turn,broken=false,pickupEye=null) {
     const rolling=c.state==='run';
     const shimmy=rolling ? Math.sin(c.elapsed*28)*.75+Math.sin(c.elapsed*13)*.25 : .6;
-    const wheelX=6, wheelY=-7;
+    const damage=cartDamage(c),wheelX=6,wheelY=-7;
     g.save(); g.translate(Math.round(x),Math.round(y));
+    g.scale(cartScale,cartScale);
     g.rotate(Math.round(angle*28)/28);
     if(rolling) {
       // Tiny, intermittent hot flecks leap from the caster in its local frame.
@@ -2510,7 +2531,9 @@ const Scene = (() => {
       const swivel=rolling?.32+shimmy*.52:.24;
       g.save();g.translate(5,-8);g.rotate(-swivel);
       ink(g,0,0,2,3,'#788a82');ink(g,1,0,2,5,'#1d282b');
-      ink(g,2,2,1,2,'#495454');g.restore();
+      ink(g,2,2,1,2,'#495454');
+      if(damage?.wheel){trace(g,0,1,2,2,'#bc8051');ink(g,2,3,1,2,'#a4aaa0');}
+      g.restore();
     }
     ink(g,-5,8,1,5,'#718480');ink(g,5,8,1,5,'#718480');
     ink(g,-5,12,11,1,'#899994');
@@ -2541,8 +2564,22 @@ const Scene = (() => {
       wire(between(A,C,.53),between(B,D,.53),'#7f938a');
       wire(C,D,i===0?'#c2c8b3':i===2?'#c4cbb8':'#9baea3');
     }
+    if(damage && damage.force>.18){
+      const dent=Math.max(1,Math.round(damage.force*3)),along=Math.max(-6,Math.min(6,damage.panel==='left'||damage.panel==='right'?damage.y:damage.x));
+      if(damage.panel==='left'||damage.panel==='right'){
+        const side=damage.panel==='left'?-1:1,rail=side*7;
+        wire([rail,along-2,11],[rail-side*dent*.48,along,9-dent*.32],'#465550');
+        wire([rail-side*dent*.48,along,9-dent*.32],[rail,along+2,11],'#c3c3ad');
+        if(dent>2)wire([rail,along+1,7],[rail-side,along+2,8],'#576762');
+      }else{
+        const end=damage.panel==='front'?-1:1,edge=end*7;
+        wire([along-2,edge,11],[along,edge+end*dent*.35,9-dent*.32],'#465550');
+        wire([along,edge+end*dent*.35,9-dent*.32],[along+2,edge,11],'#c3c3ad');
+        if(dent>2)wire([along+1,edge,7],[along+2,edge+end,8],'#576762');
+      }
+    }
     for(const side of [-1,1])wire([side*7,7.5,14],[side*7.5,10.5,16],'#939f90');
-    const handleX=c.impact?-.7:0;
+    const handleX=damage?.panel==='rear'?Math.sign(damage.x||1)*Math.round(damage.force*2):0;
     wire([-8,10.5,16],[handleX,10.5,16],'#e5aa58');
     wire([handleX,10.5,16],[8,10.5,broken?13:16],'#d99d50');
     wire([-8,9.8,16],[-3,9.8,16],'#f0ca83');
@@ -2550,7 +2587,7 @@ const Scene = (() => {
   }
 
   function tornCaster(g,x,y,c,t,motion) {
-    const a=c.turn, baseX=x+5*Math.cos(a)+8*Math.sin(a), baseY=y+5*Math.sin(a)-8*Math.cos(a);
+    const a=c.turn, baseX=x+cartScale*(5*Math.cos(a)+8*Math.sin(a)), baseY=y+cartScale*(5*Math.sin(a)-8*Math.cos(a));
     const flight=Math.max(0,Math.min(1,(t-.09)/.74));
     const progress=1-(1-flight)*(1-flight);
     const side=motion.nx<0?-1:1;
@@ -2558,7 +2595,7 @@ const Scene = (() => {
     const floor=baseY+(motion.ny*20+8)*progress;
     const hop=flight<.62 ? Math.sin(Math.PI*flight/.62)*9 : Math.sin(Math.PI*(flight-.62)/.38)*3;
     ink(g,px-1,floor+1,4,2,'#2e3b3d');
-    g.save();g.translate(Math.round(px),Math.round(floor-hop));
+    g.save();g.translate(Math.round(px),Math.round(floor-hop));g.scale(cartScale,cartScale);
     g.rotate(Math.round(side*progress*13)*Math.PI/6);
     ink(g,-3,-1,3,2,'#75857f');ink(g,-3,-1,2,1,'#a1afa4');
     casterTire(g,0);g.restore();
@@ -3529,8 +3566,8 @@ const Scene = (() => {
     const far=Math.round(c.distance)+anchor;
     g.imageSmoothingEnabled=false;
     const strikeForce=impact?Math.min(1,Math.hypot(impact.vx-(impact.vehicle?.vx||0),impact.vy-(impact.vehicle?.vy||0))/190):0;
-    const shake=strikeForce*Math.exp(-crashSeconds*13)*Math.min(1,crashSeconds*18);
-    g.save();g.translate(Math.round(Math.sin(crashSeconds*52)*shake*2),Math.round(Math.cos(crashSeconds*61)*shake));
+    const shake=strikeForce*1.05*Math.exp(-crashSeconds*10)*(1-Math.exp(-crashSeconds*34));
+    g.save();g.translate(Math.round(-motion.nx*shake),Math.round(motion.ny*shake*.55));
     for(let row=Math.floor((far-height)/TILE);row<=Math.floor((far-1)/TILE);row++) {
       for(let col=Math.floor(left/TILE);col<=Math.floor((left+width-1)/TILE);col++) {
         g.drawImage(staticTile(g,c,col,row),col*TILE-left,far-(row+1)*TILE);
@@ -3570,7 +3607,8 @@ const Scene = (() => {
         lampPool(g,x,y,f.side*lampReach(f.type),night*(f.type==='mast'?.72:.90));
       }
     }
-    const broken=impact && (impact.vehicle || impact.wall?.building) && crashSeconds>.09;
+    const cartHit=cartDamage(c);
+    const broken=cartHit?.wheel && cartHit.force>.68 && crashSeconds>.09;
     // At dusk the paired lamps pick out lane paint ahead of each vehicle.
     // Cast onto the ground before drawing any vehicle or its shadow.
     const lamps=night+.52*sunset*(1-night);
@@ -3683,6 +3721,7 @@ const Scene = (() => {
         damage.force=Math.min(1,force/125);
         damage.compression=eased((w?age:crashSeconds)/.14);
         damage.heavy=force>55;
+        damage.detached=!!(struck&&impact.detached || w?.lostParts);
       }
       const signal=v.turnSignal&&Math.floor((c.elapsed+crashSeconds)*3)%2===0?(v.turnSignal==='left'?-1:1):0;
       car(g,x,y,v.color,face,model,angle,damage,signal,v.unit?v:null,c.elapsed+crashSeconds,!!(v.bikeBrakeUntil>c.elapsed || v.brake || v.swerve && c.elapsed-v.swerve.start<v.swerve.out),light,wheelLift(c,pose));
