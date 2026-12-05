@@ -107,20 +107,7 @@ const Scene = (() => {
     g.fillStyle=color;g.beginPath();
     vertices.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.closePath();g.fill();
   }
-  function liftPanel(g,eye,left,top,right,bottom,z,shade){
-    // Fill the visible sill before moving the art for the upper plane.
-    const base=[[left,top],[right,top],[right,bottom],[left,bottom]];
-    const roof=base.map(([x,y])=>elevated(eye,x,y,z));
-    for(let i=0;i<4;i++){
-      const j=(i+1)%4,[ax,ay]=base[i],[bx,by]=base[j];
-      if((bx-ax)*(eye[1]-ay)-(by-ay)*(eye[0]-ax)>=0)continue;
-      surface(g,[base[i],base[j],roof[j],roof[i]],i%2?shade[0]:shade[1]);
-      trace(g,...roof[i],...roof[j],shade[2]);
-    }
-    const k=345/(345-z);
-    g.translate(eye[0]*(1-k),eye[1]*(1-k));g.scale(k,k);
-  }
-  function federalVan(g,van,beacons,hit,eye) {
+  function federalVan(g,van,beacons,hit) {
     const dark='#202b30',edge='#88968f',panel='#506268';
     // The cab sits lower and narrower than the riveted carrier behind it.
     for(const y of [-18,13]) {
@@ -149,7 +136,6 @@ const Scene = (() => {
       ink(g,-9,y,1,1,'#bec5b6');ink(g,8,y,1,1,'#8d9c94');
     }
     g.save();
-    liftPanel(g,eye,-9,-7,10,22,9,['#46565a','#38474b','#83918a']);
     bevel(g,-9,-7,19,29,1,'#506268');
     ink(g,-8,-7,17,3,'#243337');
     ink(g,-7,-7,5,2,beacons&1?'#b2dcfa':'#596b78');
@@ -190,14 +176,14 @@ const Scene = (() => {
     if(light) g.globalAlpha*=1-light.night*.54;
     const shade=light && light.night>.5?'#17202a':'#293439';
     if(federal) bevel(g,-12,-24,25,51,4,shade);
-    else bevel(g,-10,-21,23,model%3===2?45:43,3,shade);
+    else bevel(g,-10,-21,23,model%3===2?48:model%3===1?40:45,3,shade);
     g.restore();
   }
 
-  function car(g, cx, cy, color, facing = 'up', model = 0, angle = 0, impact = null, signal = false, patrol=null, time=0, braking=false, light=null, worldY=0, ride=null) {
+  function car(g, cx, cy, color, facing = 'up', model = 0, angle = 0, impact = null, signal = false, patrol=null, time=0, braking=false, light=null, ride=null) {
     const trim = mix(color, '#192a33', .4);
     const lit = mix(color, '#ebdfae', .34);
-    const body = model % 3, stretch = body === 2 ? 2 : 0;
+    const body = model % 3, stretch = body===1?-3:body===2?3:0;
     const beacons=beaconState(patrol,time);
     const red=beacons===1 && !patrol?.federal,blue=beacons===2 && !patrol?.federal;
     g.save();
@@ -226,7 +212,7 @@ const Scene = (() => {
       g.clip('evenodd');
     }
     if(patrol?.federal) {
-      federalVan(g,patrol,beacons,impact,eye);g.restore();return;
+      federalVan(g,patrol,beacons,impact);g.restore();return;
     }
     // Wheels, tapering fenders, reflective bonnet, glass and distinct boot.
     for (const axle of [-12, 10]) {
@@ -245,37 +231,36 @@ const Scene = (() => {
     ink(g, -2, -20, 5, 1, '#485657');
     ink(g, -10, -4, 2, 18, trim);
     ink(g, 9, -4, 1, 18, trim);
-    const top = body === 1 ? -9 : -11;
-    bevel(g, -8, top, 17, body === 2 ? 29 : 25, 2, '#314853');
+    const top = body===1?-8:body===2?-11:-10;
+    const roofLength=body===2?29:body===1?22:25;
+    bevel(g, -8, top, 17, roofLength, 2, '#314853');
     const darkGlass=light && light.night>.48;
     const glass=darkGlass?'#455868':'#647f85',sky=darkGlass?'#6a7784':'#93a8a6';
-    // A stationary car holds the same reflection as the camera passes.
-    // On a moving car the reflected skyline slides across the curved glass.
-    const skyAngle=Math.sin(worldY/108+angle*2.3+body*.72);
-    const sweep=Math.round(6*skyAngle)*(facing==='down'?-1:1);
+    // A steady broad reflection keeps the glass readable without animation
+    // that can look like texture crawling on a small pixel sprite.
     for(let row=0;row<6;row++){
       const edge=row<2?6:7;
-      ink(g,-edge,top+1+row,edge*2+1,1,row<2?sky:glass);
-      const band=sweep-Math.floor(row*.72),l=Math.max(-edge,band-2),r=Math.min(edge,band+2);
-      if(r>=l)ink(g,l,top+1+row,r-l+1,1,darkGlass?'#74838e':'#a1b1ad');
-      if(darkGlass && skyAngle>.6 && band>=-edge && band<=edge)
-        ink(g,band,top+1+row,1,1,'#cab598');
+      const tint=row<2?sky:row<4?glass:darkGlass?'#415963':'#587079';
+      ink(g,-edge,top+1+row,edge*2+1,1,tint);
     }
+    // A fixed, broad reflection reads as glass in motion without the skyline
+    // sliding across the tiny roof and making the paint feel animated.
+    ink(g,-4,top+1,7,1,darkGlass?'#82909a':'#b0bfba');
+    ink(g,-6,top+2,3,1,darkGlass?'#71818b':'#a1b5b2');
     ink(g,-5,top+6,4,1,'#425963');ink(g,2,top+6,4,1,'#425963');
     // The pillars, door glass and rear quarter windows follow the cabin taper.
     for(const side of [-1,1]) {
       const x=side<0?-8:7;
       ink(g,x,top+6,2,5,side<0?'#779498':'#425d67');
-      ink(g,x,top+13,2,body===2?7:4,side<0?'#637e82':'#39545e');
+      ink(g,x,top+13,2,body===2?7:body===1?3:4,side<0?'#637e82':'#39545e');
       ink(g,x,top+11,2,1,trim);
     }
     g.save();
-    const cabinHeight=body===2?7.5:6.5;
-    liftPanel(g,eye,-6,top+7,7,top+(body===2?22:19),cabinHeight,[darkGlass?'#334553':'#465d65',glass,trim]);
-    bevel(g, -6, top + 7, 13, body === 2 ? 15 : 12, 1, color);
+    const cabinHeight=body===2?7.5:body===1?5.5:6.5;
+    bevel(g, -6, top + 7, 13, body===2?15:body===1?10:12, 1, color);
     ink(g, -5, top + 8, 10, 1, lit);
-    ink(g, -6, top + 9, 1, 7, lit);
-    ink(g, 6, top + 9, 1, 8, trim);
+    ink(g, -6, top + 9, 1, body===1?6:7, lit);
+    ink(g, 6, top + 9, 1, body===1?6:8, trim);
     ink(g, -8, top + 12, 2, 2, color);
     ink(g, 7, top + 12, 2, 2, color);
     if (body === 1) {
@@ -286,9 +271,10 @@ const Scene = (() => {
       ink(g, 5, top + 8, 1, 13, '#566565');
     }
     g.restore();
-    ink(g, -6, top + (body === 2 ? 23 : 20), 13, 3, '#526c76');
-    ink(g, -5, top + (body === 2 ? 26 : 23), 10, 1, '#829593');
-    ink(g,-5,top+(body===2?24:21),5,1,'#728b8b');
+    const rearGlass=body===2?23:body===1?17:20;
+    ink(g, -6, top + rearGlass, 13, 3, '#526c76');
+    ink(g, -5, top + rearGlass+3, 10, 1, '#829593');
+    ink(g,-5,top+rearGlass+1,5,1,'#728b8b');
     if(body===2){
       trace(g,-8,13,-6,16,trim);trace(g,8,13,6,16,trim);
       ink(g,-2,top+25,5,1,'#364954');
@@ -2509,8 +2495,12 @@ const Scene = (() => {
   }
   function cartGroundShadow(g,x,y,angle,night){
     g.save();g.translate(Math.round(x),Math.round(y));g.rotate(Math.round(angle*28)/28);
-    g.globalAlpha=1-.55*night;
-    bevel(g,-5,-5,15-Math.round(night*2),20-Math.round(night*2),2,'#263336');g.restore();
+    const shade=1-.55*night;
+    // Two muted stepped layers soften the contact edge while keeping the
+    // shadow crisp enough to belong in the low-bit art style.
+    g.globalAlpha=shade*.32;bevel(g,-5,-5,14,19,2,'#283536');
+    g.globalAlpha=shade*.36;bevel(g,-3,-4,10,16,2,'#1f2b2e');
+    g.restore();
   }
   function cart(g,x,y,c,angle=c.turn,broken=false,pickupEye=null) {
     const rolling=c.state==='run';
@@ -3699,7 +3689,7 @@ const Scene = (() => {
       }
       if(damage) damage.heavy=(w?.force||0)>55 || (struck && Math.abs(impact.vy-(v.vy||0))>145);
       const signal=v.turnSignal&&Math.floor((c.elapsed+crashSeconds)*3)%2===0?(v.turnSignal==='left'?-1:1):0;
-      car(g,x,y,v.color,face,model,angle,damage,signal,v.unit?v:null,c.elapsed+crashSeconds,!!(v.bikeBrakeUntil>c.elapsed || v.brake || v.swerve && c.elapsed-v.swerve.start<v.swerve.out || v.avoid),light,pose.y,wheelLift(c,pose));
+      car(g,x,y,v.color,face,model,angle,damage,signal,v.unit?v:null,c.elapsed+crashSeconds,!!(v.bikeBrakeUntil>c.elapsed || v.brake || v.swerve && c.elapsed-v.swerve.start<v.swerve.out),light,wheelLift(c,pose));
       const headOn=struck && impact.side==='front' && Math.abs(impact.vy-(v.vy||0))>154;
       const steaming=w && damage?.y < -11 && w.force>70 && age<3.3;
       if(w?.fire || headOn && crashSeconds<3.3 || steaming) {
