@@ -36,13 +36,13 @@
 
   function areaName() {
     if(Course.distance>=Course.desertStart)return 'Dry Lake Road';
-    if(Course.distance>=Course.desertStart-1550)return 'City Limits';
-    if(Course.distance>=Course.coreStart)return 'Grand Avenue';
-    if(Course.distance>=Course.cityStart)return 'Old Quarter';
+    if (Course.onService) return Course.route==='river'?'Lock Road':'Foundry Road';
+    if(Course.distance>=Course.coreStart+3500)return 'Grand Avenue';
+    if(Course.distance>=Course.cityStart+4400)return Course.route === 'river' ? 'River Works' : 'Freight District';
+    if(Course.distance>=Course.cityStart+1200)return 'Old Quarter';
+    if(Course.distance>=Course.cityStart)return 'City Limits';
     if (Course.phase === 'lot') return 'Market lot';
     if (Course.phase === 'exit') return 'Driveway';
-    if (Course.onService) return Course.route==='river'?'Lock Road':'Foundry Road';
-    if (Course.distance >= 14400) return Course.route === 'river' ? 'River Works' : 'Freight District';
     if (Course.distance >= Course.freewayStart) return 'Route 26';
     if (Course.route === 'market') return 'Millhaven';
     if (Course.route === 'river') return 'Port Alder';

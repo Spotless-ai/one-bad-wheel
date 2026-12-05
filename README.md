@@ -12,11 +12,11 @@ Take Route 26 toward Millhaven or follow Exit 4 to Port Alder. Stay ahead of bot
 
 On the eight-lane expressway, look for the amber reflectors at the ends of the concrete divider. Steer through the paved openings to switch sides. Traffic on the other carriageway travels in the opposite direction.
 
-At 5,000 metres the expressway narrows into a downtown boulevard at night. The Old Quarter gives way to the towers of Grand Avenue. Look for gaps in cross traffic at fourteen intersections. Sidewalks and alleys are rideable up to the building walls.
+At 10,000 metres the city begins. The Old Quarter opens into the towers of Grand Avenue, with cross traffic at fourteen intersections. Sidewalks and alleys are rideable up to the building walls.
 
-Dry Lake Road begins at 8,000 metres. The federal units peel off as you leave town. Watch for tumbleweeds crossing the pavement as the highway skirts the salt flat. At 10,000 metres a UFO starts its approach. When its light settles, steer clear before the beam comes down. Route milestones use distance travelled and exclude bonus points.
+The city ends at 20,000 metres, where the road opens onto the dry lake. Federal units peel off as you leave town. Watch for tumbleweeds crossing the pavement as the highway skirts the salt flat. At 30,000 metres a UFO starts its approach. When its light settles, steer clear before the beam comes down.
 
-As the saucer leaves, a hand reaches in and lifts the yellow stripe off the highway. From 10,800 metres the hand can rake the pavement in a hooked sweep, lever up a broken road edge or send pieces of the centre stripe skipping down the lanes. Later it lifts two banks in succession. The undamaged pavement between them stays open. The score keeps climbing for as long as you survive.
+As the saucer leaves, the road gives way to the final encounter at 50,000 metres. A hand reaches in and lifts the yellow stripe off the highway. It can rake the pavement in a hooked sweep, lever up a broken road edge or send pieces of the centre stripe skipping down the lanes. Later it lifts two banks in succession. The undamaged pavement between them stays open. The score keeps climbing for as long as you survive. Route milestones use distance travelled and exclude bonus points.
 
 The sidewalks on Main Street, Millhaven and Port Alder are rideable. Rolling onto grass brings the cart to a stop and ends the run. Streetlight and signal posts can stop the cart. Cyclists along the curb and in the road can be knocked down by moving traffic, including police. A startled driver may steer wide or hit another vehicle. Cruisers can dodge wrecks, brake behind them or crash when caught too close.
 

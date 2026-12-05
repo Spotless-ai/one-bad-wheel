@@ -8,10 +8,10 @@ const Course = (() => {
   const exitStart = 2180, gate = 2360, lotEnd = 2490, roadStart = 2520;
   const forkStart = 3600, forkEnd = 4080;
   const freewayStart = 9000, freewayEnd = 12000;
-  const serviceStart=18400, serviceEnd=22500;
-  const cityStart=50000, coreStart=cityStart+5800, desertStart=80000, ufoStart=100000;
-  const creatureStart=ufoStart+8000;
-  const junctions=[1050,2660,4550,6140,8070,10080,12430,14580,16340,18600,21050,23480,26140,28750].map(offset=>cityStart+offset);
+  const serviceStart=16800, serviceEnd=18300;
+  const cityStart=10000, coreStart=cityStart+2500, desertStart=20000, ufoStart=30000;
+  const creatureStart=50000;
+  const junctions=[350,890,1520,2050,2690,3360,4140,4860,5450,6200,7020,7830,8710,9580].map(offset=>cityStart+offset);
   function cityJunction(y) {
     return junctions.reduce((a,b)=>Math.abs(b-y)<Math.abs(a-y)?b:a);
   }
@@ -83,7 +83,7 @@ const Course = (() => {
     const layby=Math.round(34*smooth((y-12010)/100)*smooth((14450-y)/120));
     return Math.max(outer,layby);
   }
-  function riverWall(y) {return game.route==='river' && y>=15040 && y<cityStart-650;}
+  function riverWall(y) {return game.route==='river' && y>=15040 && y<desertStart-650;}
   // The paint and collision code share the same surveyed pole positions.
   // Only a post's footing occupies the pavement beneath a cantilever.
   function streetFixtures(near,far) {
@@ -95,7 +95,7 @@ const Course = (() => {
     add(-12,forkStart-194,0,'gantry');
     const routePost=freewayStart-390;
     if(near<=routePost && far>=routePost-12)add(Math.round(roads(routePost)[0].right)+13,routePost-6,0,'route');
-    add(game.route==='river'?91:104,18320,0,'gantry');
+    add(game.route==='river'?91:104,18230,0,'gantry');
     for(let k=Math.ceil((near-45)/340);k<=(far-27)/340;k++){
       const y=k*340+45;if(y<freewayStart+240 || y>=cityStart)continue;
       const r=roads(y);
@@ -237,13 +237,6 @@ const Course = (() => {
   }
   function roads(y) {
     if (y<forkStart) return mainRoad;
-    if(y>cityStart) {
-      const narrowing=104*smooth((y-cityStart)/780);
-      return freeway.map((r,i)=>{
-        const left=r.left+(i?0:narrowing),right=r.right-(i?narrowing:0);
-        return {...r,left,right,lanes:r.lanes.filter(lane=>lane.x>=left+18 && lane.x<=right-18)};
-      });
-    }
     if (y>serviceStart && y<serviceEnd) {
       const offset=serviceOffset(y);
       const x=56+offset;
@@ -251,6 +244,13 @@ const Course = (() => {
       const lanes=[{x,facing:'up'}];
       if(extra>28) lanes.push({x:x+extra,facing:'up'});
       return [...freeway,{id:'service',left:x-26,right:x+26+extra,lanes}];
+    }
+    if(y>cityStart) {
+      const narrowing=104*smooth((y-cityStart)/780);
+      return freeway.map((r,i)=>{
+        const left=r.left+(i?0:narrowing),right=r.right-(i?narrowing:0);
+        return {...r,left,right,lanes:r.lanes.filter(lane=>lane.x>=left+18 && lane.x<=right-18)};
+      });
     }
     if (y>=freewayEnd) return freeway;
     if (y>=freewayStart) {
@@ -387,7 +387,7 @@ const Course = (() => {
       game.cameraX=game.x;game.velocity=0;game.turn=0;
       game.forwardSpeed=(distanceAt(t+.01)-distanceAt(t))/.01;
       nextEncounter=t+1.65;streetWaves=d>=roadStart;nextRider=Math.max(nextRider,d+540);
-      if(d>12190 && d<cityStart-2100) {
+      if(d>12190 && d<desertStart-2100) {
         movePatrol(0);
         const y=d-165,r=roads(y),path=practice.service && r[2]?.id==='service'?r[2]:r[1];
         const x=path.lanes.at(-1).x;
@@ -777,7 +777,7 @@ const Course = (() => {
       const north=block+1===junctions.length?desertStart-160:junctions[block+1]-76;
       for(const side of [-1,1]){
         for(let base=south,i=0,step;base<north-55;base+=step,i++){
-          const fringe=smooth((base-desertStart+5800)/4800);
+          const fringe=smooth((base-desertStart+4200)/2100);
           const rise=smooth((base-coreStart+1400)/3200)*(1-fringe);
           step=Math.round(100*rise)+83+parcelHash(block*41+i,side+13)%91;
           const roofY=Math.min(north,base+step-2);

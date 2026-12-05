@@ -752,7 +752,8 @@ const Scene = (() => {
 
   function riverCurrent(g,c,left,far,width,height,time){
     const near=far-height;
-    if(far<c.forkStart || near>=c.cityStart || left+width<0)return;
+    if(far<c.forkStart || near>=c.cityStart+4400 || left+width<0)return;
+    const cityFade=1-eased((near-(c.cityStart+2200))/2200);
     // Sparse, offset ripples drift with the current; each keeps its place in
     // world space so the surface never crawls with the camera.
     const obstructions=[];
@@ -760,15 +761,15 @@ const Scene = (() => {
     if(landing>=near-20 && landing<=far+95){
       obstructions.push([-Infinity,289,landing-65,landing+3],[224,241,landing-89,landing-62]);
     }
-    if(c.route==='river')for(const site of [15340,21850]){
+    if(c.route==='river')for(const site of [10340,13250]){
       if(site<near-40 || site>far+40)continue;
       const edge=Math.ceil(Math.max(...[-48,0,48].map(d=>c.roads(site+d).at(-1).right)));
-      const reach=c.bankX(site,edge)+(site===15340?55:46);
+      const reach=c.bankX(site,edge)+(site===10340?55:46);
       obstructions.push([-Infinity,reach,site-27,site+22]);
     }
     for(let row=Math.floor((near-42)/37);row<=Math.ceil((far+42)/37);row++){
       const rowSeed=hash(row,731),wy=row*37+(rowSeed>>>8)%31;
-      if(wy<c.forkStart || wy+28>=c.cityStart)continue;
+      if(wy<c.forkStart || wy+28>=c.cityStart+4400)continue;
       const bank=c.bankX(wy,c.roads(wy).at(-1).right);
       if(bank>left+width+38)continue;
       const start=Math.floor(Math.max(left-54,bank-52)/53);
@@ -784,7 +785,7 @@ const Scene = (() => {
         const wind=.5+.5*Math.sin(wx/83+y/117+time*.09);
         const span=Math.round((depth<32?4:8+(seed>>>18)%17)*crest);
         const x=wx-left+phase*2,py=far-y;
-        const alpha=crest*(.18+.32*wind);
+        const alpha=cityFade*crest*(.18+.32*wind);
         const first=Math.max(1,Math.round(span*.23)),middle=Math.max(1,span-2*first);
         g.globalAlpha=alpha*.72;
         ink(g,x+first,py+2,middle,1,depth<32?'#426264':'#38565a');
@@ -816,9 +817,9 @@ const Scene = (() => {
   // the river rather than to the camera, including when the player doubles
   // back across the expressway. The outer primaries fold later than the elbow.
   function riverBirds(g,c,left,far,width,height,time){
-    if(c.route!=='river' || far<c.forkEnd || far-height>=c.cityStart-2000)return;
+    if(c.route!=='river' || far<c.forkEnd || far-height>=c.cityStart+4400)return;
     const near=far-height;
-    for(const [site,count] of [[4680,2],[7240,1],[15205,2],[22010,1],[28870,2],[39200,1]]){
+    for(const [site,count] of [[4680,2],[7240,1],[10350,2],[11800,1],[13150,2],[14200,1]]){
       if(site<near-185 || site>far+185)continue;
       for(let i=0;i<count;i++){
         const angle=time*.46+site*.037+2.05-i*.36;
@@ -3245,15 +3246,35 @@ const Scene = (() => {
       const q=c.strikePoint(a,u);
       return [q.x-left,anchor-q.lead+(p-u)*a.travel*a.speed];
     };
-    const count=Math.ceil(end*36);
+    const count=Math.ceil(end*42);
     for(let i=0;i<count;i++){
-      const u=i/36,next=Math.min(end,(i+1)/36),[x,y]=sample(u),[nx,ny]=sample(next);
-      const width=Math.min(1.8,(u+.03)*16);
-      for(const offset of [-5,0,4]){
-        trace(g,x+offset-width,y,nx+offset-width,ny,'#736a61');
-        trace(g,x+offset,y,nx+offset,ny,'#282b31');
+      const u=i/42,next=Math.min(end,(i+1)/42),[rawX,rawY]=sample(u),[rawNX,rawNY]=sample(next);
+      const seed=hash(i,317),jag=(seed%5)-2,nextJag=(hash(i+1,317)%5)-2;
+      const x=rawX+jag*.42,y=rawY+(seed>>>8)%3-1;
+      const nx=rawNX+nextJag*.42,ny=rawNY+(hash(i+1,193)>>>8)%3-1;
+      const dx=nx-x,dy=ny-y,length=Math.hypot(dx,dy)||1,sideX=-dy/length,sideY=dx/length;
+      const weight=Math.min(1,(u+.035)*2.8),skip=seed%11===0||seed%17===0;
+      if(!skip){
+        // One fractured seam, with chipped edges and occasional broken gaps.
+        trace(g,x,y,nx,ny,'#20242b');
+        if(weight>.22 && seed%4!==1){
+          const lip=(1.1+(seed>>>12)%2)*weight*(seed%7===0?.45:1);
+          trace(g,x+sideX*lip,y+sideY*lip,nx+sideX*lip,ny+sideY*lip,'#776f63');
+        }
+        if(i%6===2 || seed%13===0){
+          const reach=2+(seed>>>16)%5,sign=seed&1?1:-1;
+          const bx=x+sideX*sign*reach,by=y+sideY*sign*reach;
+          trace(g,x,y,bx,by,'#34363a');
+          if(seed%3===0){
+            const branch=2+(seed>>>20)%4;
+            trace(g,bx,by,bx+sideX*sign*branch+dx*.12,by+sideY*sign*branch+dy*.12,'#454442');
+          }
+        }
       }
-      if(i%3===0)ink(g,x+7+i%4,y,2,1,'#686764');
+      if(i%4===1 && seed%3!==0){
+        const chipX=x+sideX*((seed&1)?3:-3),chipY=y+sideY*((seed&1)?3:-3);
+        ink(g,chipX,chipY,1+(seed>>>19)%2,1,'#81796b');
+      }
     }
     if(!stop){const [x,y]=sample(end);contactGrit(g,x,y,t,1,1);}
   }
@@ -3581,8 +3602,8 @@ const Scene = (() => {
       sandstoneLedges(g,c,left,far,width,height);
       windPumps(g,c,left,far,width,height,c.elapsed+crashSeconds);
     }
-    const sunset=eased((c.distance-(c.cityStart-13300))/8000)*(1-eased((c.distance-(c.cityStart-6100))/6300));
-    const night=eased((c.distance-(c.cityStart-8200))/9300)*(1-eased((c.distance-c.desertStart+300)/6100));
+    const sunset=eased((c.distance-(c.cityStart-2600))/6500)*(1-eased((c.distance-(c.cityStart+7500))/2800));
+    const night=eased((c.distance-(c.cityStart-500))/5200)*(1-eased((c.distance-(c.desertStart+2500))/5500));
     const trees=vergeTrees(c,left,far,width,height);
     drawTrees(g,trees,true,night,sunset);
     if(sunset>0 || night>0){
