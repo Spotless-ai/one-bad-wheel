@@ -64,7 +64,7 @@ const Course = (() => {
     lotTraffic: [], traffic: [], roads, spans, edges, routeX, driveway, crossoverClearance,
     reset, start, idle, step, walkWidth, shoulderWidth, terrainAt, riverWall, bankX, medianContact, dividerAt,
     dinerLot,dinerEntry,parkPathY,
-    cityStart,coreStart,desertStart,ufoStart,creatureStart,replayPoint,playbackShapes,junctions,cityJunction,streetFixtures,signalColor,cityParcels,staticContact,aftermath
+    cityStart,coreStart,desertStart,ufoStart,creatureStart,strikePoint,faultLead,playbackShapes,junctions,cityJunction,streetFixtures,signalColor,cityParcels,staticContact,aftermath
   };
   let randomState, nextEncounter, wave, safeLane, streetWaves, carNumber, freewayPackStart;
   let laneSpeeds = [];
@@ -1791,13 +1791,21 @@ const Course = (() => {
   }
   // The playback clock is relative to the moving cart. Renderers and contact
   // tests read the same moving strips, including the opening between them.
-  function replayPoint(a,p,mirror=false){
-    const samples=a.tape;
-    const at=(samples.length-1)*(1-Math.max(0,Math.min(1,p)));
-    const i=Math.floor(at),j=Math.min(i+1,samples.length-1);
-    const x=blend(samples[i].x,samples[j].x,at-i);
-    const angle=blend(samples[i].turn,samples[j].turn,at-i);
-    return {x:mirror?2*a.centre-x:x,angle:mirror?-angle:angle,lead:146-234*p};
+  function strikePoint(a,p,pass=0){
+    const side=(a.target<a.centre?-1:1)*(pass?-1:1);
+    const aim=pass?2*a.centre-a.target:a.target;
+    const u=Math.max(0,Math.min(1,p)),rake=a.kind===0;
+    const crossing=146/234;
+    const bend=rake?17*(Math.sin(Math.PI*u)-Math.sin(Math.PI*crossing)):0;
+    const x=aim+side*((rake?72:86)*(u-crossing)+bend);
+    const lead=146-234*u;
+    return {x:Math.min(a.right-9,Math.max(a.left+9,x)),lead,
+      angle:Math.atan2(side*(rake?72+17*Math.PI*Math.cos(Math.PI*u):86),234)};
+  }
+  function faultLead(a,p,x){
+    // This break stays at the same place in the pavement as the cart passes.
+    // The second bank breaks on a different diagonal.
+    return a.speed*a.travel*(.625-p)+(x-a.centre)*(a.kind===1?.13:-.11)+3*Math.sin(x*.075);
   }
   function playbackShapes(a,time){
     const out=[];
@@ -1808,13 +1816,15 @@ const Course = (() => {
       const p=(time-a.warn-pass*a.delay)/a.travel;
       if(p<0 || p>1)continue;
       if(echo){
-        const pose=replayPoint(a,p,pass===1);
+        const pose=strikePoint(a,p,pass);
         out.push({...pose,pass,p,halfWidth:8,halfLength:12});
       }else{
-        const lead=146-234*p;
         const spans=a.cuts[pass];
         for(const [left,right] of spans){
-          out.push({x:(left+right)/2,lead,angle:0,halfWidth:(right-left)/2,halfLength:5,pass,p});
+          for(let lo=left;lo<right;lo+=12){
+            const hi=Math.min(lo+12,right),x=(lo+hi)/2;
+            out.push({x,lead:faultLead(a,p,x),angle:0,halfWidth:(hi-lo)/2,halfLength:5,pass,p});
+          }
         }
       }
     }
@@ -1840,7 +1850,8 @@ const Course = (() => {
       const split=(x)=>[[left,x-(40-6*heat)],[x+(40-6*heat),right]];
       const cuts=kind===1?[side<0?[[left,Math.max(centre-14,game.x+24)]]:[[Math.min(centre+14,game.x-24),right]]]:
         [split(gap),split(nextGap)];
-      b.attack={kind,tape:b.samples,centre,left,right,cuts,warn:1.1-.23*heat,travel:1.48-.26*heat,delay:kind===2?.52:.86};
+      b.attack={kind,tape:b.samples,centre,left,right,cuts,target:game.x,speed:game.forwardSpeed,
+        warn:1.1-.23*heat,travel:1.48-.26*heat,delay:kind===2?.62:.86};
       b.lastKind=kind;b.samples=[];b.count++;b.clock=0;
       return;
     }
@@ -1892,10 +1903,19 @@ const Course = (() => {
     if(!game.ufo)game.ufo={age:0,cycle:0,pass:0,aim:game.x,x:game.x-540,lead:450,
       approachX:game.x-540,entry:0,exposure:0,beam:false,locked:false};
     const u=game.ufo;
-    if(d>creatureStart-530){
-      u.departure=smooth((d-creatureStart+530)/530);
-      if(u.exitX==null){u.exitX=u.x;u.exitLead=u.lead;}
-      u.x=u.exitX+430*u.departure;u.lead=u.exitLead+355*u.departure;
+    const extinguishAt=creatureStart-900,leaveAt=creatureStart-730;
+    if(d>=extinguishAt){
+      // Shut down the same pass that was visible on the previous tick. Its
+      // last light remains on its target while the craft eases out of hover.
+      if(!u.shutdown){
+        u.shutdown={beam:u.beam,locked:u.locked,warning:u.warning||0,level:u.recovering?0:1,
+          x:u.x,lead:u.lead,vx:u.vx||0,vy:u.vy||0,time:t};
+      }
+      const last=u.shutdown,coast=(1-Math.exp(-3.2*(t-last.time)))/3.2;
+      u.age+=dt;u.lightDecay=1-smooth((d-extinguishAt)/(leaveAt-extinguishAt));
+      u.departure=Math.max(0,(d-leaveAt)/(creatureStart-leaveAt));
+      const travel=u.departure*u.departure;
+      u.x=last.x+last.vx*coast+430*travel;u.lead=last.lead+last.vy*coast+355*travel;
       u.beam=false;u.locked=false;u.warning=0;u.exposure=0;return;
     }
     if(d<ufoStart+940){
@@ -1930,10 +1950,12 @@ const Course = (() => {
     u.recovering=activeAge>=duration;
     u.warning=u.locked && activeAge<0?1+activeAge/warning:0;
     if(u.locked)u.aim=blend(u.origin,u.end,smooth(activeAge/duration));
+    const previousX=u.x,previousLead=u.lead;
     const altitude=105+12*Math.sin(u.age*.79)+7*Math.exp(-u.age);
     u.lead+=(altitude-u.lead)*(1-Math.exp(-3*dt));
     const desired=u.aim+25*Math.sin(u.age*.93);
     u.x+=(desired-u.x)*(1-Math.exp(-dt*2.6));
+    u.vx=(u.x-previousX)/dt;u.vy=(u.lead-previousLead)/dt;
     u.exposure=Math.max(0,u.exposure+(u.beam && Math.abs(game.x-u.aim)<u.radius?1:-2.3)*dt);
     u.captureTime=.46-.16*heat;
     if(u.exposure>=u.captureTime){game.state='crash';game.crashReason='abducted';}

@@ -16,7 +16,7 @@ const WheelSound = (() => {
   let nextMix = 0, nextSeam = 0;
   let catches = [], strikes = {};
   let rotor, passSound, replayCue, takeoverSound, lastTakeover, lastPlayback, caster, casterLevel, sirenPan, backupPan;
-  let releasePass=0,wireSnap,asphaltRip;
+  let releasePass=0,stoneTick,asphaltRip,roadScrape;
 
   function clip(seconds, sample) {
     const buffer = ctx.createBuffer(1,Math.ceil(seconds*ctx.sampleRate),ctx.sampleRate);
@@ -135,11 +135,15 @@ const WheelSound = (() => {
         Math.exp(-tail*9)*(.52*Math.sin(2*Math.PI*(87*tail-34*tail*tail))+
         .21*Math.sin(2*Math.PI*334*tail)*Math.exp(-tail*15));
     });
-    wireSnap=clip(.24,t=>{
-      const phase=2*Math.PI*(530*t+8*(1-Math.exp(-23*t)));
-      return Math.min(1,t/.003)*Math.exp(-29*t)*(.45*Math.sin(phase)+.18*Math.sin(phase*2.43));
-    });
     let gravel=0;
+    stoneTick=clip(.16,t=>{
+      gravel+=.42*(Math.random()*2-1-gravel);
+      return Math.min(1,t/.002)*Math.exp(-39*t)*(.72*gravel+.29*Math.sin(2*Math.PI*128*t));
+    });
+    roadScrape=clip(.87,t=>{
+      gravel+=.28*(Math.random()*2-1-gravel);
+      return gravel*Math.sin(Math.PI*t/.87)**.8*(.56+.24*Math.sin(81*t+34*t*t));
+    });
     asphaltRip=clip(.41,t=>{
       gravel+=.21*(Math.random()*2-1-gravel);
       const edge=Math.min(1,t/.014)*Math.exp(-10*t);
@@ -241,7 +245,7 @@ const WheelSound = (() => {
     if(attack && releasePass<(attack.kind<2?1:2)){
       const elapsed=c.creature.clock-attack.warn-releasePass*attack.delay;
       if(elapsed>=0){
-        if(elapsed<.14)play(attack.kind%2?asphaltRip:wireSnap,.71,releasePass?.89:1);
+        if(elapsed<.14)play(attack.kind===0?roadScrape:attack.kind===2?stoneTick:asphaltRip,.71,releasePass?.89:1);
         releasePass++;
       }
     }

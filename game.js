@@ -35,10 +35,6 @@
   } catch { /* Local-file play can use a session high score. */ }
 
   function areaName() {
-    if(Course.creature){
-      const attack=Course.creature.attack;
-      return attack?['Rewind','Frame slip','Double exposure','Lost sync'][attack.kind]:'Recording';
-    }
     if(Course.distance>=Course.desertStart)return 'Dry Lake Road';
     if(Course.distance>=Course.desertStart-1550)return 'City Limits';
     if(Course.distance>=Course.coreStart)return 'Grand Avenue';

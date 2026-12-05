@@ -92,7 +92,35 @@ const Scene = (() => {
     if(beat<.11 || beat>.18 && beat<.29)return 1;
     return beat>.55 && beat<.66 || beat>.74 && beat<.85?2:0;
   }
-  function federalVan(g,van,beacons,hit) {
+  // Camera centre expressed in the actor's coordinate system. This also
+  // works when its parent is the tilted, lifted cart in the boss's fingers.
+  function spriteEye(g){
+    const m=g.getTransform(),dx=g.canvas.width*.5-m.e,dy=g.canvas.height*.53+95-m.f;
+    const det=m.a*m.d-m.b*m.c;
+    return [(dx*m.d-dy*m.c)/det,(dy*m.a-dx*m.b)/det];
+  }
+  function elevated(eye,x,y,z){
+    const k=z/(345-z);
+    return [x+(x-eye[0])*k,y+(y-eye[1])*k];
+  }
+  function surface(g,vertices,color){
+    g.fillStyle=color;g.beginPath();
+    vertices.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.closePath();g.fill();
+  }
+  function liftPanel(g,eye,left,top,right,bottom,z,shade){
+    // Fill the visible sill before moving the art for the upper plane.
+    const base=[[left,top],[right,top],[right,bottom],[left,bottom]];
+    const roof=base.map(([x,y])=>elevated(eye,x,y,z));
+    for(let i=0;i<4;i++){
+      const j=(i+1)%4,[ax,ay]=base[i],[bx,by]=base[j];
+      if((bx-ax)*(eye[1]-ay)-(by-ay)*(eye[0]-ax)>=0)continue;
+      surface(g,[base[i],base[j],roof[j],roof[i]],i%2?shade[0]:shade[1]);
+      trace(g,...roof[i],...roof[j],shade[2]);
+    }
+    const k=345/(345-z);
+    g.translate(eye[0]*(1-k),eye[1]*(1-k));g.scale(k,k);
+  }
+  function federalVan(g,van,beacons,hit,eye) {
     const dark='#202b30',edge='#88968f',panel='#506268';
     // The cab sits lower and narrower than the riveted carrier behind it.
     for(const y of [-18,13]) {
@@ -120,6 +148,9 @@ const Scene = (() => {
     for(const y of [-2,7,17]) {
       ink(g,-9,y,1,1,'#bec5b6');ink(g,8,y,1,1,'#8d9c94');
     }
+    g.save();
+    liftPanel(g,eye,-9,-7,10,22,9,['#46565a','#38474b','#83918a']);
+    bevel(g,-9,-7,19,29,1,'#506268');
     ink(g,-8,-7,17,3,'#243337');
     ink(g,-7,-7,5,2,beacons&1?'#b2dcfa':'#596b78');
     ink(g,3,-7,5,2,beacons&2?'#b2dcfa':'#4c606e');
@@ -140,7 +171,7 @@ const Scene = (() => {
     } else {
       for(let y=9;y<=13;y+=2) ink(g,-3,y,6,1,'#35484c');
     }
-    ink(g,-8,20,16,1,'#74837e');ink(g,0,21,1,4,dark);
+    ink(g,-8,20,16,1,'#74837e');g.restore();ink(g,0,21,1,4,dark);
     for(const x of [-9,8]) {
       ink(g,x,22,2,3,'#a65448');ink(g,x,22,2,1,'#e29168');
     }
@@ -173,6 +204,7 @@ const Scene = (() => {
     g.translate(Math.round(cx), Math.round(cy));
     if(ride){g.translate(0,-ride.lift);g.scale(1,ride.pitch);}
     g.rotate(angle + (facing === 'down' ? Math.PI : 0));
+    const eye=spriteEye(g);
     if (impact) {
       // Cut a kink out of the actual struck panel (the ground shows through).
       g.beginPath(); g.rect(-18,-28,36,56);
@@ -194,7 +226,7 @@ const Scene = (() => {
       g.clip('evenodd');
     }
     if(patrol?.federal) {
-      federalVan(g,patrol,beacons,impact);g.restore();return;
+      federalVan(g,patrol,beacons,impact,eye);g.restore();return;
     }
     // Wheels, tapering fenders, reflective bonnet, glass and distinct boot.
     for (const axle of [-12, 10]) {
@@ -237,6 +269,9 @@ const Scene = (() => {
       ink(g,x,top+13,2,body===2?7:4,side<0?'#637e82':'#39545e');
       ink(g,x,top+11,2,1,trim);
     }
+    g.save();
+    const cabinHeight=body===2?7.5:6.5;
+    liftPanel(g,eye,-6,top+7,7,top+(body===2?22:19),cabinHeight,[darkGlass?'#334553':'#465d65',glass,trim]);
     bevel(g, -6, top + 7, 13, body === 2 ? 15 : 12, 1, color);
     ink(g, -5, top + 8, 10, 1, lit);
     ink(g, -6, top + 9, 1, 7, lit);
@@ -250,6 +285,7 @@ const Scene = (() => {
       ink(g, -5, top + 8, 1, 13, '#646d69');
       ink(g, 5, top + 8, 1, 13, '#566565');
     }
+    g.restore();
     ink(g, -6, top + (body === 2 ? 23 : 20), 13, 3, '#526c76');
     ink(g, -5, top + (body === 2 ? 26 : 23), 10, 1, '#829593');
     ink(g,-5,top+(body===2?24:21),5,1,'#728b8b');
@@ -272,6 +308,9 @@ const Scene = (() => {
     ink(g, -5, 20 + stretch, 11, 1, '#596664');
     if(patrol) {
       ink(g,-9,-4,3,13,'#b5bbaf');ink(g,8,-4,2,13,'#b5bbaf');
+      g.save();
+      const [roofX,roofY]=elevated(eye,0,0,cabinHeight);
+      g.translate(roofX,roofY);g.scale(345/(345-cabinHeight),345/(345-cabinHeight));
       ink(g,-6,-4,13,11,'#cad0c4');
       ink(g,-8,-6,16,3,'#202c34');
       ink(g,-7,-6,6,2,red?'#ff7b65':'#8e4e50');ink(g,1,-6,6,2,blue?'#8bcbff':'#456884');
@@ -281,6 +320,7 @@ const Scene = (() => {
         ink(g,lens+1,-6,3,1,red?'#ffe1be':'#e1f5ff');
         ink(g,red?-8:6,-9,3,2,red?'#c58d7c':'#8dabbc');
       }
+      g.restore();
       ink(g,-8,-20,16,1,'#212c30');ink(g,-6,-22,2,4,'#677375');ink(g,4,-22,2,4,'#677375');
       if(patrol.phase==='brake') {ink(g,-8,17,4,2,'#fd745a');ink(g,5,17,4,2,'#fd745a');}
     }
@@ -357,7 +397,7 @@ const Scene = (() => {
     const trees=[],near=far-height-55,end=far+55;
     if(near>=c.cityStart)return trees;
     function plant(x,y,seed){
-      if(x<left-28 || x>left+width+28 || y<near || y>end || c.terrainAt(x,y)!=='grass')return;
+      if(x<left-75 || x>left+width+28 || y<near || y>end || c.terrainAt(x,y)!=='grass')return;
       if(c.buildings.some(b=>x>b.left-3 && x<b.right+3 && y>b.near-3 && y<b.far+3))return;
       trees.push({x:x-left,y:far-y,seed,z:25+hash(seed,7)%11});
     }
@@ -383,21 +423,41 @@ const Scene = (() => {
     return trees;
   }
 
-  function drawTrees(g,trees,ground,night){
+  let treeCast;
+  function drawTrees(g,trees,ground,night,sunset=0){
     const cx=g.canvas.width*.5,cy=g.canvas.height*.53+95;
     for(const {x,y,z,seed} of trees){
       const layers=canopy(seed,Math.round(night*4)),w=layers[0].width,h=layers[0].height;
+      const lean=hash(seed,5)%5-2,fork=z*.43;
       if(ground){
-        g.save();g.globalAlpha=.32*(1-night*.65);
-        g.drawImage(layers[0],Math.round(x+z*.40-w*.52),Math.round(y+z*.29-h*.47),w,h);
-        g.restore();continue;
+        // The bole, forks and leaf silhouette interrupt the same light.
+        // Compose them once so intersecting shadow shapes share a density.
+        if(!treeCast){
+          treeCast=document.createElement('canvas');treeCast.width=84;treeCast.height=64;
+        }
+        const sg=treeCast.getContext('2d'),sx=.69+.60*sunset,sy=.46+.25*sunset;
+        sg.clearRect(0,0,84,64);sg.imageSmoothingEnabled=false;
+        const ox=4,oy=4,fx=ox+sx*fork+lean*.4,fy=oy+sy*fork;
+        const crownX=ox+sx*z+lean,crownY=oy+sy*z;
+        trace(sg,ox,oy,fx,fy,'#34443f');trace(sg,ox+1,oy,fx+1,fy,'#34443f');
+        for(const side of [-1,1]){
+          const ax=ox+sx*z*.74+lean+side*3,ay=oy+sy*z*.74-side*2;
+          trace(sg,fx,fy,ax,ay,'#34443f');
+          trace(sg,ax,ay,crownX+side*6,crownY-side*3,'#34443f');
+        }
+        sg.drawImage(layers[0],Math.round(crownX-w*.47),Math.round(crownY-h*.44),Math.round(w*.94),Math.round(h*.88));
+        g.save();g.globalAlpha=.53*(1-night*.72);
+        g.drawImage(treeCast,Math.round(x)-ox,Math.round(y)-oy);g.restore();continue;
       }
-      const project=rise=>{const k=345/(345-rise);return [cx+(x-cx)*k,cy+(y-cy)*k];};
-      const [bx,by]=project(z-5),[forkX,forkY]=project(z*.48);
-      trace(g,x+1,y,bx+1,by,'#514e40');trace(g,x,y,bx,by,'#81795f');
-      trace(g,forkX,forkY,bx-5,by+1,'#625e4c');
+      const project=(rise,dx=0,dy=0)=>{const k=345/(345-rise);return [cx+(x+dx-cx)*k,cy+(y+dy-cy)*k];};
+      const [forkX,forkY]=project(fork,lean*.4);
+      trace(g,x+1,y,forkX+1,forkY,'#514e40');trace(g,x,y,forkX,forkY,'#81795f');
+      for(const side of [-1,1]){
+        const [ax,ay]=project(z*.74,lean+side*3,-side*2),[tx,ty]=project(z,lean+side*6,-side*3);
+        trace(g,forkX,forkY,ax,ay,'#625e4c');trace(g,ax,ay,tx,ty,'#665f4e');
+      }
       for(const [layer,rise,size] of [[0,z*.62,.91],[1,z,.99],[2,z+3,.88]]){
-        const [px,py]=project(rise),k=size*345/(345-rise);
+        const [px,py]=project(rise,lean),k=size*345/(345-rise);
         const sw=Math.round(w*k),sh=Math.round(h*k);
         g.drawImage(layers[layer],Math.round(px-sw/2),Math.round(py-sh/2),sw,sh);
       }
@@ -602,9 +662,10 @@ const Scene = (() => {
     ink(g,x-3,y-3,1,1,'#2f3a3b');ink(g,x+3,y+3,1,1,'#303b3a');
   }
 
-  function cartCorral(g,y) {
+  function cartCorral(g,left,y) {
     // Open diagonally into the aisle, with the closed end against the store-side curb.
     const parked={state:'ready',turn:-.84,elapsed:0};
+    g.save();g.translate(-left,0);
     for(let i=2;i>=0;i--)cartGroundShadow(g,148+i*5,y+14+i*4,parked.turn,0);
     for(let i=2;i>=0;i--) cart(g,148+i*5,y+14+i*4,parked);
     for(const side of [-1,1]) {
@@ -614,12 +675,12 @@ const Scene = (() => {
       for(const d of [0,23]) ink(g,x+d,top+Math.round(d*.87),2,5,'#718078');
     }
     trace(g,160,y+39,176,y+21,'#a4b0a2');
+    g.restore();
   }
 
   function localPlaces(g,c,t) {
     const sy=y=>t.far-y;
     function visible(y,r) {return y>=t.near-r && y<=t.far+r;}
-    if(visible(0,68)) cartCorral(g,sy(0));
     // Each structure belongs to a particular part of the trip.
     if(visible(129,165)) {
       const y=sy(129);
@@ -734,22 +795,29 @@ const Scene = (() => {
       const start=Math.floor(Math.max(left-42,bank-45)/42);
       for(let col=start;col<=Math.floor((left+width)/42);col++){
         const seed=hash(col,row),wx=col*42+seed%40;
-        const phase=(time*(.23+(seed%9)*.011)+(seed>>>8)%811/811)%1;
+        const phase=(time*(.28+(seed%9)*.014)+(seed>>>8)%811/811)%1;
         const crest=4*phase*(1-phase);
         if(crest<.14)continue;
-        const y=Math.round(wy+(seed>>>12)%27-phase*12);
+        const y=Math.round(wy+(seed>>>12)%27-phase*19);
         const shore=c.bankX(y,c.roads(y).at(-1).right);
         const depth=wx-shore;
-        if(depth<15 || obstructions.some(([x0,x1,y0,y1])=>wx+18>x0 && wx-3<x1 && y>=y0 && y<=y1))continue;
+        if(depth<15 || obstructions.some(([x0,x1,y0,y1])=>wx+25>x0 && wx-3<x1 && y>=y0-4 && y<=y1+4))continue;
         const wind=.55+.45*Math.sin(wx/69+y/99+time*.15);
-        const span=Math.round((depth<32?5:6+(seed>>>18)%10)*crest);
-        const x=wx-left+phase*3,py=far-y;
-        g.globalAlpha=crest*(.24+.55*wind);
-        ink(g,x,py,span,1,depth<32?'#82998a':'#7b9b97');
-        ink(g,x+span-1,py-1,2,1,'#759391');
+        const span=Math.round((depth<32?8:9+(seed>>>18)%12)*crest);
+        const x=wx-left+phase*4,py=far-y;
+        g.globalAlpha=crest*(.39+.58*wind);
+        // The trough follows the crest. A second, shorter curl travels
+        // beside it while the middle of the wave catches the sky.
+        const shoulder=Math.max(1,Math.round(span*.25)),centre=span-2*shoulder;
+        ink(g,x,py,shoulder,1,'#789491');
+        ink(g,x+shoulder,py-1,centre,1,depth<32?'#91a897':'#9db5ad');
+        ink(g,x+span-shoulder,py-2,shoulder,1,'#749392');
         if(span>8){
-          ink(g,x+2,py+2,span-3,1,'#4c7073');
-          if(wind>.74)ink(g,x+3,py,3,1,'#a3b5a7');
+          ink(g,x+shoulder,py+1,centre+1,1,'#44676b');
+          if(wind>.43){
+            ink(g,x+span*.37,py+4,span*.28,1,'#7c9e9b');
+            ink(g,x+span*.64,py+3,span*.21,1,'#89a5a0');
+          }
         }
       }
     }
@@ -764,6 +832,56 @@ const Scene = (() => {
         ink(g,x-w,y,2,1,'#98aaa0');ink(g,x+w,y+1,2,1,'#86a394');
       }
       g.globalAlpha=1;
+    }
+  }
+
+  // Gulls circle familiar stretches of open water. Their paths are tied to
+  // the river rather than to the camera, including when the player doubles
+  // back across the expressway. The outer primaries fold later than the elbow.
+  function riverBirds(g,c,left,far,width,height,time){
+    if(c.route!=='river' || far<c.forkEnd || far-height>=c.cityStart-2000)return;
+    const near=far-height;
+    for(const [site,count] of [[4680,2],[7240,1],[15205,2],[22010,1],[28870,2],[39200,1]]){
+      if(site<near-185 || site>far+185)continue;
+      for(let i=0;i<count;i++){
+        const angle=time*.46+site*.037+2.05-i*.36;
+        const y=site+104*Math.sin(angle)-i*19;
+        const shore=c.bankX(y,c.roads(y).at(-1).right);
+        const x=shore+29+15*Math.cos(angle)+i*17;
+        const sx=x-left,sy=far-y;
+        if(sx< -28 || sx>width+28 || sy< -34 || sy>height+34)continue;
+        const cx=width*.5,cy=height*.53+95,alt=15+3*Math.cos(angle);
+        const zoom=345/(345-alt),px=cx+(sx-cx)*zoom,py=cy+(sy-cy)*zoom;
+        const heading=Math.atan2(-15*Math.sin(angle),104*Math.cos(angle));
+        const beat=time*(12+i*.37)+site+i*1.8;
+        const effort=eased((Math.sin(time*1.14+site+i*.31)+.23)*2);
+        const stroke=Math.sin(beat)*effort,tip=Math.sin(beat-.50)*effort;
+        const bank=.32*Math.cos(angle);
+        // Sun-side feathers read pale, while the dark tips keep a silhouette
+        // over both the deep channel and pale water near the bank.
+        function silhouette(shadow){
+          g.save();g.translate(Math.round(shadow?sx+alt*.40:px),Math.round(shadow?sy+alt*.28:py));
+          g.rotate(heading);
+          const point=(a,b)=>[Math.round(a),Math.round(b)];
+          function feather(points,color){
+            g.beginPath();points.forEach(([a,b],j)=>{if(j)g.lineTo(a,b);else g.moveTo(a,b);});
+            g.closePath();g.fillStyle=shadow?'#324e51':color;g.fill();
+          }
+          for(const side of [-1,1]){
+            const extension=1-side*bank*.23;
+            const elbow=point(side*(4.7+.45*stroke)*extension,-.9-1.05*stroke+side*bank);
+            const wingtip=point(side*(9.2-1.7*tip*tip)*extension,1.7-2.6*tip+side*bank*2);
+            const joint=point(elbow[0]*.42+wingtip[0]*.58,elbow[1]*.42+wingtip[1]*.58+.4);
+            feather([[0,-1.4],elbow,wingtip,[joint[0],joint[1]+1.2],[side*3,2],[0,.6]],
+              side<0?'#c4c7b8':'#abb7ad');
+            feather([joint,wingtip,[wingtip[0]-side,wingtip[1]+1.2],[joint[0],joint[1]+1.2]],'#495b5c');
+          }
+          feather([[0,-3],[-1.2,-1.5],[-1,2.1],[-1.9,3.8],[1.5,3.8],[.9,2],[1.1,-1.6]],'#dcdaca');
+          if(!shadow)ink(g,0,-3,1,1,'#a79870');
+          g.restore();
+        }
+        g.save();g.globalAlpha=.37;silhouette(true);g.restore();silhouette(false);
+      }
     }
   }
 
@@ -1214,7 +1332,7 @@ const Scene = (() => {
       if(wy===5659 || wy===5660)ink(g,left+1,y,right-left,1,wy===5659?'#798277':'#646c67');
     }
     // Three nose-in spaces face the outer edge. The unmarked aisle is wide
-    // enough to turn out of a stall before crossing the lowered sidewalk.
+    // enough to turn out of a stall and join the street through the curb cut.
     for(const centre of [-369,-343,-317,-291]){
       for(let wy=5666;wy<5713;wy++){
         const x=centre+Math.round((wy-5691)*.235),lot=c.dinerLot(wy);
@@ -1230,32 +1348,26 @@ const Scene = (() => {
       if(x>lot.left+1 && x<lot.right-2)ink(g,x,sy(wy),1+(n%13===0),1,n%3?'#555e5d':'#465052');
     }
     // Patched tar at the ends of the parking stalls, with two old tyre
-    // arcs at the mouth. The joint follows the concrete across the footway.
+    // arcs trace the turning wheels across the asphalt apron.
     trace(g,-372,sy(5667),-357,sy(5668),'#404c4e');
     trace(g,-357,sy(5668),-351,sy(5672),'#444f51');
     for(const wy of [5745,5746])ink(g,-376,sy(wy),91,1,wy===5745?'#69736b':'#b1ae99');
     for(const x of [-358,-337,-316,-295])ink(g,x,sy(5751),1,6,'#818579');
     for(let x=-302;x<=-255;x++){
       const {near,far}=c.dinerEntry(x);
-      const footway=x>=-277 && x<=-258,lip=x>=-260;
-      ink(g,x,sy(far),1,far-near+1,lip?'#707975':footway?'#929687':'#50595a');
-      if(x>=c.dinerLot(far).right){
-        ink(g,x,sy(far),1,2,footway?'#a6ab98':'#909887');
+      const street=eased((x+269)/14);
+      ink(g,x,sy(far),1,far-near+1,mix('#50595a','#3a454a',Math.round(street*12)/12));
+      // Return each curb back into the parcel. The pedestrian slabs end
+      // on the outside of these curves and the asphalt reaches the gutter.
+      if(x>=c.dinerLot(far).right && x<=-259){
+        ink(g,x,sy(far+2),1,2,'#acaf9d');ink(g,x,sy(far),1,1,'#646e67');
       }
-      if(x>=c.dinerLot(near).right){
-        ink(g,x,sy(near),1,2,footway?'#788375':'#737e6f');
+      if(x>=c.dinerLot(near).right && x<=-259){
+        ink(g,x,sy(near-1),1,2,'#979f8f');ink(g,x,sy(near),1,1,'#636d65');
       }
-      if(footway){
-        const joints=2+Math.round((x+277)*.39);
-        ink(g,x,sy(far-joints),1,1,'#828a7d');
-        ink(g,x,sy(near+joints),1,1,'#828a7d');
-      }
-      if(x>=-260 && x<=-258){
-        ink(g,x,sy(far+2),1,3,'#acae98');ink(g,x,sy(near),1,3,'#858e80');
-      }
-      for(const offset of [0,11]){
+      for(const offset of [-1,10]){
         const wheel=Math.round((near+far)/2)-6+offset;
-        if(hash(x,offset)%7!==0)ink(g,x,sy(wheel),1,1,footway?'#8a8f81':lip?'#6b7470':'#4c5657');
+        if(x< -264 && hash(x,offset)%5!==0)ink(g,x,sy(wheel),1,1,'#4a5455');
       }
     }
     ink(g,-327,sy(5750),16,4,'#777c72');ink(g,-326,sy(5749),14,2,'#b2b09c');
@@ -2400,7 +2512,7 @@ const Scene = (() => {
     g.globalAlpha=1-.55*night;
     bevel(g,-5,-5,15-Math.round(night*2),20-Math.round(night*2),2,'#263336');g.restore();
   }
-  function cart(g,x,y,c,angle=c.turn,broken=false) {
+  function cart(g,x,y,c,angle=c.turn,broken=false,pickupEye=null) {
     const rolling=c.state==='run';
     const shimmy=rolling ? Math.sin(c.elapsed*28)*.75+Math.sin(c.elapsed*13)*.25 : .6;
     const wheelX=6, wheelY=-7;
@@ -2433,28 +2545,35 @@ const Scene = (() => {
     if(c.spilledOrange===null && !broken) {
       bevel(g,1,8,4,5,1,'#bd763e');ink(g,2,11,2,1,'#de9b54');
     }
-    if(broken) {
-      // The leading corner folds inward where the caster tears out.
-      for(let row=-8;row<7;row++) {
-        const dent=Math.max(0,Math.ceil((-row-2)/2));
-        ink(g,-6,row,12-dent,1,'#647978');
-        if(row>-8&&row<5) ink(g,-5,row,10-dent,1,'#37494d');
-      }
-      for(let i=-4;i<=2;i+=3) trace(g,i-1,-7,i,5,'#9eada4');
-      trace(g,1,-7,3,-3,'#c7c9b3'); trace(g,3,-3,5,-2,'#9aa89f');
-      for(let row=-5;row<5;row+=3) trace(g,-5,row,4,row+1,'#99a69b');
-      trace(g,-6,-8,1,-7,'#bdc4b1'); ink(g,4,-4,2,2,'#515957');
-    } else {
-      ink(g,-6,-8,12,15,'#647978'); ink(g,-5,-7,10,12,'#37494d');
-      for(let i=-4;i<=4;i+=3) ink(g,i,-7,1,13,'#a7b6ab');
-      for(let i=-6;i<=4;i+=3) ink(g,-5,i,11,1,'#92a49c');
-      ink(g,-6,-8,12,1,'#c2c6aa');
+    const eye=pickupEye||spriteEye(g);
+    const floor=[[-4,-6,3],[4,-6,3],[5,6,3],[-5,6,3]];
+    const rim=[[-6.5,-8,14],broken?[4,-5,8]:[6.5,-8,14],[7.5,8,15],[-7.5,8,15]];
+    const point=v=>elevated(eye,...v);
+    const wire=(a,b,color)=>trace(g,...point(a),...point(b),color);
+    const between=(a,b,t)=>a.map((n,i)=>n+(b[i]-n)*t);
+    surface(g,floor.map(point),'#475752');
+    for(const u of [-3,0,3])wire([u,-5,3],[u,6,3],'#788982');
+    for(const v of [-4,0,4])wire([-4,v,3],[4,v,3],'#83948c');
+    // Far wall first, then the two sides and near lip. All four uprights
+    // lean out from the chassis; the basket has an open mouth and a floor.
+    const faces=[0,1,2,3].sort((i,j)=>{
+      const mid=n=>between(rim[n],rim[(n+1)%4],.5);
+      const [ax,ay]=mid(i),[bx,by]=mid(j);
+      return Math.hypot(bx-eye[0],by-eye[1])-Math.hypot(ax-eye[0],ay-eye[1]);
+    });
+    for(const i of faces){
+      const j=(i+1)%4,A=floor[i],B=floor[j],C=rim[i],D=rim[j];
+      surface(g,[A,B,D,C].map(point),'rgba(83,105,100,.19)');
+      wire(A,C,'#768882');
+      for(const t of [.25,.53,.78])wire(between(A,B,t),between(C,D,t),i===2?'#a3b2a5':'#80948a');
+      wire(between(A,C,.53),between(B,D,.53),'#7f938a');
+      wire(C,D,i===0?'#c2c8b3':i===2?'#c4cbb8':'#9baea3');
     }
-    ink(g,-7,6,14,2,'#d4ceab');
-    if(c.impact) {
-      ink(g,-8,9,9,2,'#e5aa58'); ink(g,1,10,6,2,'#cc914e'); ink(g,6,11,2,2,'#c1a770');
-    } else ink(g,-8,9,16,2,'#e5aa58');
-    ink(g,-8,9,3,1,'#f1c679');
+    for(const side of [-1,1])wire([side*7,7.5,14],[side*7.5,10.5,16],'#939f90');
+    const handleX=c.impact?-.7:0;
+    wire([-8,10.5,16],[handleX,10.5,16],'#e5aa58');
+    wire([handleX,10.5,16],[8,10.5,broken?13:16],'#d99d50');
+    wire([-8,9.8,16],[-3,9.8,16],'#f0ca83');
     g.restore();
   }
 
@@ -2934,14 +3053,16 @@ const Scene = (() => {
   function saucer(g,c,left,anchor,clock,front) {
     const u=c.ufo;if(!u)return;
     const x=Math.round(u.x-left),y=Math.round(anchor-u.lead),tx=Math.round(u.aim-left);
-    const entry=u.entry??1,appear=1;
-    g.save();g.globalAlpha=appear;
+    const entry=u.entry??1;
+    const light=u.shutdown||u,decay=u.lightDecay??1;
+    const charge=decay*(light.level??1),beam=light.beam,locked=light.locked;
+    g.save();
     if(!front) {
       for(let i=0;i<4;i++){
           const scale=.35+.65*entry;
           g.fillStyle='rgba(38,33,37,.045)';g.beginPath();g.ellipse(x+17,y+59,(34-i*2)*scale,(13-i)*scale,.10,0,Math.PI*2);g.fill();
       }
-      if(u.departure>0 || u.recovering || entry<1){g.restore();return;}
+      if(u.departure>0 || charge<=0 || u.recovering || entry<1){g.restore();return;}
       if(!beamFoot){
         beamFoot=document.createElement('canvas');beamFoot.width=54;beamFoot.height=32;
         const ctx=beamFoot.getContext('2d');ctx.scale(27,16);
@@ -2949,26 +3070,27 @@ const Scene = (() => {
         light.addColorStop(0,'rgba(229,233,203,.85)');light.addColorStop(.6,'rgba(202,220,195,.56)');
         light.addColorStop(1,'rgba(190,208,183,0)');ctx.fillStyle=light;ctx.fillRect(0,0,2,2);
       }
-      const radius=u.radius??18,foot=Math.round(radius*1.5);
-      if(u.locked && u.end!==u.origin && !u.beam && u.warning>0){
+      const radius=u.radius??18,foot=Math.round(radius*1.5*(.66+.34*charge));
+      g.globalAlpha=charge;
+      if(locked && u.end!==u.origin && !beam && light.warning>0){
         // Dust lifts along the strip the dish has committed to sweeping.
         for(let i=1;i<=8;i++){
           const f=i/8;
           ink(g,u.origin-left+(u.end-u.origin)*f,anchor+4*Math.sin(i+clock*4),2,1,'#c5b69a');
         }
       }
-      g.globalAlpha=eased(u.age/1.1)*(u.beam?.89:u.locked?.48+.35*u.warning:.27);
+      g.globalAlpha=charge*eased(u.age/1.1)*(beam?.89:locked?.48+.35*light.warning:.27);
       g.drawImage(beamFoot,tx-foot,anchor-16,foot*2,32);
-      g.globalAlpha=appear;
-      if(u.locked){
+      g.globalAlpha=charge;
+      if(locked){
         for(let i=0;i<15;i++){
           const a=clock*2.1+i*2.4,r=radius-3+(i%5);
           ink(g,tx+r*Math.cos(a),anchor+r*.5*Math.sin(a)-i%3,2,1,i%3?'#c5b69a':'#aa9e8d');
         }
       }
-      if(u.beam) {
+      if(beam) {
         for(let i=0;i<6;i++){
-          const w=radius+4-3*i;
+          const w=(radius+4-3*i)*(.66+.34*charge);
           g.fillStyle='rgba(211,228,204,.037)';g.beginPath();
           g.moveTo(x-4+i*.5,y+10);g.lineTo(tx-w,anchor);g.quadraticCurveTo(tx,anchor+w*.6,tx+w,anchor);
           g.lineTo(x+4-i*.5,y+10);g.closePath();g.fill();
@@ -2982,151 +3104,177 @@ const Scene = (() => {
       if(!hullSprite)hullSprite=makeHull();
       g.translate(x,y);
       g.scale(.35+.65*entry,.35+.65*entry);
-      g.rotate(Math.max(-.105,Math.min(.105,(u.aim-u.x)*.0024)));
-      if(u.departure>0 && !quietMotion){
-        for(let row=0;row<38;row+=2){
-          const shear=Math.round(20*u.departure*Math.sin(row*.39+u.departure*13));
-          g.drawImage(hullSprite,0,row,71,2,-35+shear,row-20,71,2);
-        }
-      }else g.drawImage(hullSprite,-35,-20);
-      if(u.locked)ink(g,-4,13,8,1,u.beam?'#c2d4be':'#b8ac8f');
-      if(u.beam)ink(g,-2,14,4,1,'#e1e5cc');
+      const bank=Math.max(-.105,Math.min(.105,(u.aim-(u.shutdown?.x??u.x))*.0024));
+      g.rotate(bank+.17*eased((u.departure||0)*2));
+      g.drawImage(hullSprite,-35,-20);
+      g.globalAlpha=charge;
+      if(locked)ink(g,-4,13,8,1,beam?'#c2d4be':'#b8ac8f');
+      if(beam)ink(g,-2,14,4,1,'#e1e5cc');
     }
     g.restore();
   }
   let signalFrame;
   const takeoverGrades=new WeakMap();
-  const negatives=new Map();
   const quietMotion=typeof matchMedia==='function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // Develop the cart's original wirework as a negative. The bright handle
-  // and front swivel still register at exactly their positions on the cart.
-  function negativeCart(c,phase){
-    const key=Math.floor(phase*8)%8;
-    if(negatives.has(key))return negatives.get(key);
-    const tile=document.createElement('canvas');tile.width=32;tile.height=40;
-    const ctx=tile.getContext('2d',{willReadFrequently:true});
-    cart(ctx,16,20,{...c,state:'run',elapsed:key/8,turn:0,impact:null,spilledOrange:{}},0);
-    const pixels=ctx.getImageData(0,0,32,40),v=pixels.data;
-    for(let i=0;i<v.length;i+=4){
-      if(!v[i+3])continue;
-      const handle=v[i]>v[i+2]*1.6;
-      const col=handle?[244,107,85]:v[i+1]>179?[197,229,218]:
-        v[i+1]>137?[69,113,121]:v[i+1]>80?[20,39,48]:[7,14,22];
-      v[i]=col[0];v[i+1]=col[1];v[i+2]=col[2];
+  function attackGround(g,c,a,t,grip,left,anchor,strength){
+    if(a.kind===0){fingerRake(g,c,a,t,left,anchor);return;}
+    for(let pass=0;pass<(a.kind<2?1:2);pass++){
+      const clock=t-pass*a.delay;
+      if(clock<0 || clock>a.warn+a.travel)continue;
+      const hit=a.impacts?.[pass];
+      if(hit){
+        const age=t-hit.time;
+        if(age>=.48)continue;
+        for(let k=0;k<4;k++){
+          const x=hit.x-left+hit.side*age*(8+k*13),y=anchor+c.distance-hit.y+age*(k-1)*11;
+          const z=3.6*(k+1)*Math.sin(Math.PI*age/.48);
+          g.save();g.globalAlpha*=1-eased((age-.31)/.17);
+          roadChip(g,x,y,age*(k-2)*7,z,.18+k*.06,k===1);g.restore();
+        }
+      }else if(a.kind===2)skippedStone(g,c,a,pass,clock,grip,left,anchor);
+      else for(const [lo,hi] of a.cuts[pass])faultPlate(g,c,a,pass,lo,hi,left,anchor,clock,strength);
     }
-    ctx.putImageData(pixels,0,0);negatives.set(key,tile);return tile;
   }
+
 
   const handImage=typeof document==='undefined'?null:document.getElementById?.('playback-hand');
-  function asphaltWave(g,c,a,pass,lo,hi,left,anchor,clock,strength=1){
-    const x0=Math.round(lo-left),x1=Math.round(hi-left),width=x1-x0;
-    if(width<1)return;
-    const t=clock-a.warn,p=Math.max(0,t/a.travel),ground=Math.round(anchor-146+234*p);
-    const west=lo===a.left,opening=t<0,reach=Math.ceil(width*eased(clock/(a.warn*.68)));
-    const exposure=eased(clock/a.warn),rise=(opening?1+7*exposure:8+3*eased(t/.24))*strength;
-    const far=Math.round(c.distance)+anchor;
-    const low=west?x1-reach:x0,high=west?x1:x0+reach;
-    if(opening){
-      g.save();g.globalAlpha=.54*eased(clock/.25);
-      for(const x of [x0,x1])for(let k=1;k<10;k++)
-        ink(g,x,ground+4+k*9,1,k<4?4:2,pass?'#caa986':'#aec1b8');
-      g.restore();
+  function roadChip(g,x,y,spin,height,size,paint,tumble=0){
+    // A splinter has a jagged painted face, an aggregate edge, and a contact shadow.
+    g.save();g.translate(Math.round(x+height*.32),Math.round(y+height*.22));
+    g.rotate(spin);g.scale(size,size);g.globalAlpha*=.34;
+    bevel(g,-8,-5,17,10,3,'#171a20');g.restore();
+    g.save();g.translate(Math.round(x),Math.round(y-height));g.rotate(spin);g.scale(size,size);
+    const poly=(points,tint)=>{g.fillStyle=tint;g.beginPath();
+      points.forEach(([u,v],i)=>i?g.lineTo(u,v):g.moveTo(u,v));g.closePath();g.fill();};
+    const side=Math.sin(tumble),face=Math.cos(tumble),rim=2+2*Math.abs(side);
+    const corners=[[-9,-5],[-4,-9],[6,-7],[10,-3],[7,2],[0,5],[-8,2]];
+    const top=corners.map(([u,v])=>[u,v*face-rim*.5]);
+    for(let i=0;i<top.length;i++){
+      const a=top[i],b=top[(i+1)%top.length];
+      if((b[0]-a[0])*face>0)continue;
+      poly([a,b,[b[0],b[1]+rim],[a[0],a[1]+rim]],i%3?'#383a3b':'#65615d');
     }
-    // A travelling buckle in the asphalt. Each strip folds the same local
-    // lane markings over a curved crest. The far and near ends lie flat.
-    for(let x=low;x<high;){
-      const wx=left+x,col=Math.floor(wx/TILE),n=Math.min(3,high-x,(col+1)*TILE-wx);
-      const u=(x-x0)/width,lip=west?u:1-u;
-      const edge=Math.min(1,(x-low+1)/7,(high-x)/7);
-      const lift=rise*(.60+.33*lip+.17*Math.sin(u*6.2+pass))*edge;
-      const twist=Math.round(2*Math.sin(u*4.7+pass)*edge);
-      const profile=[[-15,0],[-9,.18],[-4,.73],[-1,1],[2,.52],[5,0]];
-      for(let k=0;k<profile.length-1;k++){
-        const [dy,h]=profile[k],[next,nh]=profile[k+1];
-        const sy=ground+twist+dy,wy=far-sy,band=Math.floor(wy/TILE);
-        const src=(band+1)*TILE-wy-1;
-        const y=Math.round(sy-h*lift),end=Math.round(ground+twist+next-nh*lift);
-        if(end<=y)continue;
-        const depth=next-dy,tile=staticTile(g,c,col,band),h1=Math.min(depth,TILE-src);
-        const dh=Math.round((end-y)*h1/depth);
-        if(dh)g.drawImage(tile,wx-col*TILE,src,n,h1,x,y,n,dh);
-        if(h1<depth && end>y+dh)g.drawImage(staticTile(g,c,col,band-1),wx-col*TILE,0,n,depth-h1,x,y+dh,n,end-y-dh);
-        const shade=['rgba(157,166,167,.06)','rgba(179,184,177,.14)','rgba(196,194,176,.29)','rgba(18,20,28,.45)','rgba(25,25,33,.27)'][k];
-        ink(g,x,y,n,end-y,shade);
-        if(k===3 && edge>.4){
-          const chip=hash(Math.floor(wx/12),pass+47);
-          if(chip%4!==0)ink(g,x,y,n,1,pass?'#a99a86':'#989b96');
-          if(Math.abs(wx%12)<2 && chip%3===0)ink(g,x,y,1,Math.min(3,end-y),'#333238');
+    poly(top,face>=0?'#52555a':'#3e3a37');
+    g.translate(0,-rim*.5);g.scale(1,face);
+    trace(g,-8,-5,-4,-8,'#858484');trace(g,-7,2,0,5,'#666463');
+    if(paint && face>0)poly([[-3,-8],[0,-8],[3,4],[0,5]],'#b39b72');
+    for(const [u,v] of [[-5,-4],[5,-2],[2,-5],[-4,1],[5,3]])ink(g,u,v,1,1,'#838078');
+    g.restore();
+  }
+  function contactGrit(g,x,y,t,side,strength){
+    if(quietMotion || strength<=0)return;
+    for(let i=0;i<8;i++){
+      const age=(t*(1.3+i*.054)+i*.317)%1,n=hash(i,81);
+      const dx=side*(5+n%17)*age,dy=(5+(n>>>8)%15)*age;
+      const h=(4+n%8)*4*age*(1-age);
+      g.save();g.globalAlpha*=strength*(1-age);
+      ink(g,x+dx,y+dy-h,i%3?1:2,1,i%3?'#96958e':'#ccb992');g.restore();
+    }
+  }
+  function faultPlate(g,c,a,pass,lo,hi,left,anchor,clock,strength=1){
+    const p=(clock-a.warn)/a.travel;
+    const stress=eased((clock-.12)/(.67*a.warn));
+    const rise=stress*(.04+.96*eased((clock-a.warn+.08)/.31))*(1-eased((p-.79)/.23))*strength;
+    if(stress<=0)return;
+    const west=lo===a.left;
+    const depth=a.kind===1?33:25;
+    // The fractured edge advances outwards from the nearest fingertip.
+    const reach=(hi-lo)*eased(clock/(a.warn*.66));
+    const low=west?hi-reach:lo,high=west?hi:lo+reach;
+    for(let wx=Math.ceil(Math.max(low,left));wx<Math.min(high,left+g.canvas.width);wx+=2){
+      const width=Math.min(2,Math.ceil(high-wx)),edge=Math.min(1,(wx-low+1)/8,(high-wx)/8);
+      const slip=hash(Math.floor(wx/9),pass)%4;
+      const ground=Math.round(anchor-c.faultLead(a,p,wx)),screen=wx-left;
+      const lip=Math.round((10+2*Math.sin(wx*.053)+slip)*rise*edge);
+      if(stress>.12){
+        ink(g,screen,ground-slip*.43,width,1,'#252830');
+        const bank=Math.floor(wx/17),chip=hash(bank,pass+53);
+        if(wx>=17*bank+4 && wx<17*bank+6 && chip%4!==1){
+          const dx=chip%2?1:-1,length=4+chip%9;
+          trace(g,screen,ground,screen+dx*3,ground+3,'#303139');
+          trace(g,screen+dx*3,ground+3,screen+dx,ground+length,'#303139');
+          if(chip%3===0)trace(g,screen+dx*2,ground+5,screen+dx*7,ground+7,'#38373b');
         }
       }
-      x+=n;
+      if(lip<1)continue;
+      const top=ground-lip,back=ground-depth;
+      // Fold this frame's graded pavement, including paint and scorch marks.
+      g.drawImage(signalFrame,screen,back,width,depth,screen,back,width,top-back);
+      ink(g,screen,back,width,Math.max(1,top-back),'rgba(165,161,152,.09)');
+      ink(g,screen,top,width,lip,'#23262c');
+      ink(g,screen,top,width,Math.min(lip,2+slip),'#555453');
+      if(slip%2===0)ink(g,screen,top,width,1,'#96928a');
+      if(lip>5 && slip===2)ink(g,screen,top+3,1,2,'#79736b');
+      ink(g,screen,ground,width,Math.max(1,lip*.30),'rgba(21,23,27,.32)');
     }
   }
-
-  function wheelLift(b,car,distance){
-    const a=b?.attack;
-    if(!a || a.kind%2===0)return null;
+  function wheelLift(c,car){
+    const b=c.creature,a=b?.attack;if(!a || a.kind%2===0)return null;
     let nose=0,tail=0;
     for(let pass=0;pass<a.cuts.length;pass++){
-      const t=b.clock-a.warn-pass*a.delay;
-      if(t<0 || t>a.travel || !a.cuts[pass].some(([lo,hi])=>car.x+8>lo && car.x-8<hi))continue;
-      const seam=distance+146-234*t/a.travel;
-      const axle=15*Math.cos(car.angle||0)*(car.facing==='down'?-1:1);
-      const height=y=>4.5*eased(1-Math.abs(y-seam)/16);
+      const p=(b.clock-a.warn-pass*a.delay)/a.travel;
+      if(p<0 || p>1 || !a.cuts[pass].some(([l,r])=>car.x+8>l && car.x-8<r))continue;
+      const seam=c.distance+c.faultLead(a,p,car.x),axle=15*Math.cos(car.angle||0)*(car.facing==='down'?-1:1);
+      const height=y=>6*eased(1-Math.abs(y-seam)/23);
       nose=Math.max(nose,height(car.y+axle));tail=Math.max(tail,height(car.y-axle));
     }
-    return nose+tail>.01?{lift:(nose+tail)*.5,pitch:1-Math.abs(nose-tail)*.008}:null;
+    return nose+tail>.01?{lift:(nose+tail)*.5,pitch:1-Math.abs(nose-tail)*.009}:null;
   }
-
-  function thrownPrint(g,c,a,pass,clock,grip,left,anchor){
-    const t=clock-a.warn,p=Math.max(0,t/a.travel),mirror=pass===1,held=t<0;
-    const pose=c.replayPoint(a,p,mirror);
-    const alpha=eased((mirror?c.creature.clock-a.warn:clock)/.23);
-    if(alpha<=0)return;
-    const px=held?grip.x:pose.x-left,ground=held?grip.y:anchor-pose.lead;
-    const flight=held?1:Math.max(0,1-t/.31),lift=held?0:9*Math.sin(flight*Math.PI);
-    // A printed basket hangs from its rim before the fingers let it fly.
-    // Keep the offset on release, then let the wheels settle onto the tape.
-    const hang=quietMotion?0:flight;
-    const bank=held?-.18*grip.tension:(quietMotion?0:-.18*flight+.30*Math.exp(-5*t)*Math.sin(t*17));
-    const sprite=negativeCart(c,Math.max(0,2-clock));
-    if(!held){
-      g.save();g.globalAlpha=.42;bevel(g,px-7+lift*.4,ground-6,15,18,3,'#171a23');g.restore();
-      // Every ghost wheel in the trail follows an earlier steering sample.
-      for(let k=quietMotion?1:5;k>=1;k--){
-        const u=Math.max(0,p-k*.025);if(u===p)continue;
-        const tail=c.replayPoint(a,u,mirror);
-        g.save();g.translate(Math.round(tail.x-left),Math.round(anchor-tail.lead));g.rotate(tail.angle);
-        g.globalAlpha=.23*(1-k/6);g.drawImage(sprite,2,7,28,23,-14,-13,28,23);g.restore();
+  function fingerRake(g,c,a,t,left,anchor){
+    const p=Math.min(1,Math.max(0,(t-a.warn)/a.travel));
+    const stop=a.impacts?.[0],end=stop?Math.max(0,(stop.time-a.warn)/a.travel):p;
+    if(t<a.warn)return;
+    // Positions already scratched are fixed in world space and scroll away.
+    const sample=u=>{
+      const q=c.strikePoint(a,u);
+      return [q.x-left,anchor-q.lead+(p-u)*a.travel*a.speed];
+    };
+    const count=Math.ceil(end*36);
+    for(let i=0;i<count;i++){
+      const u=i/36,next=Math.min(end,(i+1)/36),[x,y]=sample(u),[nx,ny]=sample(next);
+      const width=Math.min(1.8,(u+.03)*16);
+      for(const offset of [-5,0,4]){
+        trace(g,x+offset-width,y,nx+offset-width,ny,'#736a61');
+        trace(g,x+offset,y,nx+offset,ny,'#282b31');
       }
+      if(i%3===0)ink(g,x+7+i%4,y,2,1,'#686764');
     }
-    g.save();g.translate(Math.round(px-3*hang),Math.round(ground-lift+7*hang));g.rotate(pose.angle+bank);
-    g.globalAlpha=alpha;g.scale(1+flight*.08,1-flight*.15);g.drawImage(sprite,-16,-20);
-    ink(g,-5,9,10,1,mirror?'#e8bb85':'#acdcda');g.restore();
-    if(t>.25 && !quietMotion){
-      for(let i=0;i<5;i++){
-        const age=(t*4.9+i*.219)%1;if(age>.69)continue;
-        const prev=c.replayPoint(a,Math.max(0,p-age*.045),mirror);
-        const x=prev.x-left+(mirror?-1:1)*(6+age*8),y=anchor-prev.lead-4-age*7;
-        ink(g,x,y,1,age<.26?3:1,age<.24?'#ffe0a1':'#bd7861');
-      }
+    if(!stop){const [x,y]=sample(end);contactGrit(g,x,y,t,1,1);}
+  }
+  function skippedStone(g,c,a,pass,clock,grip,left,anchor){
+    const t=clock-a.warn;
+    if(t<0){
+      const load=eased((clock-.18)/(.68*a.warn));
+      if(load>0 && (!pass || c.creature.clock>a.warn))roadChip(g,grip.x+2,grip.y+4,-.42+load*.32,0,.08+load*.88,true);
+      return;
     }
+    const p=t/a.travel,q=c.strikePoint(a,p,pass),x=q.x-left,y=anchor-q.lead;
+    const side=pass?-1:1;
+    // Three decreasing ballistic hops; it strikes the road at each zero.
+    const bounds=[0,.39,.70,1],apex=[17,9,4];
+    const leg=p<bounds[1]?0:p<bounds[2]?1:2;
+    const f=(p-bounds[leg])/(bounds[leg+1]-bounds[leg]),lift=apex[leg]*4*f*(1-f);
+    roadChip(g,x,y,side*(p*2.6-.1),lift,1,true,side*p*8.7);
+    if(f<.24 && leg>0)contactGrit(g,x,y,t*2,side,1-f/.24);
   }
   let handShadow,handExposure;
 
   function gripPose(c,left,anchor){
     const b=c.creature,a=b?.attack,median=-134-left;
-    const arrival=b?1:eased(((c.ufo?.departure||0)-.08)/.92);
+    const arrival=b?1:eased(((c.ufo?.departure||0)-.09)/.91);
     const pickup=anchor-72,release=anchor-146;
     let x=median,y=pickup,grip=.14,tension=0,recoil=0;
     let roll=-.99,bend=0,altitude=0,seamX=median,seamY=pickup;
     if(!b){
-      const reach=eased((arrival-.06)/.92);
-      x-=178*(1-reach);y-=116*(1-reach)+15*Math.sin(Math.PI*reach);
-      grip=.14+.28*(1-eased(reach/.72));
-      roll-=.25*(1-reach);bend=17*Math.sin(Math.PI*reach);
-      altitude=1-eased((reach-.5)/.5);
+      // Begin with even the nearest fingertip beyond the top of the lens.
+      // Sweep down along a single arc, braking the wrist before it plants.
+      const reach=arrival,arc=Math.sin(Math.PI*reach);
+      x-=(106+Math.min(44,anchor*.12))*(1-reach)+19*arc;
+      y-=(pickup+112)*(1-reach)+14*arc;
+      grip=.14+.24*(1-eased(reach/.88));
+      roll-=.20*(1-reach)+.09*arc;bend=11*arc;
+      altitude=1-eased((reach-.4)/.6);
     }else if(!a){
       const t=b.clock,closing=eased((t-.15)/.68),load=eased((t-.58)/.65);
       // The heel settles first. The stripe only lifts once the pads meet.
@@ -3136,57 +3284,56 @@ const Scene = (() => {
       bend=-7*load;altitude=.19*load;
       seamY=y;
     }else{
-      const echo=a.kind===0 || a.kind===2;
-      const target=pass=>{
-        if(echo)return c.replayPoint(a,0,!!pass).x-left;
-        const cut=a.cuts[pass];
-        return (cut.length===2?cut[0][1]:cut[0][0]===a.left?cut[0][1]:cut[0][0])-left;
-      };
-      const t=b.clock,twice=a.kind>=2,first=target(0);
+      const t=b.clock,rake=a.kind===0,stone=a.kind===2,twice=a.kind>=2;
       const pass=twice?eased((t-a.warn)/a.delay):0;
-      const aim=first+(twice?(target(1)-first)*pass:0);
-      const last=a.warn+(twice?a.delay:0);
-      const side=Math.max(-1,Math.min(1,(first-median)/46));
-      const wind=eased((t-.07)/(a.warn*.86)),hoist=eased(t/(a.warn*.88));
-      const home=eased((t-last-.13)/(a.travel+.03));
-      const arc=Math.sin(Math.PI*hoist);
-      x=median+(aim-median)*wind*(1-home)-side*4*arc;
-      y=pickup-12+(release-pickup+12)*hoist-9*arc+(pickup-release)*home;
-      const second=twice?eased((t-a.warn-.10)/(a.delay*.69)):0;
-      const release1=eased((t-a.warn)/.16),release2=twice?eased((t-last)/.14):0;
-      grip=.98-.84*release1+.84*second*(1-release2);
-      const age=t-(twice && t>=last?last:a.warn);
-      const kick=age>0?Math.sin(age*16)*Math.exp(-age*8):0;
-      recoil=Math.max(0,kick);y-=kick*11;
-      // Rotation anticipates the reach; the forearm catches up as the
-      // fingertips settle. Both passes keep their authored release instant.
-      roll+=.09*(1-home)+side*(.13*arc-.07*wind)*(1-home)-.19*kick;
-      bend=-7*(1-home)+side*19*Math.sin(Math.PI*wind)-14*kick;
-      altitude=.19*(1-home)+.56*arc+.44*Math.sin(Math.PI*home);
-      // A throw rolls out of the wrist. To fold the road, the same pads
-      // first bear down against it. The paired strike travels in an arc.
-      const transfer=Math.sin(Math.PI*pass);
-      const preload=Math.sin(Math.PI*eased((t-a.warn*.54)/(a.warn*.46)));
-      if(echo){
-        roll-=.12*preload+.09*transfer;
-        bend+=9*preload-8*transfer;
-        y-=7*preload+8*transfer;
+      const last=a.warn+(twice?a.delay:0),end=last+a.travel+.14;
+      const reach=eased(t/(a.warn*.86)),returning=eased((t-end+.46)/.46);
+      const cutPoint=i=>{
+        const cs=a.cuts[i];
+        return cs.length===2?(i?cs[1][0]:cs[0][1]):cs[0][0]===a.left?cs[0][1]:cs[0][0];
+      };
+      const target=i=>rake || stone?c.strikePoint(a,0,i).x:cutPoint(i);
+      const aim=target(0)+(twice?(target(1)-target(0))*pass:0);
+      const side=Math.sign(aim+134)||1;
+      x=median+(aim+134)*reach;
+      y=pickup-12+(release-pickup+12)*reach-10*Math.sin(Math.PI*reach);
+      grip=.98;tension=1-reach;roll+=.09;altitude=.19+.42*Math.sin(Math.PI*reach);
+      if(rake){
+        const hit=a.impacts?.[0],drag=Math.max(0,Math.min(1,((hit?hit.time:t)-a.warn)/a.travel));
+        const tip=c.strikePoint(a,drag),catchUp=eased((t-a.warn+.12)/.12);
+        const rest=hit?eased((t-hit.time)/.4):0;
+        x+=(tip.x-left-x)*catchUp;y+=(anchor-tip.lead-y)*catchUp;
+        roll-=.28*reach+.17*drag;
+        bend=-7-17*Math.sin(Math.PI*reach)+12*drag;
+        grip=.98-.13*reach-.37*rest;
+        altitude*=1-catchUp;altitude+=rest*.48;y-=rest*24;
+      }else if(stone){
+        const release1=eased((t-a.warn)/.14),reload=eased((t-a.warn-.13)/(a.delay*.62));
+        const release2=eased((t-last)/.14),swing=Math.sin(Math.PI*pass);
+        const age=t-(t>=last?last:a.warn),snap=age>0?Math.sin(age*17)*Math.exp(-age*9):0;
+        y-=swing*17+snap*11;
+        grip=.98-.84*release1+.84*reload*(1-release2);
+        roll-=.21*side*Math.sin(Math.PI*reach)+.31*snap;
+        bend=-7+17*swing-13*snap;altitude+=.48*swing;
       }else{
-        y+=5*preload-5*transfer+5*kick;
-        roll+=.15*preload+.11*kick;
-        bend-=12*preload;
-        altitude=Math.max(0,altitude-.16*preload);
+        // Fingers lever the inner corner upward, letting go before the
+        // edge reaches the cart. A paired fault changes banks in midair.
+        let weight=0,pull=0;
+        for(let i=0;i<(twice?2:1);i++){
+          const local=t-i*a.delay,age=local-a.warn;
+          const latch=eased((local-a.warn*.45)/(a.warn*.55))*(1-eased((age-.07)/.35));
+          const sy=anchor-c.faultLead(a,age/a.travel,target(i));
+          y+=(sy-y-10)*latch;weight+=latch;pull+=eased(local/a.warn)*latch;
+        }
+        const arcing=Math.sin(Math.PI*pass);
+        grip=.98-.79*eased((t-a.warn)/.23)*(1-Math.min(1,weight));
+        y-=18*arcing;roll+=.28*pull;bend=-7-14*pull+12*arcing;
+        altitude=.19*(1-reach)+.56*Math.sin(Math.PI*reach)+.38*reach*(1-weight)+.32*arcing;
       }
-      tension=1-release1+second*(1-release2);
+      x+=(median-x)*returning;y+=(pickup-y)*returning;
+      grip+=(.14-grip)*returning;altitude*=1-returning;
+      roll+=(-.99-roll)*returning;bend*=1-returning;
       seamX=x;seamY=y;
-      if(age>=0){
-        const tail=Math.exp(-age*8.3);
-        const held=twice && t<last?second:0;
-        const pin=t>=last?aim:first;
-        seamX=median+(x-median)*held+(pin-median)*tail*Math.cos(16*age)*(1-held);
-        seamY=pickup+(y-pickup)*held+(release-pickup)*tail*(1-held);
-        tension=Math.min(1,held+tail*(1-held));
-      }
     }
     return {x,y,median,pickup,arrival,grip,tension,recoil,roll,bend,altitude,seamX,seamY};
   }
@@ -3242,7 +3389,7 @@ const Scene = (() => {
   }
 
   function drawGrip(g,pose,source,clock,ground){
-    if(!handImage?.naturalWidth || pose.arrival<.01)return;
+    if(!handImage?.naturalWidth || pose.arrival<=0)return;
     const width=160,height=256,frame=Math.round(pose.grip*47);
     const sx=frame%8*width,sy=Math.floor(frame/8)*height;
     if(ground && !handShadow){
@@ -3336,33 +3483,22 @@ const Scene = (() => {
       const saved=signalFrame.getContext('2d');
       saved.drawImage(world,0,0);
       snagPicture(g,c,signalFrame,grip,anchor);
+      if(a?.kind%2===1)saved.drawImage(world,0,0);
     }
     if(c.crashReason==='erased'){
       if(ground && a && crashSeconds<.26){
-        const fade=1-eased(crashSeconds/.26);
-        for(let pass=0;pass<(a.kind<2?1:2);pass++){
-          const clock=t-pass*a.delay,p=(clock-a.warn)/a.travel;
-          if(p<0 || p>1 || a.impacts?.[pass])continue;
-          g.save();g.globalAlpha=fade;
-          if(a.kind%2){
-            for(const [lo,hi] of a.cuts[pass])asphaltWave(g,c,a,pass,lo,hi,left,anchor,clock,fade);
-          }else{
-            const print=c.replayPoint(a,p,!!pass),sheet=negativeCart(c,Math.max(0,2-clock));
-            g.translate(Math.round(print.x-left),Math.round(anchor-print.lead));g.rotate(print.angle);
-            for(let row=0;row<sheet.height;row+=3){
-              const slip=quietMotion?0:(hash(row,pass)%11-5)*(1-fade);
-              g.drawImage(sheet,0,row,sheet.width,3,Math.round(slip)-16,row-20,sheet.width,3);
-            }
-          }
-          g.restore();
-        }
+        g.save();g.globalAlpha=1-eased(crashSeconds/.26);
+        attackGround(g,c,a,t,grip,left,anchor,g.globalAlpha);g.restore();
       }
       // The print makes contact first. Two beats later the hand removes
       // the original from the frame, in full view, including the bad wheel.
       const reach=eased(crashSeconds/.32),lift=eased((crashSeconds-.43)/.67);
       const px=c.x-left,py=anchor,oldGrip=grip.grip;
-      const handleX=5*Math.cos(c.turn)+9*Math.sin(c.turn);
-      const handleY=5*Math.sin(c.turn)-9*Math.cos(c.turn);
+      const angle=Math.round(c.turn*28)/28,co=Math.cos(angle),si=Math.sin(angle);
+      const ex=g.canvas.width*.5-px,ey=g.canvas.height*.53+95-py;
+      const pickupEye=[ex*co+ey*si,-ex*si+ey*co];
+      const [u,v]=elevated(pickupEye,6.5,-8,14);
+      const handleX=u*co-v*si,handleY=u*si+v*co;
       const catchX=px+handleX,catchY=py+handleY;
       grip.x+=(catchX-grip.x)*reach;grip.y+=(catchY-grip.y)*reach;
       const load=eased((crashSeconds-.28)/.16);
@@ -3386,7 +3522,7 @@ const Scene = (() => {
       if(!ground){
         g.save();g.translate(Math.round(catchX+sweep),Math.round(catchY+rise));
         g.rotate(swing);g.scale(1+.07*lift,1-.16*lift);
-        cart(g,-handleX,-handleY,c,c.turn,false);g.restore();
+        cart(g,-handleX,-handleY,c,c.turn,false,pickupEye);g.restore();
       }
       drawGrip(g,grip,signalFrame,c.elapsed+crashSeconds,ground);
       return;
@@ -3394,58 +3530,7 @@ const Scene = (() => {
     if(!ground || !b){
       drawGrip(g,grip,signalFrame,c.elapsed,ground);return;
     }
-    if(!a){
-      // Each registered sample momentarily leaves its wire handle in the
-      // picture. The traces follow the player's actual steering history.
-      for(let i=0;i<b.samples.length;i+=3){
-        const s=b.samples[i],age=t-s.time;
-        if(age>.65)continue;
-        g.save();g.globalAlpha=.40*(1-age/.65);
-        g.drawImage(negativeCart(c,s.time),Math.round(s.x-left-16),Math.round(anchor+age*91-20));
-        g.restore();
-      }
-      drawGrip(g,grip,signalFrame,c.elapsed,true);return;
-    }
-    const copies=a.kind<2?1:2;
-    const echo=a.kind===0 || a.kind===2;
-    for(let pass=0;pass<copies;pass++){
-      const impact=a.impacts?.[pass];
-      if(impact){
-        const age=t-impact.time;
-        if(age<.33){
-          g.save();g.globalAlpha=1-age/.33;
-          for(let i=0;i<6;i++){
-            const f=age*(17+i*4),x=impact.x-left+impact.side*f+i%3-1,y=anchor+c.distance-impact.y+f*(i%2?-.46:.28);
-            ink(g,x,y,2,1,i%2?'#d0d5c1':'#b88169');
-          }
-          g.restore();
-        }
-        continue;
-      }
-      const clock=t-pass*a.delay;
-      if(clock<0 || clock>a.warn+a.travel)continue;
-      const p=Math.max(0,(clock-a.warn)/a.travel);
-      if(echo){
-        // A pair of broken exposure tracks delineates the stolen trajectory.
-        // The moving print consumes the track as it plays it backwards.
-        g.save();g.globalAlpha=.46*Math.min(1,clock/.22);
-        const written=eased(clock/(a.warn*.41));
-        for(let i=0;i<48;i++){
-          const u=i/48;if(u<p || u>written || i%5===4)continue;
-          const here=c.replayPoint(a,u,!!pass),next=c.replayPoint(a,Math.min(1,u+.012),!!pass);
-          for(const side of [-1,1]){
-            const axle=7*side;
-            const x=here.x-left+axle*Math.cos(here.angle),y=anchor-here.lead+axle*Math.sin(here.angle);
-            const nx=next.x-left+axle*Math.cos(next.angle),ny=anchor-next.lead+axle*Math.sin(next.angle);
-            trace(g,x,y,nx,ny,pass?'#ce937d':side<0?'#a9bdb5':'#bc8374');
-          }
-        }
-        g.restore();
-        thrownPrint(g,c,a,pass,clock,grip,left,anchor);
-      }else{
-        for(const [lo,hi] of a.cuts[pass])asphaltWave(g,c,a,pass,lo,hi,left,anchor,clock);
-      }
-    }
+    if(a)attackGround(g,c,a,t,grip,left,anchor,1);
     drawGrip(g,grip,signalFrame,c.elapsed,true);
   }
   function draw(g,c,crashSeconds=0) {
@@ -3472,6 +3557,7 @@ const Scene = (() => {
     }
 
     riverCurrent(g,c,left,far,width,height,c.elapsed+crashSeconds);
+    riverBirds(g,c,left,far,width,height,c.elapsed+crashSeconds);
     waterTower(g,c,left,far,width,height);
     if(far>c.desertStart){
       sandstoneLedges(g,c,left,far,width,height);
@@ -3480,7 +3566,7 @@ const Scene = (() => {
     const sunset=eased((c.distance-(c.cityStart-13300))/8000)*(1-eased((c.distance-(c.cityStart-6100))/6300));
     const night=eased((c.distance-(c.cityStart-8200))/9300)*(1-eased((c.distance-c.desertStart+300)/6100));
     const trees=vergeTrees(c,left,far,width,height);
-    drawTrees(g,trees,true,night);
+    drawTrees(g,trees,true,night,sunset);
     if(sunset>0 || night>0){
       g.save();
       g.globalAlpha=.17*sunset;ink(g,0,0,width,height,'#cd916b');
@@ -3552,7 +3638,7 @@ const Scene = (() => {
         }
       }
     }
-    const takeover=c.creature || c.ufo?.departure>.08;
+    const takeover=c.creature || c.ufo?.departure>.09;
     if(takeover)drawPlayback(g,c,left,anchor,crashSeconds,true);
     if(c.crashReason==='abducted'){
       const lift=eased(crashSeconds/1.1);
@@ -3563,6 +3649,7 @@ const Scene = (() => {
     }else if(c.crashReason!=='erased')cartGroundShadow(g,c.x-left+dx,anchor+dy,angle,night);
     // Project every vehicle onto the road before painting any sheet metal.
     // A wreck's settled body and contact shadow use the same ground position.
+    if(far>=-60 && far-height<=68)cartCorral(g,left,far);
     const vehicles=[];
     function queueVehicle(v,index) {
       const pose=settled?.poses.get(v)||v;
@@ -3612,7 +3699,7 @@ const Scene = (() => {
       }
       if(damage) damage.heavy=(w?.force||0)>55 || (struck && Math.abs(impact.vy-(v.vy||0))>145);
       const signal=v.turnSignal&&Math.floor((c.elapsed+crashSeconds)*3)%2===0?(v.turnSignal==='left'?-1:1):0;
-      car(g,x,y,v.color,face,model,angle,damage,signal,v.unit?v:null,c.elapsed+crashSeconds,!!(v.bikeBrakeUntil>c.elapsed || v.brake || v.swerve && c.elapsed-v.swerve.start<v.swerve.out || v.avoid),light,pose.y,wheelLift(c.creature,pose,c.distance));
+      car(g,x,y,v.color,face,model,angle,damage,signal,v.unit?v:null,c.elapsed+crashSeconds,!!(v.bikeBrakeUntil>c.elapsed || v.brake || v.swerve && c.elapsed-v.swerve.start<v.swerve.out || v.avoid),light,pose.y,wheelLift(c,pose));
       const headOn=struck && impact.side==='front' && Math.abs(impact.vy-(v.vy||0))>154;
       const steaming=w && damage?.y < -11 && w.force>70 && age<3.3;
       if(w?.fire || headOn && crashSeconds<3.3 || steaming) {

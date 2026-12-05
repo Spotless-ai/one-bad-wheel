@@ -272,11 +272,10 @@ const PixelDisplay = (() => {
   function draw(mode,course,best,areaName,challenge,newRecord,shareLabel,guideTouch,guideAge) {
     const age=course.lastBonus ? course.elapsed-course.lastBonus.time : Infinity;
     const showBonus=mode==='run' && age>=0 && age<1.15;
-    const dispatch=mode==='run' && course.air && course.elapsed-course.air.start<2.4?'AIR SUPPORT':'';
     const fade=reduced.matches?1:Math.min(1,Math.floor(guideAge*60)/12);
     const key=[mode,course.score,areaName,best,fade,guideTouch,newRecord,shareLabel,challenge?.target,
       mode==='run' && age<=5?Math.floor(age*(showBonus?30:8)):-1,hover,document.activeElement?.id,
-      buttons.sound.getAttribute('aria-pressed'),deniedFull,document.fullscreenElement!==null,touch.matches,dispatch].join('|');
+      buttons.sound.getAttribute('aria-pressed'),deniedFull,document.fullscreenElement!==null,touch.matches].join('|');
     if(key===lastKey) return;
     lastKey=key;
     g.clearRect(0,0,screen.width,screen.height);
@@ -294,7 +293,6 @@ const PixelDisplay = (() => {
     else if(mode==='pause') pause();
     else {
       instruments(mode,course,areaName);
-      if(dispatch) print(dispatch,safe.left+7,safe.top+23,'#ebc681',1,false,0);
       if(showBonus) bonus(course,age);
       if(mode==='run' && fade<1)steeringGuide(guideTouch,1-fade);
     }
