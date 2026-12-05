@@ -60,8 +60,10 @@ const Course = (() => {
   const game = {
     roadLeft, roadRight, exitStart, gate, lotEnd, roadStart, forkStart, forkEnd, freewayStart, freewayEnd,
     parked: layout.parked, marketBays: layout.marketBays, obstacles: [],
+    dinerCar:{id:'diner-stall',x:-330,y:5691,angle:.23,color:'#8c6c5b',model:0},
     lotTraffic: [], traffic: [], roads, spans, edges, routeX, driveway, crossoverClearance,
     reset, start, idle, step, walkWidth, shoulderWidth, terrainAt, riverWall, bankX, medianContact, dividerAt,
+    dinerLot,dinerEntry,parkPathY,
     cityStart,coreStart,desertStart,ufoStart,creatureStart,replayPoint,playbackShapes,junctions,cityJunction,streetFixtures,signalColor,cityParcels,staticContact,aftermath
   };
   let randomState, nextEncounter, wave, safeLane, streetWaves, carNumber, freewayPackStart;
@@ -339,6 +341,7 @@ const Course = (() => {
       crossings:[],feds:[],weeds:[],ufo:null,creature:null,practice:false,startDistance:0,snagUntil:0,lastJunction:null,lastWeed:null});
     game.lotTraffic=layout.departures.map(d=>({...d}));
     for(const car of game.parked) {car.close=false;car.bonusAwarded=false;}
+    game.dinerCar.close=false;game.dinerCar.bonusAwarded=false;
     game.traffic.length=0;
     moveDepartures(-2);
   }
@@ -846,8 +849,37 @@ const Course = (() => {
     }
     return null;
   }
+  // The entrance flares at the gutter and opens into the manoeuvring aisle
+  // behind the three stalls. Both the painter and the wheels use these edges.
+  function dinerEntry(x) {
+    const turn=smooth((-255-x)/45),centre=5710+21*turn;
+    const radius=20,d=Math.min(radius,Math.max(0,-256-x));
+    const flare=radius-Math.sqrt(d*(2*radius-d));
+    return {near:Math.round(centre-15-flare*.8),far:Math.round(centre+15+flare)};
+  }
+  function dinerLot(y) {
+    const inset=(distance,radius)=>{
+      const d=Math.min(radius,Math.max(0,distance));
+      return radius-Math.sqrt(d*(2*radius-d));
+    };
+    const south=y-5659,north=5824-y;
+    return {left:-378+Math.round(inset(south,17)+inset(north,6)),
+      right:-282-Math.round(17*smooth((5704-y)/42)+inset(south,12)+inset(north,6))};
+  }
+  function parkPathY(x) {
+    const u=(x+102)/128;
+    return 5750-Math.round(63-46*smooth(u)+4*Math.sin(u*7));
+  }
   function terrainAt(x,y) {
     const sections=roads(y),first=sections[0],last=sections.at(-1);
+    if(y>=5659 && y<=5824 && x>=-378 && x<first.left){
+      const lot=dinerLot(y);
+      if(x>=lot.left && x<=lot.right)return 'paved';
+      if(x>lot.right && y>=5678 && y<=5750){
+        const entry=dinerEntry(x);
+        if(y>=entry.near && y<=entry.far)return 'paved';
+      }
+    }
     if(y>=cityStart+100 && y<desertStart-145){
       if(x>=first.left-shoulderWidth(y,true) && x<=last.right+shoulderWidth(y,false))return 'paved';
       let yard=false;
@@ -857,6 +889,10 @@ const Course = (() => {
         if(!p.depth && p.freight && (p.side<0?x>=p.right && x<first.left:x<=p.left && x>last.right))yard=true;
       }
       return y<desertStart-2000 || yard || Math.abs(y-cityJunction(y))<=49?'paved':'grass';
+    }
+    if(y>=5677 && y<=5741 && x>=-102 && x<=27){
+      const edge=parkPathY(Math.floor(x));
+      if(y<=edge && y>edge-8)return 'paved';
     }
     if(riverWall(y) && x>last.right+shoulderWidth(y,false)-7) return 'barrier';
     if(x>=first.left-shoulderWidth(y,true) && x<=first.left ||
@@ -943,6 +979,14 @@ const Course = (() => {
       return {x:nx<0?l:r,y:row,nx,ny:0};
     }
     return null;
+  }
+  function seatCartAtMedian(cart) {
+    const edge=medianContact(cart.x,cart.y,cart.angle);
+    if(!edge)return;
+    for(let i=0;i<48;i++){
+      cart.x+=edge.nx*.5;cart.y+=edge.ny*.5;
+      if(!medianContact(cart.x,cart.y,cart.angle))break;
+    }
   }
   function panelGap(car,dx,dy) {
     const angle=(car.angle||0)+(car.facing==='down'?Math.PI:0);
@@ -1178,11 +1222,14 @@ const Course = (() => {
     const target=Math.max(0,Math.min(300,Math.round(seconds*120)));
     if(!crashWorld || crashWorld.event!==event || target<crashWorld.tick){
       const poses=new Map(),bodies=[];
-      const parked=new Set(game.parked);
+      const parked=new Set([...game.parked,game.dinerCar]);
       const cart={x:game.x,y:game.distance,angle:game.turn,vx:game.velocity,vy:game.forwardSpeed,
         halfWidth:8,halfLength:12,inv:3.4,spin:0,drag:4.5};
+      // The run detects the first occupied pixel after a step. Seat the wreck
+      // on the approach side of that face before displaying the impact frame.
+      if(event.wall)seatCartAtMedian(cart);
       bodies.push(cart);
-      for(const v of [...game.parked,...game.lotTraffic,...game.traffic,...game.crossings,...game.feds,game.patrol,game.backup]){
+      for(const v of [...parked,...game.lotTraffic,...game.traffic,...game.crossings,...game.feds,game.patrol,game.backup]){
         if(!v || Math.abs(v.y-game.distance)>Math.max(780,game.viewHeight||0)+200 || poses.has(v))continue;
         const fixed=parked.has(v)||v.phase==='parked';
         const b={x:v.x,y:v.y,angle:v.angle||0,vx:v.vx||0,vy:v.vy??v.speed??0,
@@ -1290,6 +1337,9 @@ const Course = (() => {
           }
         }
       }
+      // The asymmetrical caster and rear handle extend beyond the contact
+      // rectangle at some angles. Keep those last pixels clear after rebound.
+      if(!game.runoff)seatCartAtMedian(w.cart);
     }
     return w;
   }
@@ -1754,6 +1804,7 @@ const Course = (() => {
     const echo=a.kind===0 || a.kind===2;
     const count=a.kind<2?1:2;
     for(let pass=0;pass<count;pass++){
+      if(a.impacts?.[pass])continue;
       const p=(time-a.warn-pass*a.delay)/a.travel;
       if(p<0 || p>1)continue;
       if(echo){
@@ -1799,9 +1850,14 @@ const Course = (() => {
       const body={...shape,y:game.distance+shape.lead};
       if(contactAxis(cart,body,true)){game.state='crash';game.crashReason='erased';return;}
       for(const v of game.traffic){
-        if(v.wreck || Math.abs(v.y-body.y)>40 || !contactAxis(v,body,true))continue;
+        if(Math.abs(v.y-body.y)>40 || !contactAxis(v,body,true))continue;
         const side=v.x<body.x?-1:1;
-        wreck(v,v.x-side*5,v.y+9,(v.vx||0)*.35+side*17,v.vy*.65,side*.68,47);
+        if(!v.wreck)wreck(v,v.x-side*5,v.y+9,(v.vx||0)*.35+side*17,v.vy*.65,side*.68,47);
+        if(a.kind%2===0){
+          if(!a.impacts)a.impacts=[];
+          a.impacts[shape.pass]={time:b.clock,x:body.x,y:body.y,side};
+          break;
+        }
       }
     }
     if(b.clock>a.warn+a.travel+(a.kind>=2?a.delay:0)+.14){
@@ -1955,6 +2011,7 @@ const Course = (() => {
     if (game.distance<=lotEnd) {
       for (const car of game.parked) { checkCar(car,'parked'); if (game.state==='crash') return; }
     }
+    checkCar(game.dinerCar,'parked');if(game.state==='crash')return;
     for (const car of game.lotTraffic) { checkCar(car,'lotTraffic'); if (game.state==='crash') return; }
     for (const car of game.traffic) { checkCar(car,'traffic'); if (game.state==='crash') return; }
     if(game.patrol) {
