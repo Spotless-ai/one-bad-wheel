@@ -381,18 +381,34 @@ const Course = (() => {
       game.distanceMetres=Math.floor(d/10);
       game.phase=d<exitStart?'lot':d<roadStart?'exit':'road';
       game.route=d>=forkStart?practice.route:null;
-      game.x=d<exitStart?95:d<roadStart?routeX(d):d<forkStart?-99:
-        d<freewayEnd?laneX(practice.route==='river'?3:2,0,d):-48;
+      if(d<exitStart)game.x=95;
+      else if(d<roadStart)game.x=routeX(d);
+      else if(d<forkStart)game.x=-99;
+      else if(d<freewayStart)game.x=laneX(practice.route==='river'?3:2,0,d);
+      else if(d<freewayEnd)game.x=laneX(practice.route==='river'?3:2,practice.route==='river'?1:0,d);
+      else {
+        // Late checkpoints begin in the inner northbound lane, with room for
+        // the cart's slight idle drift.
+        const road=roads(d).find(r=>r.id==='northbound')||roads(d).find(r=>r.id===practice.route)||roads(d).at(-1);
+        const candidates=road.lanes.filter(l=>l.facing==='up');
+        // Start on the inner side: the cart's idle pull drifts toward the
+        // middle of the carriageway instead of carrying it onto the shoulder.
+        game.x=candidates[0]?.x??(road.left+road.right)/2;
+      }
       if(practice.service && d>serviceStart && d<serviceEnd)game.x=roads(d)[2].lanes[0].x;
-      game.cameraX=game.x;game.velocity=0;game.turn=0;
+      game.cameraX=game.x;game.velocity=d>=freewayStart?-17:0;game.turn=0;
       game.forwardSpeed=(distanceAt(t+.01)-distanceAt(t))/.01;
       nextEncounter=t+1.65;streetWaves=d>=roadStart;nextRider=Math.max(nextRider,d+540);
       if(d>12190 && d<desertStart-2100) {
         movePatrol(0);
-        const y=d-165,r=roads(y),path=practice.service && r[2]?.id==='service'?r[2]:r[1];
-        const x=path.lanes.at(-1).x;
-        Object.assign(game.patrol,{x,homeX:x,y,service:path.id==='service',phase:'pursuit',lights:true,trigger:t,readyAt:t+2,
-          speed:game.forwardSpeed,vy:game.forwardSpeed});
+        // At city starts movePatrol delegates to city response and does not
+        // create the original highway cruiser. Avoid writing through null.
+        if(game.patrol){
+          const y=d-165,r=roads(y),path=practice.service && r[2]?.id==='service'?r[2]:r[1];
+          const x=path.lanes.at(-1).x;
+          Object.assign(game.patrol,{x,homeX:x,y,service:path.id==='service',phase:'pursuit',lights:true,trigger:t,readyAt:t+2,
+            speed:game.forwardSpeed,vy:game.forwardSpeed});
+        }
       }
     }
     moveDepartures(game.elapsed); moveTraffic(game.elapsed);
@@ -1861,6 +1877,15 @@ const Course = (() => {
         [split(gap),split(nextGap)];
       b.attack={kind,tape:b.samples,centre,left,right,cuts,target:game.x,speed:game.forwardSpeed,
         warn:1.1-.23*heat,travel:1.48-.26*heat,delay:kind===2?.62:.86};
+      // Fixed pavement origins make each lifted piece read as part of one
+      // impact instead of debris appearing from nowhere.
+      if(kind===0 || kind===2) b.attack.sources=[0,1].map(pass=>{const q=strikePoint(b.attack,0,pass);return {
+        x:q.x,y:game.distance+b.attack.speed*(b.attack.warn+pass*b.attack.delay)+q.lead
+      };});
+      else b.attack.sources=b.attack.cuts.map((spans,pass)=>spans.map(([lo,hi],i)=>{
+        const x=spans.length===1?(side<0?hi:lo):(i===0?hi:lo);
+        return {x,y:game.distance+b.attack.speed*(b.attack.warn+pass*b.attack.delay)+faultLead(b.attack,0,x)};
+      }));
       b.lastKind=kind;b.samples=[];b.count++;b.clock=0;
       return;
     }
