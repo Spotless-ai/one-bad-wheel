@@ -4,9 +4,20 @@ const WheelSound = (() => {
   const setting = 'one-bad-wheel.audio.v1';
   const effectsLevel = .18;
   const theme=document.getElementById('theme');
-  let rolling=false;
+  let rolling=false,themeRetired=false,bossMusic;
+  function bossSeconds(c){
+    return (c.distance-c.creatureStart+530)/Math.max(1,c.forwardSpeed);
+  }
+  function fadeTheme(age){
+    const fade=Math.max(0,Math.min(1,age/2.1));
+    themeRetired=fade===1;
+    const volume=Math.cos(fade*Math.PI/2);
+    if(Math.abs(theme.volume-volume)>.006 || fade===0 && theme.volume!==1)theme.volume=volume;
+    if(themeRetired && !theme.paused)theme.pause();
+    return Math.sin(fade*Math.PI/2);
+  }
   function playTheme() {
-    if(enabled && rolling && theme.paused)theme.play().catch(()=>{ /* A later gesture can authorize playback. */ });
+    if(enabled && rolling && !themeRetired && theme.paused)theme.play().catch(()=>{ /* A later gesture can authorize playback. */ });
   }
   // Some media engines pause while seeking back to the first beat of a loop.
   theme.addEventListener('seeked',playTheme);
@@ -74,11 +85,106 @@ const WheelSound = (() => {
       return Math.tanh((thud+crunch+basket+loose)*1.15)*attack;
     });
   }
+  // A half-time answer to the 126 BPM road theme. Schedule on the audio
+  // clock so frame jitter cannot move individual notes off the groove.
+  function makeBossMusic(output){
+    const step=60/126/4;
+    const bassWave=ctx.createPeriodicWave(new Float32Array(7),
+      new Float32Array([0,1,.29,.16,.055,.034,.018]));
+    const bellWave=ctx.createPeriodicWave(new Float32Array(6),
+      new Float32Array([0,1,.16,.32,.02,.11]));
+    const kick=clip(.49,t=>{
+      const phase=2*Math.PI*(44*t+1.55*(1-Math.exp(-28*t)));
+      return Math.min(1,t/.005)*Math.exp(-t*10)*(Math.sin(phase)+.075*Math.sin(2*phase));
+    });
+    let noise=13,low=0,previous=0;
+    const grit=()=>{
+      noise=(Math.imul(noise,1664525)+1013904223)>>>0;
+      return noise/2147483648-1;
+    };
+    const rim=clip(.37,t=>{
+      low+=.38*(grit()-low);
+      return Math.min(1,t/.003)*(.67*low*Math.exp(-t*24)+
+        (.29*Math.sin(t*2*Math.PI*178)+.12*Math.sin(t*2*Math.PI*347))*Math.exp(-t*27));
+    });
+    const tick=clip(.10,t=>{
+      const white=grit(),bright=white-previous;previous=white;
+      return Math.min(1,t/.002)*bright*.30*Math.exp(-t*57);
+    });
+    const roots=[24,24,27,22,24,24,31,22,24,27,29,22,24,24,31,22];
+    // Durations are in sixteenths. Long rests on the answer bars leave
+    // room for the wire-basket cue and the moving traffic.
+    const phrases=[
+      [[0,0,5.7],[7,0,1.6],[10,7,2.5],[14,0,1.4]],
+      [[0,0,7.3],[10,12,1.1],[12,7,2.6]],
+      [[0,0,4.5],[6,0,2.6],[11,7,3.1]],
+      [[0,0,7.3],[9,7,1.7],[13,12,2.1]]
+    ];
+    let bus=null,epoch=0,next=0;
+    function drum(buffer,at,volume,rate=1){
+      const src=ctx.createBufferSource(),gain=ctx.createGain();
+      src.buffer=buffer;src.playbackRate.value=rate;gain.gain.value=volume;
+      src.connect(gain).connect(bus);src.start(at);
+      src.onended=()=>{src.disconnect();gain.disconnect();};
+    }
+    function note(wave,midi,at,length,volume,slide=0,soft=false){
+      const osc=ctx.createOscillator(),amp=ctx.createGain();
+      const hz=440*2**((midi-69)/12),end=at+length;
+      osc.setPeriodicWave(wave);
+      osc.frequency.setValueAtTime(hz*2**(slide/12),at);
+      osc.frequency.exponentialRampToValueAtTime(hz,at+.075);
+      amp.gain.setValueAtTime(.0001,at);
+      amp.gain.exponentialRampToValueAtTime(volume,at+(soft?.025:.014));
+      amp.gain.exponentialRampToValueAtTime(volume*(soft?.20:.77),end);
+      amp.gain.exponentialRampToValueAtTime(.0001,end+(soft?.29:.079));
+      osc.connect(amp).connect(bus);osc.start(at);osc.stop(end+(soft?.30:.08));
+      osc.onended=()=>{osc.disconnect();amp.disconnect();};
+    }
+    function stop(){
+      if(!bus)return;
+      const old=bus;bus=null;
+      old.gain.cancelScheduledValues(ctx.currentTime);
+      old.gain.setTargetAtTime(0,ctx.currentTime,.012);
+      setTimeout(()=>old.disconnect(),110);
+    }
+    function move(c,age,amount){
+      if(age<0){stop();return;}
+      const now=ctx.currentTime;
+      if(!bus){
+        bus=ctx.createGain();bus.gain.value=0;bus.connect(output);
+        // Pick up the running theme's beat during the crossfade. A practice
+        // start deep in the fight uses the same musical grid as the course.
+        const position=age<2.1 && theme.currentTime>.1?theme.currentTime:c.elapsed;
+        epoch=now-position;next=Math.ceil(position/step);
+      }
+      bus.gain.setTargetAtTime(amount,now,.046);
+      next=Math.max(next,Math.ceil((now-epoch-.015)/step));
+      while(epoch+next*step<now+.16){
+        const at=Math.max(now+.002,epoch+next*step),bar=Math.floor(next/16)%16,slot=next%16;
+        const root=roots[bar];
+        const hit=phrases[bar%4].find(n=>n[0]===slot);
+        if(hit)note(bassWave,root+hit[1],at+(slot===0?.033:.006),hit[2]*step,.52,
+          bar%4===3 && slot===13?-5:0);
+        if(slot===0 || slot===(bar%2?11:10))drum(kick,at,slot===0?.34:.24);
+        if(slot===8){drum(rim,at,.28);drum(rim,at+.084,.042,.89);}
+        if(slot%4===2 || (c.creature?.count>=4 && slot===15))
+          drum(tick,at+(slot%2?.012:0),slot===6?.14:.083,bar%2?1:.92);
+        if(bar%4===1 && slot===6 || bar%4===3 && slot===12){
+          const pitch=bar%4===1?67:63;
+          note(bellWave,pitch,at,.32,.065,0,true);
+          note(bellWave,pitch-12,at+.357,.24,.023,0,true);
+        }
+        next++;
+      }
+    }
+    return {move,stop};
+  }
   function init() {
     master=ctx.createGain(); master.gain.value=effectsLevel;
     const compressor=ctx.createDynamicsCompressor();
     compressor.threshold.value=-15; compressor.ratio.value=2.6;
     master.connect(compressor).connect(ctx.destination);
+    bossMusic=makeBossMusic(compressor);
     const noise=clip(2.5,() => Math.random()*2-1);
     tire=noiseVoice(noise,'lowpass',430,.58,master);
     air=noiseVoice(noise,'bandpass',1200,.39,master);
@@ -176,7 +282,7 @@ const WheelSound = (() => {
   function unlock() {
     if(!enabled) return;
     sessionType('playback');
-    playTheme();
+    if(!themeRetired)playTheme();
     const Engine=window.AudioContext || window.webkitAudioContext;
     if(!Engine) return;
     try {
@@ -186,19 +292,22 @@ const WheelSound = (() => {
       if(!master)init();
     } catch {
       if(ctx)ctx.close().catch(()=>{});
-      ctx=null;master=null;engineLevel=null;
+      ctx=null;master=null;engineLevel=null;themeRetired=false;theme.volume=1;playTheme();
     }
   }
   function start(fresh) {
     if(fresh){
+      bossMusic?.stop();
       theme.currentTime=0;
     }
+    if(ctx || window.AudioContext || window.webkitAudioContext)fadeTheme(bossSeconds(Course));
     rolling=true;
     nextSeam=0; nextMix=0;
     unlock();
     if(enabled && master)master.gain.setTargetAtTime(effectsLevel,ctx.currentTime,.025);
   }
   function silence() {
+    bossMusic?.stop();
     if(!ctx || !engineLevel) return;
     for(const param of [tire.level,air.level,rotor.level,casterLevel.gain,traffic.level,engineLevel.gain,sirenLevel.gain,backupLevel.gain])
       param.setTargetAtTime(0,ctx.currentTime,.026);
@@ -221,6 +330,8 @@ const WheelSound = (() => {
     if(!ctx || ctx.state!=='running' || ctx.currentTime<nextMix) return;
     const now=ctx.currentTime;
     nextMix=now+.045;
+    const age=bossSeconds(c);
+    bossMusic.move(c,age,fadeTheme(age));
     if(c.ufo?.departure>.16 && lastTakeover!==c.ufo){
       play(takeoverSound,.75);lastTakeover=c.ufo;
     }

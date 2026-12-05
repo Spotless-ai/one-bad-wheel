@@ -39,4 +39,4 @@ Your best score is saved in this browser. After a crash, **Challenge a friend** 
 
 Open `index.html` in a browser to play locally. To host your copy on GitHub Pages, put these files in the root of your repository, then select **Settings → Pages → Deploy from a branch → main → / (root)**.
 
-The theme is **Deep Pulse Intensity Demo**, supplied for One Bad Wheel. It plays at its original recorded tempo. The game draws the course and vehicles and synthesizes its vehicle sounds in the browser. The original 48-pose hand animation is included as a PNG atlas. Its editable sculpt and lighting are in `tools/bake_hand.py`.
+The theme is **Deep Pulse Intensity Demo**, supplied for One Bad Wheel. It plays at its original recorded tempo. As the UFO withdraws, the theme crossfades into a sixteen-bar boss score with sub-bass, half-time drums and a wire-like answering note. The game draws the course and vehicles and synthesizes its vehicle sounds in the browser. The original 48-pose hand animation is included as a PNG atlas. Its editable sculpt and lighting are in `tools/bake_hand.py`.

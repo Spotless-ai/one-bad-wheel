@@ -9,8 +9,8 @@ Y, X = np.mgrid[:HEIGHT, :WIDTH].astype(float)
 Y -= ORIGIN
 EMPTY = -100.
 PALETTE = np.array([
-    [8,10,17],[14,17,27],[23,27,39],[32,37,52],[44,52,67],
-    [60,71,82],[82,92,99],[110,116,115],[148,148,134],[184,177,152]
+    [8,10,17],[14,17,27],[23,27,39],[32,37,52],[49,53,65],
+    [68,72,80],[88,91,94],[110,116,115],[148,148,134],[184,177,152]
 ])
 DITHER = np.array([[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]]) / 16 - .5
 
@@ -21,12 +21,29 @@ def bake(grip):
     levels = np.array([
         [-130,137,30,10,14],[-88,119,27,11,15],[-35,102,21,12,13],
         [-10,91,17,12,11],[3,87,18,12,11],[19,81,24,12,14],
-        [38,74,30,13,16],[55,72,32,12,15],[64,72,29,12,14],
+        [38,74,29,13,16],[53,72,31,13,14],[64,72,28,12,12],
         [70,73,24,11,11],[75,74,13,10,7],[78,74,.1,9,.1]
     ])
     axis,radius,z0,rz=[np.interp(Y,levels[:,0],col) for col in levels.T[1:]]
-    u=(X-axis)/radius
-    depth=np.where((abs(u)<1)&(Y<78),z0+rz*np.sqrt(np.maximum(0,1-u*u)),EMPTY)
+    # Pronation of the wrist turns the thumb pad towards the index. Project
+    # each cross section of the palm as a rotated ellipse rather than
+    # squeezing the finished picture. The nearer knuckles occlude the far ones.
+    roll=np.deg2rad(-16+31*grip)
+    cs,sn=np.cos(roll),np.sin(roll)
+    projected=np.sqrt((radius*cs)**2+(rz*sn)**2)
+    u=(X-axis-(z0-14)*sn)/projected
+    slant=(rz**2-radius**2)*cs*sn/projected
+    depth=np.where((abs(u)<1)&(Y<78),14+(z0-14)*cs+slant*u+
+                   radius*rz/projected*np.sqrt(np.maximum(0,1-u*u)),EMPTY)
+
+    def project(point):
+        x,y,z=point
+        mid=np.interp(y,levels[:,0],levels[:,1])
+        return np.array([mid+(x-mid)*cs+(z-14)*sn,y,14-(x-mid)*sn+(z-14)*cs])
+    # The dorsal surface is shallow on the little-finger side, with the
+    # highest metacarpal at the index and an offset styloid at the wrist.
+    palm=np.exp(-((Y-45)/29)**2)
+    depth+=np.where(depth>0,palm*(1.7-2.8*u)-1.2*np.exp(-((Y-5)/4)**2),0)
     nail=np.zeros_like(X)
     detail=np.zeros_like(X)
 
@@ -46,50 +63,92 @@ def bake(grip):
         top=a[2]+dz*f+np.sqrt(np.maximum(0,cut))*thickness
         union(np.where(cut>=0,top,EMPTY),k)
 
-    def finger(points,radii,has_nail=True):
-        for i in range(3):
-            bone(points[i],points[i+1],radii[i],radii[i+1])
-        # Cuticle follows the direction and depth of the distal phalanx.
-        if has_nail:
-            a,b=points[-2:]
-            dx,dy=np.subtract(b[:2],a[:2])
-            length=max(1,np.hypot(dx,dy))
-            cx,cy=np.add(a[:2],np.multiply([dx,dy],.69))
-            along=((X-cx)*dx+(Y-cy)*dy)/length
-            cross=(-(X-cx)*dy+(Y-cy)*dx)/length
-            oval=(along/max(2,length*.37))**2+(cross/(radii[-1]*.68))**2
-            visible=(depth < b[2]+radii[-1]+3)
-            nail[:]=np.maximum(nail,np.where((oval<1)&visible, .55+.45*(1-oval),0))
-            detail[:]+=np.where((oval<1.32)&(oval>=1)&visible,-.22,0)
-        for i in [1,2]:
+    def finger(points,radii):
+        points=[project(p) for p in points]
+        segments=len(points)-1
+        for i in range(segments):
+            bone(points[i],points[i+1],radii[i],radii[i+1],.86,3.8)
+        a,b=points[-2:]
+        dx,dy=np.subtract(b[:2],a[:2])
+        length=max(1,np.hypot(dx,dy))
+        cx,cy=np.add(a[:2],np.multiply([dx,dy],.72))
+        along=((X-cx)*dx+(Y-cy)*dy)/length
+        cross=(-(X-cx)*dy+(Y-cy)*dx)/length
+        # Squared free edge, rounded cuticle, narrow rim catching road light.
+        v=along/max(2,length*.39)
+        w=cross/(radii[-1]*(.75+.06*np.clip(v,-1,1)))
+        plate=abs(v)**2.8+abs(w)**2.35
+        visible=depth<b[2]+radii[-1]+3
+        nail[:]=np.maximum(nail,np.where((plate<1)&visible,.8-.30*abs(w)+.13*v,0))
+        detail[:]+=np.where((plate>=1)&(plate<1.40)&visible,-.28,0)
+        detail[:]+=np.where((plate<1)&(v>.57)&visible,.20,0)
+        for i in range(1,segments):
             x,y,z=points[i]
             dx,dy=np.subtract(points[i+1][:2],points[i-1][:2])
             length=max(1,np.hypot(dx,dy))
             cross=(-(X-x)*dy+(Y-y)*dx)/length
             along=((X-x)*dx+(Y-y)*dy)/length
-            arc=abs(along+cross**2*.055+1)
-            visible=(abs(cross)<radii[i]*.7)&(depth<z+radii[i]+3)
-            detail[:]+=np.where((arc<.72)&visible,-.27,0)
+            arc=along+cross**2*.048+1
+            visible=(abs(cross)<radii[i]*.69)&(depth<z+radii[i]+3)
+            detail[:]+=np.where((abs(arc)<.65)&visible,-.24,0)
+            detail[:]+=np.where((abs(arc-1.3)<.5)&visible,.14,0)
 
-    def morph(opened,closed,amount=grip):
-        return np.array(opened)*(1-amount)+np.array(closed)*amount
+    def sculpture(ax,ay,az,rx,ry,rz):
+        ax,ay,az=project((ax,ay,az))
+        dome=1-((X-ax)/rx)**2-((Y-ay)/ry)**2
+        union(np.where(dome>=0,az+rz*np.sqrt(np.maximum(0,dome)),EMPTY),4.2)
 
-    finger(morph([(98,58,13),(109,73,15),(109,84,12),(102,89,10)],
-                 [(98,58,13),(106,74,16),(101,83,12),(94,78,7)]),[7.1,6,4.7,4])
-    finger(morph([(85,64,15),(91,86,18),(91,99,15),(84,104,12)],
-                 [(85,64,15),(92,82,19),(88,92,17),(79,87,9)]),[8,7.3,5.9,4.5])
-    finger(morph([(69,65,16),(73,88,20),(70,106,17),(63,114,12)],
-                 [(69,65,16),(75,85,21),(69,99,19),(60,95,10)]),[8.4,7.3,6.2,4.9])
-    finger(morph([(53,63,15),(48,85,19),(46,105,15),(45,119,10)],
-                 [(53,63,15),(43,81,20),(36,94,15),(31,106,11)]),[8.6,7.3,6.4,4.8])
-    bone((54,39,10),(39,65,12),12,8.7,1,6)
-    finger(morph([(45,55,12),(29,67,17),(17,80,15),(11,93,9)],
-                 [(45,55,12),(31,70,18),(23,90,16),(24,106,11)]),[9.7,8.6,7.1,5.4])
+    def curl(opened,closed,delay):
+        # Rotate bones about the preceding joint. A projected digit can
+        # shorten through flexion without its phalanges shrinking in space.
+        s=np.clip((grip-delay)/(1-delay),0,1)
+        s=s*s*(3-2*s)
+        rest=np.array(opened,dtype=float);end=np.array(closed,dtype=float)
+        pts=[rest[0]+(end[0]-rest[0])*s]
+        for i,(v,w) in enumerate(zip(np.diff(rest,axis=0),np.diff(end,axis=0))):
+            # Distal flexion follows the proximal joint by a few frames.
+            t=np.clip(s-.09*i*np.sin(np.pi*s),0,1)
+            length=np.linalg.norm(v)
+            direction=v/length*(1-t)+w/np.linalg.norm(w)*t
+            pts.append(pts[-1]+direction*length/np.linalg.norm(direction))
+        return pts
+
+    # A continuous thumb saddle and first web space bridge the radial palm
+    # to the thumb metacarpal. The exposed thumb has two phalanges.
+    sculpture(52,49,10,13,18,12)
+    opposition=np.clip((grip-.20)/.80,0,1)
+    opposition=opposition**2*(3-2*opposition)
+    thumb_root=(32-4*opposition,69+7*opposition,13+opposition)
+    bone(project((53,39,12)),project(thumb_root),10.6,8.1,.84,6)
+    bone(project((51,55,13)),project((37-3*opposition,64+3*opposition,12)),7,5,.68,5)
+    sculpture(43,58,10,11,12,9)
+    sculpture(88,1,12,10,6,6)
+    sculpture(102,4,12,5,6,6)
+
+    finger(curl([(96,57,14),(107,73,17),(110,82,12),(105,89,6)],
+                [(96,57,14),(107,70,18),(109,74,8),(102,72,3)],.01),[6.9,5.8,4.7,3.9])
+    finger(curl([(84,64,16),(92,84,19),(93,98,13),(87,108,7)],
+                [(84,64,16),(94,80,24),(92,86,11),(84,82,3)],.07),[7.5,6.4,5.4,4.6])
+    finger(curl([(69,66,17),(72,90,21),(70,106,15),(64,118,9)],
+                [(69,66,17),(79,84,25),(76,95,12),(65,94,5)],.13),[8.1,7,5.9,4.8])
+    finger(curl([(53,64,16),(49,86,19),(44,103,16),(41,116,9)],
+                [(53,64,16),(44,83,21),(36,96,13),(30,106,8)],.09),[8.1,7.0,5.8,4.7])
+    thumb= curl([(32,69,13),(17,83,12),(10,97,8)],
+                [(28,76,14),(16,93,16),(27,104,10)],.20)
+    finger(thumb,[8.5,6.5,5.3])
+    for x,y,z,r in [(53,63,17,8),(69,66,17,8),(84,63,15,7),(96,57,14,6)]:
+        sculpture(x,y,z,r,r*.90,8)
     # Extensor tendons fan from the wrist to the four joints.
     for n,(endx,endy) in enumerate([(53,63),(69,68),(85,66),(98,60)]):
         u=np.clip((Y-2)/(endy-2),0,1)
         ridge=83+(endx-83)*u+(n-1.5)*3*(1-u)+2*np.sin(np.pi*u)
-        depth+=np.exp(-((X-ridge)/2.4)**2)*np.sin(np.pi*u)*2.5*(depth>0)
+        depth+=np.exp(-((X-ridge)/2.4)**2)*np.sin(np.pi*u)*(1.4+1.6*grip)*(depth>0)
+    # Low, branching superficial veins belong to the skin. Their contrast
+    # dies away over the knuckles instead of reading as grooves in metal.
+    for x0,x1,start,end in [(92,76,-25,38),(76,60,38,55),(77,83,36,57)]:
+        u=np.clip((Y-start)/(end-start),0,1)
+        mid=x0+(x1-x0)*u+2.2*np.sin(5*u)
+        depth+=.82*np.exp(-((X-mid)/1.8)**2)*np.sin(np.pi*u)*(depth>0)
     mask=depth>EMPTY+1
     gy,gx=np.gradient(np.where(mask,depth,0))
     normal=np.sqrt(1+gx*gx+gy*gy)
@@ -97,7 +156,7 @@ def bake(grip):
     key=np.maximum(0,-.73*nx-.48*ny+.35*nz)
     spec=np.maximum(0,-.43*nx-.33*ny+.84*nz)**18
     rim=np.maximum(0,nx*.82+ny*.4)**3
-    density=1+3.95*key+2.85*spec+1.55*rim+detail*4+nail*(.35+2*spec)
+    density=1+3.95*key+2.12*spec+1.65*rim+detail*4+nail*(.78+2.5*spec)
     density+=.32*DITHER[(Y.astype(int)+ORIGIN)%4,X.astype(int)%4]
     rgb=PALETTE[np.clip(density.astype(int),0,len(PALETTE)-1)].copy()
     rgb+=np.rint(rim[...,None]*np.array([25,9,-2])).astype(int)

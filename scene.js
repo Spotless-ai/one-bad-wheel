@@ -1851,7 +1851,7 @@ const Scene = (() => {
     }
     ink(g,0,0,1,1,'#87938a');
   }
-  function cart(g,x,y,c,angle=c.turn,broken=false) {
+  function cart(g,x,y,c,angle=c.turn,broken=false,suspended=false) {
     const rolling=c.state==='run';
     const shimmy=rolling ? Math.sin(c.elapsed*28)*.75+Math.sin(c.elapsed*13)*.25 : .6;
     const wheelX=6, wheelY=-7;
@@ -1870,8 +1870,10 @@ const Scene = (() => {
       }
     }
     const night=eased((c.distance-(c.cityStart-8200))/9300)*(1-eased((c.distance-c.desertStart+300)/6100));
-    g.save();g.globalAlpha=1-.55*night;
-    bevel(g,-5,-5,15-Math.round(night*2),20-Math.round(night*2),2,'#263336');g.restore();
+    if(!suspended){
+      g.save();g.globalAlpha=1-.55*night;
+      bevel(g,-5,-5,15-Math.round(night*2),20-Math.round(night*2),2,'#263336');g.restore();
+    }
     ink(g,-7,-9,2,5,'#17252a');
     ink(g,-7,6,2,5,'#17252a'); ink(g,5,6,2,5,'#17252a');
     if(!broken) {
@@ -2495,45 +2497,66 @@ const Scene = (() => {
     const b=c.creature,a=b?.attack,median=-134-left;
     const arrival=b?1:eased(((c.ufo?.departure||0)-.08)/.92);
     const pickup=anchor-72,release=anchor-146;
-    let x=median,y=pickup,grip=.12,tension=0,recoil=0;
+    let x=median,y=pickup,grip=.14,tension=0,recoil=0;
+    let roll=-.99,bend=0,altitude=0,seamX=median,seamY=pickup;
     if(!b){
-      // First the long shadow crosses the cart. The open fingers arrive
-      // behind it, travelling down and across the picture in one gesture.
-      const reach=eased((arrival-.12)/.88);
-      x-=178*(1-reach);y-=116*(1-reach);
+      const reach=eased((arrival-.06)/.92);
+      x-=178*(1-reach);y-=116*(1-reach)+15*Math.sin(Math.PI*reach);
+      grip=.14+.28*(1-eased(reach/.72));
+      roll-=.25*(1-reach);bend=17*Math.sin(Math.PI*reach);
+      altitude=1-eased((reach-.5)/.5);
     }else if(!a){
-      const take=eased(b.clock/.90);
-      grip=.12+.86*take;
-      tension=take;
-      y-=12*take;
+      const t=b.clock,closing=eased((t-.15)/.68),load=eased((t-.58)/.65);
+      // The heel settles first. The stripe only lifts once the pads meet.
+      const press=3*Math.sin(Math.PI*Math.min(1,t/.67))**2;
+      grip=.14+.84*closing;tension=load;
+      y+=press-12*load;roll+=.09*load;
+      bend=-7*load;altitude=.19*load;
+      seamY=y;
     }else{
       const echo=a.kind===0 || a.kind===2;
       const target=pass=>{
         if(echo)return c.replayPoint(a,0,!!pass).x-left;
         const cut=a.cuts[pass];
-        // Pick up the inside lip of the missing row, next to the opening.
         return (cut.length===2?cut[0][1]:cut[0][0]===a.left?cut[0][1]:cut[0][0])-left;
       };
-      const t=b.clock,wind=eased(t/(a.warn*.92)),twice=a.kind>=2;
+      const t=b.clock,twice=a.kind>=2,first=target(0);
       const pass=twice?eased((t-a.warn)/a.delay):0;
-      const aim=target(0)+(twice?(target(1)-target(0))*pass:0);
-      const lastRelease=a.warn+(twice?a.delay:0);
-      const home=eased((t-lastRelease-.16)/(a.travel-.04));
-      x=median+(aim-median)*wind*(1-home);
-      y=(pickup-12)+(release-pickup+12)*wind+(pickup-release)*home;
-      const snap=eased((t-a.warn)/.12);
-      const second=twice?Math.sin(Math.PI*pass)**2:0;
-      grip=.98-.86*snap+.75*second;
-      tension=1-snap+.72*second;
-      const age=t-(twice && t>=lastRelease?lastRelease:a.warn);
-      if(age>0)recoil=Math.sin(Math.min(1,age/.46)*Math.PI)*Math.exp(-age*6);
-      y-=recoil*14;
+      const aim=first+(twice?(target(1)-first)*pass:0);
+      const last=a.warn+(twice?a.delay:0);
+      const side=Math.max(-1,Math.min(1,(first-median)/46));
+      const wind=eased((t-.07)/(a.warn*.86)),hoist=eased(t/(a.warn*.88));
+      const home=eased((t-last-.13)/(a.travel+.03));
+      const arc=Math.sin(Math.PI*hoist);
+      x=median+(aim-median)*wind*(1-home)-side*4*arc;
+      y=pickup-12+(release-pickup+12)*hoist-9*arc+(pickup-release)*home;
+      const second=twice?eased((t-a.warn-.10)/(a.delay*.69)):0;
+      const release1=eased((t-a.warn)/.16),release2=twice?eased((t-last)/.14):0;
+      grip=.98-.84*release1+.84*second*(1-release2);
+      const age=t-(twice && t>=last?last:a.warn);
+      const kick=age>0?Math.sin(age*16)*Math.exp(-age*8):0;
+      recoil=Math.max(0,kick);y-=kick*11;
+      // Rotation anticipates the reach; the forearm catches up as the
+      // fingertips settle. Both passes keep their authored release instant.
+      roll+=.09*(1-home)+side*(.13*arc-.07*wind)*(1-home)-.19*kick;
+      bend=-7*(1-home)+side*19*Math.sin(Math.PI*wind)-14*kick;
+      altitude=.19*(1-home)+.56*arc+.44*Math.sin(Math.PI*home);
+      tension=1-release1+second*(1-release2);
+      seamX=x;seamY=y;
+      if(age>=0){
+        const tail=Math.exp(-age*8.3);
+        const held=twice && t<last?second:0;
+        const pin=t>=last?aim:first;
+        seamX=median+(x-median)*held+(pin-median)*tail*Math.cos(16*age)*(1-held);
+        seamY=pickup+(y-pickup)*held+(release-pickup)*tail*(1-held);
+        tension=Math.min(1,held+tail*(1-held));
+      }
     }
-    return {x,y,median,pickup,arrival,grip,tension,recoil};
+    return {x,y,median,pickup,arrival,grip,tension,recoil,roll,bend,altitude,seamX,seamY};
   }
 
   function snagPicture(g,c,source,pose,anchor){
-    const {x,y,median,pickup,arrival,grip,tension}=pose;
+    const {seamX:x,seamY:y,median,pickup,arrival,grip,tension}=pose;
     const width=source.width,height=source.height;
     let grade=takeoverGrades.get(g);
     if(!grade || grade.height!==height){
@@ -2623,17 +2646,36 @@ const Scene = (() => {
       for(const dy of [-5,0,2])glass.drawImage(source,0,Math.max(0,Math.min(high-1,pos)),viewport,1,0,pos+dy,width,1);
     }
     glass.restore();
-    const pivotX=28,pivotY=234;
-    const scale=1.22+.14*(1-pose.grip)+pose.recoil*.10;
-    const angle=-.96-.19*(1-pose.grip)+pose.recoil*.16;
-    // Offset and soften the shadow as the fingers lift. The shadow can
-    // reach into the driving space while the actual gesture stays overhead.
-    for(const [shade,dx,dy,alpha] of [[true,12,21,.18],[true,8,15,.27],[false,0,0,1]]){
-      g.save();g.globalAlpha=alpha;
-      g.translate(Math.round(pose.x+dx),Math.round(pose.y+dy));
-      g.rotate(angle);g.scale(scale,scale);
-      if(shade)g.drawImage(handShadow,sx,sy,width,height,-pivotX,-pivotY,width,height);
-      else g.drawImage(handExposure,-pivotX,-pivotY);
+    // The opposed pads meet here in the closed sculpt. Wrist extension
+    // bends the forearm rows only; the contact point stays planted.
+    const pivotX=27,pivotY=233;
+    const scale=1.27+.045*pose.altitude;
+    const strips=[0,48,76,98,116,129,141,154,256];
+    for(let layer=0;layer<3;layer++){
+      const shadow=layer<2,soft=layer===0;
+      const sheet=shadow?handShadow:handExposure;
+      const ox=shadow?sx:0,oy=shadow?sy:0;
+      g.save();
+      g.globalAlpha=shadow?(soft?.075:.29):1;
+      g.translate(Math.round(pose.x),Math.round(pose.y));g.rotate(pose.roll);g.scale(scale,scale);
+      const shape=row=>{
+        const u=eased((149-row)/116);
+        const cast=shadow?(1.4+pose.altitude*11+(soft?4:0)+u*10):0;
+        // Cast daylight down/right in world space even as the hand rotates.
+        const cx=(.48*Math.cos(pose.roll)+Math.sin(pose.roll))*cast;
+        const cy=(Math.cos(pose.roll)-.48*Math.sin(pose.roll))*cast;
+        return [pose.bend*u+cx,cy];
+      };
+      const [dx,dy]=shape(0);
+      // Continue the forearm above the crop on tall and ultrawide displays.
+      g.drawImage(sheet,ox,oy,width,2,-pivotX+dx,-pivotY-220+dy,width,221);
+      for(let i=1;i<strips.length;i++){
+        const lo=strips[i-1],hi=strips[i],h=hi-lo;
+        const [lx,ly]=shape(lo),[hx,hy]=shape(hi);
+        g.save();g.translate(-pivotX+lx,lo-pivotY+ly);
+        g.transform(1,0,(hx-lx)/h,1+(hy-ly)/h,0,0);
+        g.drawImage(sheet,ox,oy+lo,width,h,0,0,width,h+.25);g.restore();
+      }
       g.restore();
     }
     // Only the contact fails to register. Fragments come directly out of
@@ -2660,9 +2702,12 @@ const Scene = (() => {
     if(c.crashReason==='erased'){
       // The print makes contact first. Two beats later the hand removes
       // the original from the frame, in full view, including the bad wheel.
-      const reach=eased(crashSeconds/.27),lift=eased((crashSeconds-.28)/.66);
-      const px=c.x-left,py=anchor;
-      grip.x+=(px+5-grip.x)*reach;grip.y+=(py-9-grip.y)*reach;
+      const reach=eased(crashSeconds/.32),lift=eased((crashSeconds-.43)/.67);
+      const px=c.x-left,py=anchor,oldGrip=grip.grip;
+      const handleX=5*Math.cos(c.turn)+9*Math.sin(c.turn);
+      const handleY=5*Math.sin(c.turn)-9*Math.cos(c.turn);
+      const catchX=px+handleX,catchY=py+handleY;
+      grip.x+=(catchX-grip.x)*reach;grip.y+=(catchY-grip.y)*reach;
       if(a && crashSeconds<.18){
         const remain=1-crashSeconds/.18;
         for(const h of c.playbackShapes(a,t)){
@@ -2674,12 +2719,26 @@ const Scene = (() => {
           }else pictureFold(g,signalFrame,h.x-left,Math.round(anchor-h.lead),h.halfWidth,6*remain,t,1);
         }
       }
-      grip.x-=lift*92;grip.y-=lift*(anchor+32);
-      grip.grip=.12+.88*eased((crashSeconds-.10)/.17);
+      const load=eased((crashSeconds-.28)/.16);
+      const lag=Math.max(0,crashSeconds-.43);
+      const swing=.38*Math.sin(lag*8)*Math.exp(-lag*2.5)-.22*lift;
+      const rise=-lift*(anchor+39),sweep=-92*lift-12*Math.sin(lift*Math.PI);
+      grip.x+=sweep;grip.y+=rise;
+      grip.grip=oldGrip+(.12-oldGrip)*eased(crashSeconds/.15)+.86*load;
+      grip.roll+=.12*reach-.41*lift;grip.bend+=13*Math.sin(Math.PI*reach)-16*Math.sin(Math.PI*lift);
+      grip.altitude=.6*Math.sin(Math.PI*reach)+lift;
       grip.recoil=0;grip.tension=0;
-      const cx=px-92*lift,cy=py-(anchor+32)*lift;
-      g.save();g.translate(Math.round(cx),Math.round(cy));
-      g.scale(1-.35*lift,1-.18*lift);cart(g,0,0,c,c.turn-.46*lift,false);g.restore();
+      // Swing the entire basket around the captured rim; its leading
+      // corner and the fingertips share the same point through the lift.
+      if(lift>0){
+        g.save();g.globalAlpha=.68*(1-lift);
+        g.translate(Math.round(px+sweep+lift*16),Math.round(py+rise*.54+lift*13));
+        g.rotate(c.turn+swing);
+        bevel(g,-6,-5,15+Math.round(3*lift),20,3,'#272b33');g.restore();
+      }
+      g.save();g.translate(Math.round(catchX+sweep),Math.round(catchY+rise));
+      g.rotate(swing);g.scale(1+.07*lift,1-.16*lift);
+      cart(g,-handleX,-handleY,c,c.turn,false,lift>0);g.restore();
       drawGrip(g,grip,signalFrame,c.elapsed+crashSeconds);
       return;
     }
