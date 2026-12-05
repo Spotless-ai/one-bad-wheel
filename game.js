@@ -37,9 +37,9 @@
   function areaName() {
     if(Course.distance>=Course.desertStart)return 'Dry Lake Road';
     if (Course.onService) return Course.route==='river'?'Lock Road':'Foundry Road';
-    if(Course.distance>=Course.coreStart+3500)return 'Grand Avenue';
-    if(Course.distance>=Course.cityStart+4400)return Course.route === 'river' ? 'River Works' : 'Freight District';
-    if(Course.distance>=Course.cityStart+1200)return 'Old Quarter';
+    if(Course.distance>=Course.coreStart)return 'Grand Avenue';
+    if(Course.distance>=Course.cityStart+44000)return Course.route === 'river' ? 'River Works' : 'Freight District';
+    if(Course.distance>=Course.cityStart+12000)return 'Old Quarter';
     if(Course.distance>=Course.cityStart)return 'City Limits';
     if (Course.phase === 'lot') return 'Market lot';
     if (Course.phase === 'exit') return 'Driveway';

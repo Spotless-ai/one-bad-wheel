@@ -8,10 +8,10 @@ const Course = (() => {
   const exitStart = 2180, gate = 2360, lotEnd = 2490, roadStart = 2520;
   const forkStart = 3600, forkEnd = 4080;
   const freewayStart = 9000, freewayEnd = 12000;
-  const serviceStart=16800, serviceEnd=18300;
-  const cityStart=10000, coreStart=cityStart+2500, desertStart=20000, ufoStart=30000;
-  const creatureStart=50000;
-  const junctions=[350,890,1520,2050,2690,3360,4140,4860,5450,6200,7020,7830,8710,9580].map(offset=>cityStart+offset);
+  const serviceStart=18400, serviceEnd=22500;
+  const cityStart=100000, coreStart=cityStart+58000, desertStart=200000, ufoStart=300000;
+  const creatureStart=500000;
+  const junctions=[3500,8900,15200,20500,26900,33600,41400,48600,54500,62000,70200,78300,87100,95800].map(offset=>cityStart+offset);
   function cityJunction(y) {
     return junctions.reduce((a,b)=>Math.abs(b-y)<Math.abs(a-y)?b:a);
   }
@@ -83,7 +83,7 @@ const Course = (() => {
     const layby=Math.round(34*smooth((y-12010)/100)*smooth((14450-y)/120));
     return Math.max(outer,layby);
   }
-  function riverWall(y) {return game.route==='river' && y>=15040 && y<desertStart-650;}
+  function riverWall(y) {return game.route==='river' && y>=15040 && y<cityStart-650;}
   // The paint and collision code share the same surveyed pole positions.
   // Only a post's footing occupies the pavement beneath a cantilever.
   function streetFixtures(near,far) {
@@ -95,7 +95,7 @@ const Course = (() => {
     add(-12,forkStart-194,0,'gantry');
     const routePost=freewayStart-390;
     if(near<=routePost && far>=routePost-12)add(Math.round(roads(routePost)[0].right)+13,routePost-6,0,'route');
-    add(game.route==='river'?91:104,18230,0,'gantry');
+    add(game.route==='river'?91:104,18320,0,'gantry');
     for(let k=Math.ceil((near-45)/340);k<=(far-27)/340;k++){
       const y=k*340+45;if(y<freewayStart+240 || y>=cityStart)continue;
       const r=roads(y);
@@ -777,8 +777,8 @@ const Course = (() => {
       const north=block+1===junctions.length?desertStart-160:junctions[block+1]-76;
       for(const side of [-1,1]){
         for(let base=south,i=0,step;base<north-55;base+=step,i++){
-          const fringe=smooth((base-desertStart+4200)/2100);
-          const rise=smooth((base-coreStart+1400)/3200)*(1-fringe);
+          const fringe=smooth((base-desertStart+19000)/16000);
+          const rise=smooth((base-coreStart+14000)/32000)*(1-fringe);
           step=Math.round(100*rise)+83+parcelHash(block*41+i,side+13)%91;
           const roofY=Math.min(north,base+step-2);
           const n=parcelHash(i+block*11,side);

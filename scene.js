@@ -761,10 +761,10 @@ const Scene = (() => {
     if(landing>=near-20 && landing<=far+95){
       obstructions.push([-Infinity,289,landing-65,landing+3],[224,241,landing-89,landing-62]);
     }
-    if(c.route==='river')for(const site of [10340,13250]){
+    if(c.route==='river')for(const site of [15340,21850]){
       if(site<near-40 || site>far+40)continue;
       const edge=Math.ceil(Math.max(...[-48,0,48].map(d=>c.roads(site+d).at(-1).right)));
-      const reach=c.bankX(site,edge)+(site===10340?55:46);
+      const reach=c.bankX(site,edge)+(site===15340?55:46);
       obstructions.push([-Infinity,reach,site-27,site+22]);
     }
     for(let row=Math.floor((near-42)/37);row<=Math.ceil((far+42)/37);row++){
@@ -819,7 +819,7 @@ const Scene = (() => {
   function riverBirds(g,c,left,far,width,height,time){
     if(c.route!=='river' || far<c.forkEnd || far-height>=c.cityStart+4400)return;
     const near=far-height;
-    for(const [site,count] of [[4680,2],[7240,1],[10350,2],[11800,1],[13150,2],[14200,1]]){
+    for(const [site,count] of [[4680,2],[7240,1],[15205,2],[22010,1],[28870,2],[39200,1]]){
       if(site<near-185 || site>far+185)continue;
       for(let i=0;i<count;i++){
         const angle=time*.46+site*.037+2.05-i*.36;
@@ -3602,8 +3602,8 @@ const Scene = (() => {
       sandstoneLedges(g,c,left,far,width,height);
       windPumps(g,c,left,far,width,height,c.elapsed+crashSeconds);
     }
-    const sunset=eased((c.distance-(c.cityStart-2600))/6500)*(1-eased((c.distance-(c.cityStart+7500))/2800));
-    const night=eased((c.distance-(c.cityStart-500))/5200)*(1-eased((c.distance-(c.desertStart+2500))/5500));
+    const sunset=eased((c.distance-(c.cityStart-10000))/30000)*(1-eased((c.distance-(c.desertStart-15000))/18000));
+    const night=eased((c.distance-(c.cityStart-5000))/25000)*(1-eased((c.distance-(c.desertStart+25000))/30000));
     const trees=vergeTrees(c,left,far,width,height);
     drawTrees(g,trees,true,night,sunset);
     if(sunset>0 || night>0){
