@@ -152,7 +152,7 @@ const Scene = (() => {
     }
   }
 
-  function car(g, cx, cy, color, facing = 'up', model = 0, angle = 0, impact = null, signal = false, patrol=null, time=0, braking=false, light=null) {
+  function car(g, cx, cy, color, facing = 'up', model = 0, angle = 0, impact = null, signal = false, patrol=null, time=0, braking=false, light=null, worldY=0) {
     const trim = mix(color, '#192a33', .4);
     const lit = mix(color, '#ebdfae', .34);
     const body = model % 3, stretch = body === 2 ? 2 : 0;
@@ -211,11 +211,17 @@ const Scene = (() => {
     bevel(g, -8, top, 17, body === 2 ? 29 : 25, 2, '#314853');
     const darkGlass=light && light.night>.48;
     const glass=darkGlass?'#455868':'#647f85',sky=darkGlass?'#6a7784':'#93a8a6';
+    // A stationary car holds the same reflection as the camera passes.
+    // On a moving car the reflected skyline slides across the curved glass.
+    const skyAngle=Math.sin(worldY/108+angle*2.3+body*.72);
+    const sweep=Math.round(6*skyAngle)*(facing==='down'?-1:1);
     for(let row=0;row<6;row++){
       const edge=row<2?6:7;
       ink(g,-edge,top+1+row,edge*2+1,1,row<2?sky:glass);
-      const band=body===0?2-row:body===1?-4+row:3-Math.floor(row/2);
-      ink(g,band,top+1+row,body===2?4:3,1,row<2?sky:darkGlass?'#5c6b79':'#849c9e');
+      const band=sweep-Math.floor(row*.72),l=Math.max(-edge,band-2),r=Math.min(edge,band+2);
+      if(r>=l)ink(g,l,top+1+row,r-l+1,1,darkGlass?'#74838e':'#a1b1ad');
+      if(darkGlass && skyAngle>.6 && band>=-edge && band<=edge)
+        ink(g,band,top+1+row,1,1,'#cab598');
     }
     ink(g,-5,top+6,4,1,'#425963');ink(g,2,top+6,4,1,'#425963');
     // The pillars, door glass and rear quarter windows follow the cabin taper.
@@ -371,8 +377,19 @@ const Scene = (() => {
       ink(g,wx,front+3,13,11,'#485d60'); ink(g,wx+1,front+4,11,7,'#728a89');
       ink(g,wx+1,front+8,11,1,'#4f6567');
       if(name==='MARKET') {
-        ink(g,wx+2,front+7,3,2,'#9b8467');ink(g,wx+8,front+7,2,2,'#a09978');
-        ink(g,wx+1,front+11,11,1,'#596a61');
+        const bay=Math.floor((wx-x-5)/17);
+        // A shallow shop interior behind each pane. One continuous shelf,
+        // warm ends of aisles, cold glass and a partly lowered blind.
+        ink(g,wx+1,front+7,11,6,'#4b615e');
+        ink(g,wx+1,front+10,11,1,'#b09b73');
+        if(bay%4===0){
+          ink(g,wx+1,front+7,11,2,'#bcae8b');ink(g,wx+3,front+9,1,3,'#978f76');
+        }else{
+          const jars=['#aa795a','#c4a676','#838f78','#b79b78'];
+          for(let k=0;k<3;k++)ink(g,wx+2+3*k,front+8+(k+bay)%2,2,2,jars[(k+bay)%4]);
+          ink(g,wx+2,front+12,5,1,'#786f5c');
+        }
+        trace(g,wx+11,front+7,wx+8,front+10,'#8da39b');
       }
       trace(g,wx+5,front+4,wx+1,front+8,'#93a398'); ink(g,wx+6,front+4,1,9,'#596e6e');
       ink(g,wx-1,front+14,15,1,'#c1b597');
@@ -380,6 +397,10 @@ const Scene = (() => {
     const door=x+Math.floor(w*.55);
     ink(g,door,front+3,11,15,'#40565a'); ink(g,door+1,front+4,4,8,'#759194');
     ink(g,door+6,front+4,4,8,'#759194'); ink(g,door-1,front+17,13,2,'#c2b49a');
+    if(name==='MARKET'){
+      ink(g,door+1,front+10,9,1,'#9eaaa0');ink(g,door+4,front+11,1,3,'#c7c4a7');
+      ink(g,door+6,front+11,1,3,'#c7c4a7');ink(g,door+1,front+15,9,1,'#364b4d');
+    }
     ink(g,x,y,w,h-13,'#676f68'); ink(g,x+1,y+1,w-2,h-17,'#c1b9a0');
     ink(g,x+3,y+3,w-6,h-21,roof);
     for(let k=18;k<h-25;k+=24) ink(g,x+5,y+k,w-10,1,mix(roof,'#606b66',.20));
@@ -393,10 +414,33 @@ const Scene = (() => {
       ink(g,drainX-2,drainY,6,2,'#687367');ink(g,drainX,drainY,3,1,'#535f57');
       ink(g,x+w-6,front+4,2,12,'#837f6e');ink(g,x+w-6,front+4,1,12,'#b2ad94');
     }
-    hvac(g,x+8,y+9,21);
+    if(name==='MARKET' && w>100){
+      // The cold cabinets downstairs share a paired roof condenser. Its
+      // insulated lines turn together and enter through the same flashing.
+      const u=x+10,v=y+9;
+      ink(g,u+2,v+4,34,15,'#898474');
+      bevel(g,u,v,34,16,2,'#69716c');ink(g,u+1,v+1,32,12,'#a7aa98');
+      ink(g,u+2,v,29,1,'#d0c9b3');ink(g,u+1,v+13,32,2,'#738078');
+      for(const cx of [u+9,u+24]){
+        bevel(g,cx-6,v+2,13,11,3,'#758076');bevel(g,cx-5,v+2,11,10,3,'#475652');
+        for(let blade=0;blade<4;blade++){
+          const a=blade*Math.PI/2+.45;
+          trace(g,cx+Math.cos(a),v+7+Math.sin(a),cx+4*Math.cos(a+.42),v+7+3*Math.sin(a+.42),'#929b8a');
+        }
+        ink(g,cx-1,v+6,3,2,'#b2b4a0');ink(g,cx-4,v+3,8,1,'#839083');
+      }
+      for(const offset of [0,3]){
+        const px=u+7+offset,py=v+24-offset;
+        ink(g,px+1,v+16,2,py-v-14,'#918d7c');ink(g,px,py,u+28-px,2,'#7c8070');
+        ink(g,px,v+15,1,py-v-14,'#c1baa4');
+      }
+      bevel(g,u+26,v+19,7,8,1,'#74786d');ink(g,u+28,v+20,3,6,'#a09f8c');
+    }else hvac(g,x+8,y+9,21);
     if (w>100) {
-      hvac(g,x+33,y+9,15);
-      ink(g,x+11,y+22,4,14,'#818b81'); ink(g,x+14,y+33,14,2,'#818b81');
+      if(name!=='MARKET'){
+        hvac(g,x+33,y+9,15);
+        ink(g,x+11,y+22,4,14,'#818b81');ink(g,x+14,y+33,14,2,'#818b81');
+      }
       bevel(g,x+w-41,y+13,26,13,2,'#707f7b');
       for(let p=0;p<3;p++) { ink(g,x+w-38+p*7,y+15,6,8,'#91a8a1'); ink(g,x+w-37+p*7,y+15,4,2,'#b6c3b1'); }
     }
@@ -1144,7 +1188,10 @@ const Scene = (() => {
       for(let x=2,i=0;x<span-3;x+=bay,i++){
         const suite=hash(seed+Math.floor(i/3)*37,row+base);
         const light=suite%10<3 && (i+row+seed)%7!==0;
-        const reflection=3+hash(Math.floor((x+y*.38)/23),seed)%15;
+        // Each column sees the same opposite building across several
+        // floors. The stepped rooflines continue through the mullions.
+        const column=Math.floor((x+seed%17)/27),silhouette=hash(column,seed);
+        const reflection=3+silhouette%14+(sideFace?2:0);
         const glass=stone?'#374855':row+base/9<reflection?'#4b6777':'#2e4254';
         const w=Math.min(span-x-2,bay-(stone?4:1));
         const tint=light?(suite%3?'#c6a783':'#b1b3a1'):glass;
@@ -1152,7 +1199,13 @@ const Scene = (() => {
         ink(b,x+1,y+2,w-1,lobby?5:4,mix(tint,'#172638',shade*.56));
         if(light){
           if(suite%2)ink(b,x+1,y+5,w-1,1,'#877a6e');
-          if((i+row)%3===0)ink(b,x+3,y+2,2,2,'#645e59');
+          if((suite>>>5)%4===0)ink(b,x+1,y+2,w-1,2,'#a89b86');
+          if(w>6 && (i+row)%3===0){
+            ink(b,x+3,y+3,2,2,'#645e59');ink(b,x+2,y+5,4,1,'#786c60');
+          }
+        }else if(!stone && w>5 && Math.abs(row+base/9-reflection)<1){
+          ink(b,x+1,y+2,Math.min(w-2,5+silhouette%4),1,'#728493');
+          ink(b,x+w-3,y+3,2,2,'#3c5465');
         }
         if(!stone || lobby)ink(b,x+Math.floor(w*.5),y+1,1,6,'#354350');
         if(stone && i%3===0)ink(b,x-2,y,2,9,mix(brick?'#98776b':'#a19881','#293540',shade));
@@ -1416,6 +1469,46 @@ const Scene = (() => {
       bevel(g,hub[0]-2,hub[1]-2,5,4,1,'#716d63');ink(g,hub[0]-1,hub[1]-2,2,1,'#d8c5a7');
     }
   }
+  // A single storm-felled cottonwood lies on the high bank of the salt
+  // wash. The exposed roots, snag and broken crown share the same trunk.
+  const washLimbs=[
+    [-1,0,0,0,7], [0,-6,1,3,3], [0,5,6,2,3], [1,-12,-2,0,1],
+    [2,11,9,0,1], [0,2,-1,9,6], [5,7,-5,17,5], [6,10,-12,24,4],
+    [7,16,-18,28,2.5], [8,19,-25,31,1.3], [9,17,-30,32,.6],
+    [7,3,-18,27,2.4], [11,-3,-23,29,1.3], [12,-9,-24,32,.7],
+    [11,4,-26,30,1], [8,22,-17,28,1], [15,27,-18,29,.6],
+    [5,-4,4,15,3.5], [17,-12,6,17,2.3], [18,-15,11,19,1.4],
+    [19,-22,14,18,.7], [18,-19,4,18,.9], [6,11,1,22,2.5],
+    [22,16,5,24,1.6], [23,23,7,26,1], [23,15,12,26,.9]
+  ];
+  function washTree(g,c,left,far,w,h){
+    const x=-285-left,y=far-(c.desertStart+14920);
+    if(x< -60 || x>w+60 || y< -50 || y>h+65)return;
+    const cx=w*.5,cy=h*.53+95;
+    for(const shadow of [true,false]){
+      const point=([,u,v,z])=>{
+        if(shadow)return [x+u+z*.85,y+v+z*.43];
+        const k=345/(345-z);return [cx+(x+u-cx)*k,cy+(y+v-cy)*k];
+      };
+      for(let i=1;i<washLimbs.length;i++){
+        const end=washLimbs[i],base=washLimbs[end[0]];
+        const [ax,ay]=point(base),[bx,by]=point(end);
+        const dx=bx-ax,dy=by-ay,len=Math.hypot(dx,dy)||1;
+        const nx=-dy/len,ny=dx/len;
+        const r=Math.min(base[4],end[4]+1.2)*.7,t=end[4]*.66;
+        const pts=[[ax+nx*r,ay+ny*r],[bx+nx*t,by+ny*t],[bx-nx*t,by-ny*t],[ax-nx*r,ay-ny*r]];
+        g.fillStyle=shadow?'#998773':i<5?'#786951':'#71665d';g.beginPath();
+        for(const [j,[px,py]] of pts.entries()){if(j)g.lineTo(Math.round(px),Math.round(py));else g.moveTo(Math.round(px),Math.round(py));}
+        g.closePath();g.fill();
+        trace(g,ax,ay,bx,by,shadow?'#998773':i<5?'#8b765e':'#a38b74');
+        if(!shadow && t>1.2){
+          const sign=nx+ny>0?-1:1;
+          trace(g,ax+sign*nx*r,ay+sign*ny*r,bx+sign*nx*t,by+sign*ny*t,'#c8b296');
+          if(len>9)trace(g,ax*.65+bx*.35,ay*.65+by*.35,bx+nx,by+ny,'#5f5853');
+        }
+      }
+    }
+  }
   function sandstoneLedges(g,c,left,far,width,height){
     const cx=width*.5,cy=height*.53+95;
     const first=Math.max(0,Math.floor((far-height-c.desertStart-620)/450));
@@ -1426,7 +1519,11 @@ const Scene = (() => {
       const x=wx-left,y=far-wy;
       if(x>width+50 || x< -80)continue;
       const w=23+n%22,h=10+(n>>>4)%9,z=6+(n>>>9)%8;
-      const outline=[[.03,.28],[.28,-.06],[.67,.02],[.93,.16],[1,.54],[.68,.89],[.34,1],[0,.79]];
+      const outline=[[.03,.28],[.28,-.06],[.67,.02],[.93,.16],[1,.54],[.68,.89],[.34,1],[0,.79]]
+        .map(([u,v],i)=>{
+          const chips=hash(n,i+31);
+          return [u+((chips%13)-6)*.014,v+(((chips>>>8)%11)-5)*.018];
+        });
       function ring(scale,elevation,offset){
         return outline.map(([u,v],i)=>{
           const lift=elevation*(.86+.15*v+.09*Math.sin(i+n%8)),perspective=345/(345-lift);
@@ -1445,6 +1542,11 @@ const Scene = (() => {
         plane([base[i],base[j],seam[j],seam[i]],['#9c826f','#8e786b','#a58b75'][tone]);
         plane([seam[i],seam[j],cap[j],cap[i]],['#b49880','#9e8372','#ac8e78'][tone]);
         trace(g,...seam[i],...seam[j],'#8e786c');
+        if((i+n)%3===0 && Math.abs(cap[j][0]-cap[i][0])>7){
+          const mid=[0,1].map(axis=>Math.round((seam[i][axis]+seam[j][axis])*.5));
+          const end=[0,1].map(axis=>Math.round((2*seam[j][axis]+cap[j][axis])/3));
+          trace(g,mid[0],mid[1]-1,...end,'#c0a48b');
+        }
       }
       plane(cap,'#bda48a');
       const cleft=[Math.round((cap[2][0]+cap[6][0])*.5),Math.round((cap[2][1]+cap[6][1])*.5)];
@@ -2474,23 +2576,96 @@ const Scene = (() => {
     ctx.putImageData(pixels,0,0);negatives.set(key,tile);return tile;
   }
 
-  function pictureFold(g,source,x,y,radius,height,t,side){
-    // Vertical hold fails in groups of scan lines. Road and traffic keep
-    // their native pixel scale on both sides of each horizontal splice.
-    const h=Math.ceil(height),w=Math.round(radius*2);
-    if(w<2 || h<1)return;
-    const l=Math.round(x-radius);
-    for(let row=-h;row<=h;row++){
-      const v=1-Math.abs(row)/(h+1),bank=Math.floor((row+h)/3);
-      const slip=Math.round((quietMotion?4:14)*side*v*(.6+.4*Math.sin(bank*1.7+t*4)));
-      const sy=Math.max(0,Math.min(source.height-1,Math.round(y-row*3+bank%2*11)));
-      const offset=Math.min(w/6,Math.round((1-v)*7));
-      g.drawImage(source,l+slip+offset,sy,w-2*offset,1,l+offset,y+row,w-2*offset,1);
-      ink(g,l+offset,y+row,w-2*offset,1,row===0?'#060a12':row%3===0?'rgba(7,15,23,.53)':'rgba(42,60,68,.21)');
+  const handImage=typeof document==='undefined'?null:document.getElementById?.('playback-hand');
+  function asphaltWave(g,c,a,pass,lo,hi,left,anchor,clock){
+    const x0=Math.round(lo-left),x1=Math.round(hi-left),width=x1-x0;
+    if(width<1)return;
+    const t=clock-a.warn,p=Math.max(0,t/a.travel),ground=Math.round(anchor-146+234*p);
+    const west=lo===a.left,opening=t<0,reach=Math.ceil(width*eased(clock/(a.warn*.68)));
+    const low=west?x1-reach:x0,high=west?x1:x0+reach;
+    const rise=opening?2+12*eased(clock/a.warn):14+9*eased(t/.24);
+    const phase=c.distance*.012+pass*2;
+    const crest=x=>{
+      const u=(x-x0)/width,hinge=west?u:1-u;
+      return Math.round(ground-rise*(.25+.72*hinge+.36*Math.sin(u*Math.PI))-
+        (quietMotion?0:Math.sin(u*4.8+phase)*1.2));
+    };
+    if(opening){
+      g.save();g.globalAlpha=.53*eased(clock/.25);
+      for(const x of [x0,x1])for(let k=1;k<11;k++)
+        ink(g,x,ground+5+k*9,1,k<4?5:2,pass?'#e6b78a':'#b6cdc5');
+      g.restore();
+    }
+    // Keep the broken face inside the occupied span. The lifted top is
+    // taken from the road below, including its paint and worn aggregate.
+    const wy=Math.round(c.distance)+anchor-ground,row=Math.floor(wy/TILE),srcY=(row+1)*TILE-wy-1;
+    for(let x=low;x<high;){
+      const wx=left+x,col=Math.floor(wx/TILE);
+      const n=Math.min(3,high-x,(col+1)*TILE-wx),y=crest(x),h=Math.max(2,ground-y);
+      const seed=hash(Math.floor(wx/3)+pass*59,Math.floor(a.tape[0].road/10));
+      const plate=hash(Math.floor(wx/17),Math.floor(a.tape[0].road));
+      const crack=(plate%4)+((seed&7)===0?1:0);
+      ink(g,x,ground+1,n,3,'#24242d');
+      ink(g,x,y+crack,n,h-crack+1,'#26252c');
+      ink(g,x,y+crack,n,1,pass?'#b49a80':'#98a3a2');
+      ink(g,x,y+crack+2,n,1,'#48464f');
+      if(h>5 && (seed&3)!==0)ink(g,x+seed%2,y+4+seed%(h-4),1,1,seed%3?'#666368':'#987c68');
+      const depth=Math.max(1,Math.min(22,srcY+1));
+      const band=2+Math.round(7*eased(clock/.4)*(west?(x-x0)/width:(x1-x)/width));
+      g.drawImage(staticTile(g,c,col,row),wx-col*TILE,srcY-depth+1,n,depth,x,y-band+crack,n,band);
+      if(Math.abs(wx%17)<2 && h>7){
+        trace(g,x,y-band+crack,x+1,y+crack-1,'#252c34');
+        trace(g,x+1,y+crack,x,y+crack+Math.min(6,h-3),'#171b24');
+      }
+      x+=n;
+    }
+    if(high<=low)return;
+    const edge=west?high-1:low;
+    ink(g,edge,crest(edge),1,Math.max(1,ground-crest(edge)),pass?'#c6967e':'#afb1a7');
+    if(!opening && !quietMotion){
+      for(let i=0;i<Math.ceil(width/16);i++){
+        const seed=hash(i+pass*43,Math.floor(a.tape[0].road));
+        const age=(t*1.3+(seed%97)/97)%1;
+        if(age>.63)continue;
+        const x=x0+2+(seed>>>8)%Math.max(1,width-5),y=ground-7-age*19;
+        const lift=age*(1-age/.63)*(24+seed%15);
+        ink(g,x+1,y+1,2,1,'#353138');
+        ink(g,x,y-lift,seed%3===0?3:2,1,age<.24?'#ae9985':'#756d6c');
+      }
     }
   }
 
-  const handImage=typeof document==='undefined'?null:document.getElementById?.('playback-hand');
+  function thrownPrint(g,c,a,pass,clock,grip,left,anchor){
+    const t=clock-a.warn,p=Math.max(0,t/a.travel),mirror=pass===1,held=t<0;
+    const pose=c.replayPoint(a,p,mirror);
+    const alpha=Math.min(1,(mirror?c.creature.clock-a.warn:clock)/.23);
+    if(alpha<=0)return;
+    const px=held?grip.x:pose.x-left,ground=held?grip.y:anchor-pose.lead;
+    const flight=held?1:Math.max(0,1-t/.31),lift=held?0:9*Math.sin(flight*Math.PI);
+    const bank=held?-.18*grip.tension:(quietMotion?0:.33*Math.exp(-5*t)*Math.sin(t*17));
+    const sprite=negativeCart(c,Math.max(0,2-clock));
+    if(!held){
+      g.save();g.globalAlpha=.42;bevel(g,px-7+lift*.4,ground-6,15,18,3,'#171a23');g.restore();
+      // Every ghost wheel in the trail follows an earlier steering sample.
+      for(let k=quietMotion?1:5;k>=1;k--){
+        const u=Math.max(0,p-k*.025);if(u===p)continue;
+        const tail=c.replayPoint(a,u,mirror);
+        g.save();g.translate(Math.round(tail.x-left),Math.round(anchor-tail.lead));g.rotate(tail.angle);
+        g.globalAlpha=.23*(1-k/6);g.drawImage(sprite,2,7,28,23,-14,-13,28,23);g.restore();
+      }
+    }
+    g.save();g.translate(Math.round(px),Math.round(ground-lift));g.rotate(pose.angle+bank);
+    g.globalAlpha=alpha;g.scale(1+flight*.08,1-flight*.15);g.drawImage(sprite,-16,-20);
+    ink(g,-5,9,10,1,mirror?'#e8bb85':'#acdcda');g.restore();
+    if(t>.25 && !quietMotion){
+      for(let i=0;i<5;i++){
+        const age=(t*4.9+i*.219)%1;if(age>.69)continue;
+        const prev=c.replayPoint(a,Math.max(0,p-age*.045),mirror);
+        const x=prev.x-left+(mirror?-1:1)*(6+age*8),y=anchor-prev.lead-4-age*7;
+        ink(g,x,y,1,age<.26?3:1,age<.24?'#ffe0a1':'#bd7861');
+      }
+    }
+  }
   let handShadow,handExposure;
 
   function gripPose(c,left,anchor){
@@ -2716,7 +2891,10 @@ const Scene = (() => {
             g.save();g.globalAlpha=remain;
             g.drawImage(negativeCart(c,t),Math.round(h.x-left)-16,Math.round(anchor-h.lead)-20);
             g.restore();
-          }else pictureFold(g,signalFrame,h.x-left,Math.round(anchor-h.lead),h.halfWidth,6*remain,t,1);
+          }else{
+            g.save();g.globalAlpha=remain;
+            asphaltWave(g,c,a,h.pass,h.x-h.halfWidth,h.x+h.halfWidth,left,anchor,t-h.pass*a.delay);g.restore();
+          }
         }
       }
       const load=eased((crashSeconds-.28)/.16);
@@ -2771,55 +2949,9 @@ const Scene = (() => {
           ink(g,px+8,py,1,2,'#c67868');
         }
         g.restore();
-        const pose=c.replayPoint(a,p,!!pass);
-        if(pass===1 && t<a.warn)continue;
-        const held=clock<a.warn;
-        const px=held?grip.x:pose.x-left,py=held?grip.y:anchor-pose.lead;
-        const sprite=negativeCart(c,Math.max(0,2-clock));
-        const exposure=Math.min(1,(pass===1?t-a.warn:clock)/.32);
-        g.save();g.translate(Math.round(px),Math.round(py));g.rotate(pose.angle);
-        if(!quietMotion){
-          for(let k=3;k>=1;k--){
-            g.globalAlpha=.09+(3-k)*.08;
-            g.drawImage(sprite,-16+(k%2?1:-1),-20-k*(4+2*p));
-          }
-        }
-        g.globalAlpha=exposure;
-        for(let row=0;row<40;row+=2){
-          const wobble=(1-exposure)*12+(!quietMotion?.85:0);
-          const shift=Math.round(wobble*Math.sin(row*.68-clock*10));
-          g.drawImage(sprite,0,row,32,2,-16+shift,row-20,32,2);
-        }
-        g.restore();
+        thrownPrint(g,c,a,pass,clock,grip,left,anchor);
       }else{
-        const py=anchor-(146-234*p);
-        const open=Math.min(1,clock/.52);
-        for(const [lo,hi] of a.cuts[pass]){
-          const l=lo-left,r=hi-left,mid=(l+r)/2;
-          if(clock<a.warn){
-            // The endpoints show which part of the picture is about to roll.
-            g.save();g.globalAlpha=.75*open;
-            for(const edge of [l,r]){
-              ink(g,edge,py-5,1,11,'#c8cfb3');
-              for(let k=1;k<=13;k++)ink(g,edge,py+7+k*9,1,3,'#98b7ad');
-            }
-            g.restore();
-          }
-          // A displaced field of road pixels catches the cars in its path.
-          const x=Math.round(l),wid=Math.max(1,Math.round(r-l));
-          const y=Math.round(py);
-          g.save();
-          if(!quietMotion && clock>a.warn){
-            for(let k=1;k<=4;k++){
-              g.globalAlpha=.34*(1-k/5);
-              g.drawImage(signalFrame,x,y-6-k*3,wid,3,x+(k%2?2:-2)*k,y-5-k*4,wid,4);
-            }
-          }
-          g.restore();
-          pictureFold(g,signalFrame,mid,py,wid/2,open*(clock<a.warn?3+clock*3:7),c.elapsed,pass?-1:1);
-          // The continuous edge marks the entire damaging span, right to its tips.
-          ink(g,l,py+1,wid,1,clock<a.warn?'#925e56':'#e5826d');
-        }
+        for(const [lo,hi] of a.cuts[pass])asphaltWave(g,c,a,pass,lo,hi,left,anchor,clock);
       }
     }
     drawGrip(g,grip,signalFrame,c.elapsed);
@@ -2849,6 +2981,7 @@ const Scene = (() => {
 
     if(far>c.desertStart){
       sandstoneLedges(g,c,left,far,width,height);
+      washTree(g,c,left,far,width,height);
       windPumps(g,c,left,far,width,height,c.elapsed+crashSeconds);
     }
     const sunset=eased((c.distance-(c.cityStart-13300))/8000)*(1-eased((c.distance-(c.cityStart-6100))/6300));
@@ -2952,7 +3085,7 @@ const Scene = (() => {
       // only a short contact shadow remains, on the side away from the curb.
       const light=sunset>0 || night>0?{night,dx:Math.round(2+3*sunset+(v.x< -134?1:-1)*night*1.5),
         dy:Math.round(3+3*sunset-2*night)}:null;
-      car(g,x,y,v.color,face,v.model??(index%3),angle,damage,signal,v.unit?v:null,c.elapsed+crashSeconds,!!(v.bikeBrakeUntil>c.elapsed || v.brake || v.swerve && c.elapsed-v.swerve.start<v.swerve.out || v.avoid),light);
+      car(g,x,y,v.color,face,v.model??(index%3),angle,damage,signal,v.unit?v:null,c.elapsed+crashSeconds,!!(v.bikeBrakeUntil>c.elapsed || v.brake || v.swerve && c.elapsed-v.swerve.start<v.swerve.out || v.avoid),light,pose.y);
       const headOn=struck && impact.side==='front' && Math.abs(impact.vy-(v.vy||0))>154;
       const steaming=w && damage?.y < -11 && w.force>70 && age<3.3;
       if(w?.fire || headOn && crashSeconds<3.3 || steaming) {

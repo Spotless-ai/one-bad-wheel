@@ -27,6 +27,7 @@ const WheelSound = (() => {
   let nextMix = 0, nextSeam = 0;
   let catches = [], strikes = {};
   let rotor, passSound, replayCue, takeoverSound, lastTakeover, lastPlayback, caster, casterLevel, sirenPan, backupPan;
+  let releasePass=0,wireSnap,asphaltRip;
 
   function clip(seconds, sample) {
     const buffer = ctx.createBuffer(1,Math.ceil(seconds*ctx.sampleRate),ctx.sampleRate);
@@ -240,6 +241,16 @@ const WheelSound = (() => {
         Math.exp(-tail*9)*(.52*Math.sin(2*Math.PI*(87*tail-34*tail*tail))+
         .21*Math.sin(2*Math.PI*334*tail)*Math.exp(-tail*15));
     });
+    wireSnap=clip(.24,t=>{
+      const phase=2*Math.PI*(530*t+8*(1-Math.exp(-23*t)));
+      return Math.min(1,t/.003)*Math.exp(-29*t)*(.45*Math.sin(phase)+.18*Math.sin(phase*2.43));
+    });
+    let gravel=0;
+    asphaltRip=clip(.41,t=>{
+      gravel+=.21*(Math.random()*2-1-gravel);
+      const edge=Math.min(1,t/.014)*Math.exp(-10*t);
+      return edge*(gravel*(1+.56*Math.sin(55*t))+.33*Math.sin(2*Math.PI*(68*t+1.1*(1-Math.exp(-14*t)))));
+    });
     strikes={car:makeStrike('car'),curb:makeStrike('curb')};
     let rustle=0;
     strikes.grass=clip(.84,t=>{
@@ -337,7 +348,14 @@ const WheelSound = (() => {
     }
     if(!c.ufo)lastTakeover=null;
     const attack=c.creature?.attack;
-    if(attack && attack!==lastPlayback){play(replayCue,.61,1+attack.kind*.07);lastPlayback=attack;}
+    if(attack && attack!==lastPlayback){play(replayCue,.61,1+attack.kind*.07);lastPlayback=attack;releasePass=0;}
+    if(attack && releasePass<(attack.kind<2?1:2)){
+      const elapsed=c.creature.clock-attack.warn-releasePass*attack.delay;
+      if(elapsed>=0){
+        if(elapsed<.14)play(attack.kind%2?asphaltRip:wireSnap,.71,releasePass?.89:1);
+        releasePass++;
+      }
+    }
     if(!attack)lastPlayback=null;
     const overhead=c.air?Math.max(0,1-Math.hypot(c.air.x-c.x,c.air.lead)/400):0;
     rotor.level.setTargetAtTime(.56*overhead,now,.20);
