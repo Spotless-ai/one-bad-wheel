@@ -2448,7 +2448,7 @@ const Scene = (() => {
     }
     g.restore();
   }
-  let erasedCart,signalFrame,roadMemory;
+  let signalFrame;
   const takeoverGrades=new WeakMap();
   const negatives=new Map();
   const quietMotion=typeof matchMedia==='function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -2488,127 +2488,164 @@ const Scene = (() => {
     }
   }
 
-  // The master image is folded like a strip of film. The vanishing point is
-  // a hole in the road's own pixels. Both exposures run into it.
-  function masterPicture(g,c,source,left,anchor,focus,strength,pulse){
-    if(strength<=0)return;
-    const width=source.width,height=source.height,t=c.elapsed;
-    const centre=-134-left;
-    const depth=Math.round(Math.min(anchor*.56,108)*strength);
-    if(depth<2)return;
-    const root=Math.round(centre+(focus-centre)*.38);
-    const horizon=Math.round(anchor*.31);
-    const lip=horizon+Math.round(depth*.33);
-    const base=lip-depth;
-    const throat=base+Math.round(depth*.66);
-    const roll=quietMotion?0:Math.sin(t*1.8)*2;
-    const bend=(y)=>root+roll+Math.sin((y-throat)*.035+t*.86)*2;
-    const roadLeft=-248-left,roadRight=-20-left;
-    const age=c.creature?.age??0;
-    const entrance=c.creature?.age!=null ? .60+.40*eased(age/1.30) : .60*eased(((c.ufo?.departure||0)-.16)/.84);
-    const wave=Math.round(-20+(height+40)*entrance);
+  const handImage=typeof document==='undefined'?null:document.getElementById?.('playback-hand');
+  let handShadow,handExposure;
+
+  function gripPose(c,left,anchor){
+    const b=c.creature,a=b?.attack,median=-134-left;
+    const arrival=b?1:eased(((c.ufo?.departure||0)-.08)/.92);
+    const pickup=anchor-72,release=anchor-146;
+    let x=median,y=pickup,grip=.12,tension=0,recoil=0;
+    if(!b){
+      // First the long shadow crosses the cart. The open fingers arrive
+      // behind it, travelling down and across the picture in one gesture.
+      const reach=eased((arrival-.12)/.88);
+      x-=178*(1-reach);y-=116*(1-reach);
+    }else if(!a){
+      const take=eased(b.clock/.90);
+      grip=.12+.86*take;
+      tension=take;
+      y-=12*take;
+    }else{
+      const echo=a.kind===0 || a.kind===2;
+      const target=pass=>{
+        if(echo)return c.replayPoint(a,0,!!pass).x-left;
+        const cut=a.cuts[pass];
+        // Pick up the inside lip of the missing row, next to the opening.
+        return (cut.length===2?cut[0][1]:cut[0][0]===a.left?cut[0][1]:cut[0][0])-left;
+      };
+      const t=b.clock,wind=eased(t/(a.warn*.92)),twice=a.kind>=2;
+      const pass=twice?eased((t-a.warn)/a.delay):0;
+      const aim=target(0)+(twice?(target(1)-target(0))*pass:0);
+      const lastRelease=a.warn+(twice?a.delay:0);
+      const home=eased((t-lastRelease-.16)/(a.travel-.04));
+      x=median+(aim-median)*wind*(1-home);
+      y=(pickup-12)+(release-pickup+12)*wind+(pickup-release)*home;
+      const snap=eased((t-a.warn)/.12);
+      const second=twice?Math.sin(Math.PI*pass)**2:0;
+      grip=.98-.86*snap+.75*second;
+      tension=1-snap+.72*second;
+      const age=t-(twice && t>=lastRelease?lastRelease:a.warn);
+      if(age>0)recoil=Math.sin(Math.min(1,age/.46)*Math.PI)*Math.exp(-age*6);
+      y-=recoil*14;
+    }
+    return {x,y,median,pickup,arrival,grip,tension,recoil};
+  }
+
+  function snagPicture(g,c,source,pose,anchor){
+    const {x,y,median,pickup,arrival,grip,tension}=pose;
+    const width=source.width,height=source.height;
     let grade=takeoverGrades.get(g);
     if(!grade || grade.height!==height){
       const tint=g.createLinearGradient(0,0,0,height);
-      tint.addColorStop(0,'#8988a3');tint.addColorStop(.55,'#aca8b0');tint.addColorStop(1,'#cebec1');
+      tint.addColorStop(0,'#717b93');tint.addColorStop(.52,'#a3a1a8');tint.addColorStop(1,'#cdbaae');
       grade={height,tint};takeoverGrades.set(g,grade);
     }
-    const shoulder=18+22*pulse;
-    g.save();
-    // A misregistered field across the monitor is the first warning. Keep
-    // the live cart and its near traffic below the fold, fully steerable.
-    g.globalCompositeOperation='multiply';g.fillStyle=grade.tint;g.globalAlpha=strength;
-    g.fillRect(0,0,width,wave);g.globalAlpha=1;g.globalCompositeOperation='source-over';
-    if(wave>0 && wave<height && !quietMotion){
-      for(let i=0;i<6;i++){
-        const y=wave-12+i*3;
-        const kick=Math.round(Math.sin(i*.83)*strength*(14-i));
-        g.drawImage(source,0,y-2,width,2,kick,y,width,2);
+    g.save();g.globalCompositeOperation='multiply';g.fillStyle=grade.tint;g.globalAlpha=arrival;
+    g.fillRect(0,0,width,height);g.restore();
+    if(tension<.015)return;
+
+    // The fingers lift one narrow piece of the image. Its ends stay welded
+    // to the original centre stripe. Sample it from the current road so
+    // worn paint, asphalt and passing traffic all travel with the fold.
+    const attack=c.creature?.attack,clock=c.creature?.clock;
+    const memory=attack && clock<attack.warn && !quietMotion
+      ?attack.tape[Math.round((attack.tape.length-1)*(1-clock/attack.warn))]:null;
+    const top=pickup-105,base=pickup+39;
+    const start=Math.max(0,Math.floor(Math.min(top,y))),end=Math.ceil(base);
+    for(let row=start;row<end;row++){
+      const upper=row<y;
+      const u=upper?(row-top)/Math.max(1,y-top):(base-row)/Math.max(1,base-y);
+      if(u<=0)continue;
+      const bend=eased(u),lift=tension*bend;
+      const px=Math.round(median+(x-median)*bend);
+      const radius=Math.max(1,Math.round((3+8*Math.sin(Math.PI*Math.min(1,u)))*lift));
+      const srcY=Math.round(row+(pickup-y)*bend);
+      const dark=Math.round(Math.abs(px-median)*.27*lift+radius);
+      const side=px<median?1:-1;
+      const lip=px+side*radius;
+      if(Math.abs(px-median)>radius+2){
+        // A torn marking leaves a narrow groove in its original position.
+        // Shade that groove with its adjacent asphalt at the current grade.
+        g.drawImage(g.canvas,Math.round(median)+5,row,5,1,Math.round(median)-2,row,5,1);
+        ink(g,median-1,row,2,1,'#282a33');
       }
-      ink(g,0,wave-2,width,1,'rgba(188,154,144,.30)');
+      ink(g,side>0?lip:lip-dark,row,dark,1,'#171821');
+      // An exposed back edge picks up the same copper light as the sparks.
+      if(dark>2)ink(g,lip,row,1,1,upper?'#7b655a':'#ba8d70');
+      if(memory){
+        const far=Math.round(memory.road)+anchor,band=Math.floor((far-srcY-1)/TILE),col=Math.floor(-134/TILE);
+        const texture=staticTile(g,c,col,band);
+        g.drawImage(texture,-134-col*TILE-radius,(band+1)*TILE-far+srcY,radius*2+1,1,px-radius,row,radius*2+1,1);
+      }else g.drawImage(source,Math.round(median)-radius,srcY,radius*2+1,1,px-radius,row,radius*2+1,1);
+      if(grip>.55 && u>.15)ink(g,px-radius,row,1,1,upper?'#637581':'#b5b9aa');
     }
-    for(let y=Math.max(0,base);y<=lip;y++){
-      const near=y>throat;
-      const z=near?(y-throat)/Math.max(1,lip-throat):(throat-y)/Math.max(1,throat-base);
-      // Lane edges peel from the two shoulders. At the crease, the picture
-      // doubles back on itself and the compressed road disappears into ink.
-      const scale=.075+.925*z*z;
-      const axis=bend(y),lean=(1-z)*(pulse*6+roll);
-      const edge=Math.round(axis+(roadLeft-shoulder-axis)*scale*strength+lean);
-      const end=Math.round(axis+(roadRight+shoulder-axis)*scale*strength+lean);
-      const w=Math.max(1,end-edge);
-      const srcY=Math.max(0,Math.min(height-1,Math.round(anchor+(near?-1:1)*(1-z)*83-z*anchor*.72)));
-      g.drawImage(source,roadLeft-shoulder,srcY,roadRight-roadLeft+shoulder*2,1,edge,y,w,1);
-      const shade=near?.25+.54*(1-z):.41+.50*(1-z);
-      g.fillStyle='rgba(3,8,17,'+shade.toFixed(2)+')';g.fillRect(edge,y,w,1);
-      // Torn channels separate along the receding yellow centre stripe.
-      const lane=Math.round(edge+w*.50);
-      if(z>.17 && z<.96){
-        const dash=Math.floor((1/(.08+z)+t*.75)*4)%7;
-        ink(g,lane-1,y,1,1,near?'#b59172':'#88766e');
-        if(dash<3)ink(g,lane+1,y,1,1,near?'#688e95':'#475f6e');
-      }
-      if(z>.1){
-        ink(g,edge,y,1+Math.floor(z),1,near?'#839598':'#475c68');
-        ink(g,end-1,y,1,1,near?'#a87860':'#5f5856');
-      }
-      // Slivers of the uncompressed scene repeat outside the fold like torn
-      // emulsion. Broad asymmetrical shoulders give the void a silhouette.
-      const taper=Math.sin(Math.PI*z),reach=Math.round(taper*(near?8:18)*strength);
-      if(reach>1){
-        g.drawImage(source,roadLeft,srcY,reach*2,1,edge-reach,y,reach,1);
-        g.drawImage(source,roadRight-reach,srcY,reach,1,end,y,reach,1);
-      }
+  }
+
+  function drawGrip(g,pose,source,clock){
+    if(!handImage?.naturalWidth || pose.arrival<.01)return;
+    const width=160,height=256,frame=Math.round(pose.grip*47);
+    const sx=frame%8*width,sy=Math.floor(frame/8)*height;
+    if(!handShadow){
+      handShadow=document.createElement('canvas');
+      handShadow.width=handImage.naturalWidth;handShadow.height=handImage.naturalHeight;
+      const ctx=handShadow.getContext('2d');ctx.drawImage(handImage,0,0);
+      ctx.globalCompositeOperation='source-in';ctx.fillStyle='#11101b';ctx.fillRect(0,0,handShadow.width,handShadow.height);
     }
-    // Build the missing frame from hard, interlocking pixel silhouettes.
-    // The crown is a cut in the raster. A strip of the current view remains
-    // attached to either edge as the two sides slowly rotate open.
-    const size=strength*(1+pulse*.12),cx=bend(throat),cy=throat;
-    g.translate(Math.round(cx),Math.round(cy));g.scale(size,size);
-    const contour=[[-47,-26],[-29,-23],[-20,-17],[-13,-19],[-9,-30],[0,-35],[10,-30],
-      [13,-16],[22,-20],[32,-28],[57,-35],[44,-23],[29,-9],[21,-4],[14,0],[9,11],[2,17],
-      [-4,11],[-7,3],[-18,-1],[-31,-12],[-55,-17]];
-    const hand=(side)=>Math.sin(t*1.65+side*.6)*2.8+pulse*(side<0?9:6);
-    function vertex(x,y){
-      const reach=Math.max(0,(Math.abs(x)-12)/40),side=Math.sign(x);
-      return [x+side*reach*pulse*9,y+reach*hand(side)];
+    if(!handExposure){
+      handExposure=document.createElement('canvas');handExposure.width=width;handExposure.height=height;
     }
-    g.beginPath();for(const [i,[x,y]] of contour.entries()){
-      const [px,py]=vertex(x,y);if(i)g.lineTo(px,py);else g.moveTo(px,py);
-    }
-    g.closePath();g.fillStyle='#080d16';g.fill();g.save();g.clip();
-    for(let row=-33;row<=15;row++){
-      const z=(row+33)/48;
-      const srcY=Math.max(0,Math.min(height-1,Math.round(anchor-100+z*140)));
-      const displace=quietMotion?0:Math.round(Math.sin(row*.19+t*1.6)*2);
-      g.globalAlpha=row%5===0?.40:.17;
-      g.drawImage(source,roadLeft,srcY,228,1,-77+z*38+displace,row,67-z*52,1);
-      g.drawImage(source,roadLeft,srcY,228,1,8+z*1.5+displace,row,56-z*47,1);
-    }
-    g.restore();
-    const edgeLine=(x,y,ex,ey,color)=>trace(g,...vertex(x,y),...vertex(ex,ey),color);
-    edgeLine(-47,-26,-29,-23,'#8a9892');edgeLine(-29,-23,-20,-17,'#63737d');
-    edgeLine(10,-30,13,-17,'#896961');edgeLine(32,-28,55,-34,'#ce9577');
-    for(const side of [-1,1]){
-      for(let j=0;j<4;j++){
-        const x=side*(18+j*6),y=-7-j*3;
-        edgeLine(x,y,x+side*(5+j),y-3-j,'#3e4a56');
+    const glass=handExposure.getContext('2d');
+    glass.clearRect(0,0,width,height);
+    glass.drawImage(handImage,sx,sy,width,height,0,0,width,height);
+    // Broken rows of the running game show through the skin. Map them
+    // along the extensor tendon so the reflection bends with the index.
+    glass.save();glass.globalCompositeOperation='source-atop';
+    const viewport=source.width,high=source.height;
+    for(let row=42;row<227;row+=2){
+      const u=(row-42)/185;
+      const cx=111-67*u-11*u*u;
+      const spread=1+6*Math.sin(Math.PI*u)**2;
+      const curve=Math.round(cx+3*Math.sin(u*6+.5));
+      const wy=Math.max(0,Math.min(high-1,Math.round((.8-u*.63)*high)));
+      const ww=Math.round(2*spread);
+      glass.globalAlpha=(row%8===0?.54:.29)*(.65+.35*pose.tension);
+      glass.drawImage(source,Math.round(pose.median)-45,wy,90,2,curve, row,ww,2);
+      if(row%12===0 && u>.18 && u<.9){
+        glass.globalAlpha=.5;
+        ink(glass,curve+ww,row,2,1,'#a6b7b0');
       }
     }
-    trace(g,-9,-28,-2,-33,'#577279');
-    // A few road-paint pixels survive in the centre like a stuck cursor.
-    ink(g,-5,-11,10,1,'#4e737a');ink(g,1,-11,3,1,'#ccd0ab');
-    g.restore();
-    // On acquisition the frame buckles once on a rolling diagonal. Every
-    // shard comes from the real scene, including any car on that scan line.
-    if(pulse>.04 && !quietMotion){
-      for(let k=0;k<6;k++){
-        const y=Math.round(lip+6+k*4),shift=Math.round(pulse*(k%2?1:-1)*(17-k*2));
-        g.drawImage(source,0,y,width,2,shift,y,width,2);
+    // The exposed image travels along the wrist into the pinch on release.
+    if(pose.recoil>.04 && !quietMotion){
+      glass.globalAlpha=pose.recoil*.66;
+      const pos=128+Math.round((clock*90)%65);
+      for(const dy of [-5,0,2])glass.drawImage(source,0,Math.max(0,Math.min(high-1,pos)),viewport,1,0,pos+dy,width,1);
+    }
+    glass.restore();
+    const pivotX=28,pivotY=234;
+    const scale=1.22+.14*(1-pose.grip)+pose.recoil*.10;
+    const angle=-.96-.19*(1-pose.grip)+pose.recoil*.16;
+    // Offset and soften the shadow as the fingers lift. The shadow can
+    // reach into the driving space while the actual gesture stays overhead.
+    for(const [shade,dx,dy,alpha] of [[true,12,21,.18],[true,8,15,.27],[false,0,0,1]]){
+      g.save();g.globalAlpha=alpha;
+      g.translate(Math.round(pose.x+dx),Math.round(pose.y+dy));
+      g.rotate(angle);g.scale(scale,scale);
+      if(shade)g.drawImage(handShadow,sx,sy,width,height,-pivotX,-pivotY,width,height);
+      else g.drawImage(handExposure,-pivotX,-pivotY);
+      g.restore();
+    }
+    // Only the contact fails to register. Fragments come directly out of
+    // the rendered fingers and retain the rim light and nail detail.
+    if(!quietMotion && pose.recoil>.08){
+      for(let i=0;i<4;i++){
+        const xx=Math.round(pose.x-26+i*3),yy=Math.round(pose.y-22+i*5);
+        g.drawImage(g.canvas,xx,yy,31,2,xx+Math.round((i%2?1:-1)*pose.recoil*15),yy,31,2);
       }
     }
   }
-  function drawPlayback(g,c,left,anchor){
+  function drawPlayback(g,c,left,anchor,crashSeconds){
     const b=c.creature;if(!b)return;
     const a=b.attack,t=b.clock,world=g.canvas;
     if(!signalFrame)signalFrame=document.createElement('canvas');
@@ -2618,33 +2655,33 @@ const Scene = (() => {
     const saved=signalFrame.getContext('2d');
     saved.drawImage(world,0,0);
     cart(saved,c.x-left,anchor,c,c.turn,false);
-    const focus=(a?a.tape.at(-1).x:b.samples.at(-1)?.x??c.x)-left;
-    const born=.62+.38*eased(b.age/.84);
-    const hit=a?Math.max(0,1-Math.abs(t-a.warn)/.38):Math.sin(Math.PI*Math.min(1,b.age/1.15));
-    masterPicture(g,c,signalFrame,left,anchor,focus,born,hit);
-    // During the warning, unspool the map at the distances the cart actually
-    // travelled. These strips reverse the lane dashes without reversing input.
-    if(a && t<a.warn && !quietMotion){
-      const frac=t/a.warn,index=Math.round((a.tape.length-1)*(1-frac)),sample=a.tape[index];
-      const y=Math.round(anchor*(.39+.24*frac));
-      const far=Math.round(sample.road)+anchor;
-      const top=y-7,bottom=y+7;
-      if(!roadMemory)roadMemory=document.createElement('canvas');
-      if(roadMemory.width!==world.width || roadMemory.height!==14){
-        roadMemory.width=world.width;roadMemory.height=14;
+    const grip=gripPose(c,left,anchor);
+    snagPicture(g,c,signalFrame,grip,anchor);
+    if(c.crashReason==='erased'){
+      // The print makes contact first. Two beats later the hand removes
+      // the original from the frame, in full view, including the bad wheel.
+      const reach=eased(crashSeconds/.27),lift=eased((crashSeconds-.28)/.66);
+      const px=c.x-left,py=anchor;
+      grip.x+=(px+5-grip.x)*reach;grip.y+=(py-9-grip.y)*reach;
+      if(a && crashSeconds<.18){
+        const remain=1-crashSeconds/.18;
+        for(const h of c.playbackShapes(a,t)){
+          if(Math.abs(h.lead)>30)continue;
+          if(a.kind===0 || a.kind===2){
+            g.save();g.globalAlpha=remain;
+            g.drawImage(negativeCart(c,t),Math.round(h.x-left)-16,Math.round(anchor-h.lead)-20);
+            g.restore();
+          }else pictureFold(g,signalFrame,h.x-left,Math.round(anchor-h.lead),h.halfWidth,6*remain,t,1);
+        }
       }
-      const ctx=roadMemory.getContext('2d');
-      for(let row=Math.floor((far-bottom)/TILE);row<=Math.floor((far-top)/TILE);row++){
-        for(let col=Math.floor(left/TILE);col<=Math.floor((left+world.width-1)/TILE);col++)
-          ctx.drawImage(staticTile(g,c,col,row),col*TILE-left,far-(row+1)*TILE-top);
-      }
-      const weight=.82*Math.sin(Math.PI*frac);
-      g.save();g.globalAlpha=weight;
-      for(let r=0;r<14;r+=2){
-        const slip=Math.round(weight*(r<6?-9:5));
-        g.drawImage(roadMemory,0,r,world.width,2,slip,top+r,world.width,2);
-      }
-      g.restore();
+      grip.x-=lift*92;grip.y-=lift*(anchor+32);
+      grip.grip=.12+.88*eased((crashSeconds-.10)/.17);
+      grip.recoil=0;grip.tension=0;
+      const cx=px-92*lift,cy=py-(anchor+32)*lift;
+      g.save();g.translate(Math.round(cx),Math.round(cy));
+      g.scale(1-.35*lift,1-.18*lift);cart(g,0,0,c,c.turn-.46*lift,false);g.restore();
+      drawGrip(g,grip,signalFrame,c.elapsed+crashSeconds);
+      return;
     }
     if(!a){
       // Each registered sample momentarily leaves its wire handle in the
@@ -2656,7 +2693,7 @@ const Scene = (() => {
         g.drawImage(negativeCart(c,s.time),Math.round(s.x-left-16),Math.round(anchor+age*91-20));
         g.restore();
       }
-      return;
+      drawGrip(g,grip,signalFrame,c.elapsed);return;
     }
     const copies=a.kind<2?1:2;
     const echo=a.kind===0 || a.kind===2;
@@ -2675,9 +2712,12 @@ const Scene = (() => {
           ink(g,px+8,py,1,2,'#c67868');
         }
         g.restore();
-        const pose=c.replayPoint(a,p,!!pass),px=pose.x-left,py=anchor-pose.lead;
+        const pose=c.replayPoint(a,p,!!pass);
+        if(pass===1 && t<a.warn)continue;
+        const held=clock<a.warn;
+        const px=held?grip.x:pose.x-left,py=held?grip.y:anchor-pose.lead;
         const sprite=negativeCart(c,Math.max(0,2-clock));
-        const exposure=Math.min(1,clock/.55);
+        const exposure=Math.min(1,(pass===1?t-a.warn:clock)/.32);
         g.save();g.translate(Math.round(px),Math.round(py));g.rotate(pose.angle);
         if(!quietMotion){
           for(let k=3;k>=1;k--){
@@ -2723,6 +2763,7 @@ const Scene = (() => {
         }
       }
     }
+    drawGrip(g,grip,signalFrame,c.elapsed);
   }
   function draw(g,c,crashSeconds=0) {
     const width=g.canvas.width,height=g.canvas.height;
@@ -2886,34 +2927,18 @@ const Scene = (() => {
       bevel(g,x-1,y-lift-2,4,4,1,'#bc733c');ink(g,x,y-lift-2,2,1,'#e3aa61');
     }
     saucer(g,c,left,anchor,c.elapsed+crashSeconds,false);
-    if(c.ufo?.departure>.16){
-      // The departing ship is still in frame when the road begins folding.
-      // Both sides of the handoff use the same scale and point in the world.
-      if(!signalFrame)signalFrame=document.createElement('canvas');
-      if(signalFrame.width!==width || signalFrame.height!==height){
-        signalFrame.width=width;signalFrame.height=height;
-      }
-      const ctx=signalFrame.getContext('2d');ctx.drawImage(g.canvas,0,0);
-      const q=eased((c.ufo.departure-.16)/.84);
-      masterPicture(g,c,signalFrame,left,anchor,c.x-left,.62*q,Math.sin(Math.PI*q));
+    if(c.ufo?.departure>.08){
+      const grip=gripPose(c,left,anchor);
+      snagPicture(g,c,g.canvas,grip,anchor);drawGrip(g,grip,g.canvas,c.elapsed);
     }
-    if(c.creature)drawPlayback(g,c,left,anchor);
-    if(c.crashReason==='erased'){
-      const cut=eased(crashSeconds/.75);
-      if(!erasedCart){erasedCart=document.createElement('canvas');erasedCart.width=40;erasedCart.height=48;}
-      const cg=erasedCart.getContext('2d');cg.clearRect(0,0,40,48);cart(cg,20,24,c,angle,false);
-      for(let y=0;cut<1 && y<48;y+=3){
-        const shift=(hash(y,9)%51-25)*cut;
-        g.save();g.globalAlpha=1-cut;
-        g.drawImage(erasedCart,0,y,40,3,Math.round(c.x-left-20+shift),anchor-24+y,40,3);g.restore();
-      }
-    }else if(c.crashReason==='abducted'){
+    if(c.creature)drawPlayback(g,c,left,anchor,crashSeconds);
+    if(c.crashReason==='abducted'){
       const lift=eased(crashSeconds/1.1);
       if(lift<1) {
         g.save();g.translate(c.x-left+(c.ufo.x-c.x)*lift,anchor-c.ufo.lead*lift);
         g.scale(1-.9*lift,1-.9*lift);cart(g,0,0,c,angle+lift*.65,false);g.restore();
       }
-    } else cart(g,c.x-left+dx,anchor+dy,c,angle,broken);
+    } else if(c.crashReason!=='erased')cart(g,c.x-left+dx,anchor+dy,c,angle,broken);
     drawDebris(g,c.debris,left,far,c.elapsed+crashSeconds,true);
     if(broken) tornCaster(g,c.x-left,anchor,c,crashSeconds,motion);
     if(c.air) airLight(g,c.air,left,anchor,c.elapsed+crashSeconds);
