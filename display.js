@@ -102,7 +102,7 @@ const PixelDisplay = (() => {
     print('ONE',firstX,y,bone,topSize,true,.29);
     print('BAD',firstX+measure('ONE ',topSize,true)+topSize,y,red,topSize,true,.29);
     centered('WHEEL',y+8*topSize,bone,lowerSize,true,.29);
-    centered('TAP TO START',y+height+14,bone,1,false,0);
+    centered(touch.matches?'TAP TO START':'PRESS SPACE TO START',y+height+14,bone,1,false,0);
     if(challenge) centered('BEAT '+challenge.target+' PTS',y+height+29,'#ffd36b',1);
     target('start',0,0,w,h);
     const hit=Math.max(23,Math.ceil(44/scaleX));
@@ -188,6 +188,15 @@ const PixelDisplay = (() => {
     letters(caption,0,1,ink,1,false,0);
     letters(caption,0,0,bone,1,false,0);
     g.restore();
+    const tape=course.creature?.attack;
+    if(tape && course.creature.clock<tape.warn && !reduced.matches){
+      const p=course.creature.clock/tape.warn;
+      const sample=tape.tape[Math.round((tape.tape.length-1)*(1-p))];
+      g.save();g.globalAlpha=.48*Math.sin(Math.PI*p);
+      g.beginPath();g.rect(scoreX-4,y+4,measure(str,size,true)+13,5);g.clip();
+      letters(String(sample.score).padStart(3,'0'),scoreX-7,y+1,silver,size,true,.40);
+      g.restore();
+    }
     print(str,scoreX,y,red,size,true,.40);
     if(mode==='run' && course.lastBonus) {
       const left=1-(course.elapsed-course.lastBonus.time)/5;
@@ -222,7 +231,7 @@ const PixelDisplay = (() => {
     const pitch=Math.max(20,Math.ceil(44/scaleY));
     const actionY=h-safe.bottom-pitch*2-3;
     const y=Math.max(safe.top+2,Math.min(Math.round(h*.26),actionY-size*7-55));
-    centered(course.crashReason==='abducted'?'TAKEN':course.runoff?'OFF ROAD':course.impact?.vehicle?.unit?'STOPPED':'WRECKED',y,bone,size,true,.35);
+    centered(course.crashReason==='erased'?'ERASED':course.crashReason==='abducted'?'TAKEN':course.runoff?'OFF ROAD':course.impact?.vehicle?.unit?'STOPPED':'WRECKED',y,bone,size,true,.35);
     centered(course.score+' PTS',y+size*7+10,red,2,true,.37);
     const record=course.practice?'PRACTICE':newRecord?'NEW BEST':'BEST '+best;
     centered(record,y+size*7+29,newRecord?'#ffd36b':silver,1);

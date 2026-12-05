@@ -16,6 +16,8 @@ At 5,000 metres the expressway narrows into a downtown boulevard at night. The O
 
 Dry Lake Road begins at 8,000 metres. The federal units peel off as you leave town. Watch for tumbleweeds crossing the pavement as the highway skirts the salt flat. At 10,000 metres a UFO starts its approach. When its light settles, steer clear before the beam comes down. Route milestones use distance travelled and exclude bonus points.
 
+At 10,800 metres the saucer leaves and the game starts recording your steering. A dark copy of your cart runs the recorded line backwards. Later attacks roll strips of the road toward you, mirror your route and send staggered waves with different openings. Watch the broken wheel tracks and the edges of the rolling picture. The score keeps climbing for as long as you survive.
+
 The sidewalks on Main Street, Millhaven and Port Alder are rideable. Rolling onto grass brings the cart to a stop and ends the run. Streetlight and signal posts can stop the cart. Cyclists along the curb and in the road can be knocked down by moving traffic, including police. A startled driver may steer wide or hit another vehicle. Cruisers can dodge wrecks, brake behind them or crash when caught too close.
 
 ## Controls

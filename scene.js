@@ -1087,16 +1087,6 @@ const Scene = (() => {
       ink(g,roomX+2,roomY+1,28,13,'#807c78');ink(g,roomX+4,roomY+14,7,5,'#393e46');
       ink(g,roomX+18,roomY+18,2,12,'#86817d');ink(g,roomX+19,roomY+29,9,2,'#636465');
     }
-    if(kind===3 && w>105 && h>78){
-      // An older block keeps its rooftop tank over the brick stair core.
-      const tx=x+Math.floor(w*.63),ty=y+25;
-      for(const leg of [-8,7])ink(g,tx+leg,ty+13,2,8,'#333c46');
-      trace(g,tx-7,ty+14,tx+7,ty+20,'#7e7770');
-      bevel(g,tx-12,ty,25,16,3,'#705f57');
-      for(let j=-9;j<11;j+=3)ink(g,tx+j,ty+1,1,13,j<3?'#897568':'#5e5551');
-      for(const yy of [4,11])ink(g,tx-11,ty+yy,23,1,'#454b50');
-      for(let row=0;row<6;row++)ink(g,tx-2-row*2,ty-5+row,5+4*row,1,row<3?'#99918a':'#807d7c');
-    }
     const front=y+h-26;
     ink(g,x,front-3,w,2,kind===1?'#969093':'#827d7d');
     ink(g,x+1,front-1,w-2,2,'#272f3b');
@@ -1229,7 +1219,7 @@ const Scene = (() => {
   const lowBuildings=new WeakMap();
   function lowBuilding(p){
     if(lowBuildings.has(p))return lowBuildings.get(p);
-    const w=p.right-p.left,h=p.far-p.near,style=p.style||(p.far>Course.desertStart-1100?'loading':'block');
+    const w=p.right-p.left,h=p.far-p.near,style=p.style||(p.freight?'loading':'block');
     const depth={market:29,shop:21,counter:17,warehouse:27,depot:22,freight:21,boathouse:18,shelter:11,loading:27,block:34}[style];
     const z=depth+(style==='block'?(p.seed%3)*8:0);
     function surface(width,height){
@@ -1301,7 +1291,7 @@ const Scene = (() => {
     // can be seen; the back of a block never draws through its roof.
     const parcels=(c.buildings||[]).filter(p=>(!p.route || p.route===c.route) && p.far>far-height-45 && p.near<far+45 && p.left<left+width+4 && p.right>left-4);
     if(far>=c.cityStart && far-height<c.desertStart){
-      for(const p of c.cityParcels(far-height-220,far+110))if(!p.depth && p.left<left+width+2 && p.right>left-2)parcels.push(p);
+      for(const p of c.cityParcels(far-height-220,far+110))if(p.left<left+width+2 && p.right>left-2)parcels.push(p);
     }
     if(!parcels.length)return;
     const depth=p=>Math.hypot(Math.max(p.left-groundX,0,groundX-p.right),Math.max(p.near-groundY,0,groundY-p.far));
@@ -1311,7 +1301,7 @@ const Scene = (() => {
         const scale=eye/(eye-z);
         return [cx+(x-left-cx)*scale,cy+(far-y-cy)*scale];
       };
-      for(const tier of (p.rise>.15?towerModel(p):lowBuilding(p))){
+      for(const tier of (!p.depth && !p.freight && p.rise>.15?towerModel(p):lowBuilding(p))){
         const a=p.left+tier.inset,b=p.right-tier.inset,n=p.far-tier.inset,s=p.near+tier.inset;
         const [x0,y0]=project(a,n,tier.low),[x1,y1]=project(b,s,tier.low);
         const [x2,y2]=project(a,n,tier.high),[x3,y3]=project(b,s,tier.high);
@@ -1345,10 +1335,19 @@ const Scene = (() => {
     // continuous all the way out to the edge of the camera.
     for(const p of c.cityParcels(t.near-12,t.far+12)){
       const x=p.left,w=p.right-x,roofY=p.far,height=roofY-p.near;
-      if(roofY<t.near-12 || p.near>t.far+12 || x-20>=t.left+TILE || x+w+20<t.left)continue;
-      const {side,depth,seed:n}=p;
-      if(!depth)ink(g,x,t.far-roofY,w,height,'#343c45');
-      else cityFront(g,x,t.far-roofY,w,height,p.kind,n%893+depth);
+      if(roofY<t.near-12 || p.near>t.far+12)continue;
+      if(!p.depth && p.freight){
+        const r=c.roads(p.near),edge=p.side<0?r[0].left:r[1].right;
+        const face=p.side<0?p.right:p.left,lo=Math.min(edge,face),span=Math.abs(face-edge);
+        ink(g,lo,t.far-p.far,span,height,'#626469');
+        ink(g,lo,t.far-p.near-6,span,2,'#777772');
+        // Rubbed tire arcs lead from the dropped curb into the loading yard.
+        for(const offset of [0,9])for(let j=0;j<22;j++){
+          const a=j/21*Math.PI*.5;
+          ink(g,face-p.side*(13+offset)*Math.sin(a),t.far-p.near-16-(13+offset)*(1-Math.cos(a)),2,1,'#565b60');
+        }
+      }
+      ink(g,x,t.far-roofY,w,height,'#343c45');
     }
   }
 
@@ -1417,20 +1416,41 @@ const Scene = (() => {
       bevel(g,hub[0]-2,hub[1]-2,5,4,1,'#716d63');ink(g,hub[0]-1,hub[1]-2,2,1,'#d8c5a7');
     }
   }
-  function sandstone(g,x,y,n){
-    const span=24+n%26,depth=11+(n>>>4)%11;
-    // A fractured cap over a softer, undercut face. The two ends erode
-    // independently instead of forming a stack of concentric shelves.
-    for(let row=0;row<depth;row++){
-      const u=row/depth;
-      const l=Math.round((u<.27?(.27-u)*33:u*9)+3*Math.sin(u*7+(n%7)));
-      const r=Math.round(span-5*Math.cos(u*5)-u*11);
-      const color=u<.23?'#c3a68c':u<.4?'#b2947c':u<.57?'#9c806e':u<.64?'#b09278':'#927969';
-      ink(g,x+l+4,y+row+3,r-l,1,'#a28b75');ink(g,x+l,y+row,r-l,1,color);
-      ink(g,x+r-3,y+row,3,1,u<.4?'#a48a74':'#836e62');
-      if(u>.31 && u<.85)ink(g,x+span*.45+u*4,y+row,1,1,'#856e60');
+  function sandstoneLedges(g,c,left,far,width,height){
+    const cx=width*.5,cy=height*.53+95;
+    const first=Math.max(0,Math.floor((far-height-c.desertStart-620)/450));
+    for(let k=first;k<=Math.ceil((far-c.desertStart-460)/450);k++){
+      const n=hash(k,83),wy=c.desertStart+540+k*450,east=k%3!==1;
+      const wx=east?7+n%19:-322-n%22;
+      if(k===5 || k===16 || n%3===0 || east && wx+35>lakeShore(wy))continue;
+      const x=wx-left,y=far-wy;
+      if(x>width+50 || x< -80)continue;
+      const w=23+n%22,h=10+(n>>>4)%9,z=6+(n>>>9)%8;
+      const outline=[[.03,.28],[.28,-.06],[.67,.02],[.93,.16],[1,.54],[.68,.89],[.34,1],[0,.79]];
+      function ring(scale,elevation,offset){
+        return outline.map(([u,v],i)=>{
+          const lift=elevation*(.86+.15*v+.09*Math.sin(i+n%8)),perspective=345/(345-lift);
+          return [Math.round(cx+(x+w*(.5+scale*(u-.5))+offset-cx)*perspective),
+            Math.round(cy+(y+h*(.5+scale*(v-.5))+offset*.46-cy)*perspective)];
+        });
+      }
+      function plane(points,color){
+        g.fillStyle=color;g.beginPath();g.moveTo(...points[0]);for(let i=1;i<points.length;i++)g.lineTo(...points[i]);g.closePath();g.fill();
+      }
+      const base=ring(1.05,0,0),seam=ring(.90,z*.58,0),cap=ring(.94,z,0);
+      plane(ring(1.02,0,3),'#9e8975');plane(base,'#92806f');
+      const faces=base.map((p,i)=>({i,d:Math.hypot((p[0]+base[(i+1)%8][0])*.5-cx,(p[1]+base[(i+1)%8][1])*.5-cy)}));
+      for(const {i} of faces.sort((a,b)=>b.d-a.d)){
+        const j=(i+1)%8,tone=i%3;
+        plane([base[i],base[j],seam[j],seam[i]],['#9c826f','#8e786b','#a58b75'][tone]);
+        plane([seam[i],seam[j],cap[j],cap[i]],['#b49880','#9e8372','#ac8e78'][tone]);
+        trace(g,...seam[i],...seam[j],'#8e786c');
+      }
+      plane(cap,'#bda48a');
+      const cleft=[Math.round((cap[2][0]+cap[6][0])*.5),Math.round((cap[2][1]+cap[6][1])*.5)];
+      plane([cap[0],cap[1],cap[2],cleft,cap[7]],'#c6ad92');
+      trace(g,...cap[2],...cleft,'#a78f7c');trace(g,...cap[5],...cap[6],'#cbb298');
     }
-    roadsideStone(g,x+span-2,y+depth-2,n>>>4);
   }
   function lakeShore(y){
     const approach=eased((y-Course.desertStart-6900)/5600);
@@ -1495,7 +1515,7 @@ const Scene = (() => {
     for(let py=0;py<limit;py++){
       const y=t.far-py,r=c.roads(y),l=Math.round(r[0].left),right=Math.round(r[1].right);
       const dusk=Math.round(24*eased((y-c.cityStart)/500))/24;
-      const sand=Math.round(24*eased((y-c.desertStart+380)/1300))/24;
+      const sand=Math.round(32*eased((y-c.desertStart+2500)/4250))/32;
       const ground=mix(mix('#687667','#494751',dusk),'#ad987f',sand);
       const deck=mix(mix(c.route==='river'?'#414e57':'#49474b','#303946',dusk),'#4f4c50',sand);
       const sidewalk=mix('#707379','#9a8876',sand),near=c.cityJunction(y);
@@ -1505,6 +1525,28 @@ const Scene = (() => {
       if(sand>0){
         desertFloor(g,t,py,y,t.left,l-wide,ground,sand);
         desertFloor(g,t,py,y,right+wide,t.left+TILE,ground,sand);
+      }
+      // At the end of the curb network the storm drain discharges into a
+      // gravel wash. Its two mouths line up across the road embankment.
+      const mouth=c.desertStart-200,dist=y-mouth;
+      if(Math.abs(dist)<200){
+        for(const side of [-1,1]){
+          const edge=side<0?l-wide:right+wide;
+          const start=Math.max(t.left,side<0?t.left:edge),end=Math.min(t.left+TILE,side<0?edge:t.left+TILE);
+          for(let x=Math.floor(start/2)*2;x<end;x+=2){
+            const span=(x-edge)*side;
+            const bed=dist-(x-edge)*.27-6*Math.sin(span/42)*Math.min(1,span/50);
+            if(Math.abs(bed)>8+Math.min(8,span*.045))continue;
+            const grit=hash(Math.floor(x/3),Math.floor(y/2));
+            const px=Math.max(start,x);
+            ink(g,px,py,Math.min(end,x+2)-px,1,Math.abs(bed)<5?'#807e74':bed<0?'#838076':grit%4?'#999688':'#a6a293');
+          }
+          if(Math.abs(dist)<12){
+            const x=side<0?edge-5:edge;
+            ink(g,x,py,5,1,Math.abs(dist)>8?'#9e9e91':'#6b726c');
+            if(Math.abs(dist)<6)ink(g,side<0?x:x+3,py,2,1,'#444f50');
+          }
+        }
       }
       ink(g,l-wide,py,right-l+2*wide,1,sidewalk);
       if(junction)ink(g,t.left,py,TILE,1,deck);
@@ -1553,13 +1595,8 @@ const Scene = (() => {
       const wy=k*172+38,n=hash(k,31);
       if(wy<c.cityStart+370 || Math.abs(wy-c.cityJunction(wy))<90)continue;
       const r=c.roads(wy),edge=n%2?r[1].right:r[0].left,side=n%2?1:-1;
-      if(wy<c.desertStart-210){
+      if(wy<c.desertStart-1400){
         grate(g,edge-side*3-2,sy(wy),4,9);
-        if(k%4===0){
-          const x=n%2?-60:-199;
-          bevel(g,x,sy(wy)+23,8,6,2,'#2b333b');
-          ink(g,x+2,sy(wy)+23,4,1,'#60666a');ink(g,x+2,sy(wy)+25,4,1,'#424d53');
-        }
       } else if(k%3===1) {
         const x=n%2?-80:-191;
         trace(g,x,sy(wy),x+3,sy(wy)+6,'#45464a');
@@ -1611,7 +1648,7 @@ const Scene = (() => {
       if(wy<t.near-90||wy>t.far+90)continue;
       const east=k%3!==1,x=east?7+(n%19):-322-(n%22);
       if(k===5 || k===16 || east && x+35>lakeShore(wy))continue;
-      if(n%3!==0)sandstone(g,x,sy(wy),n);
+      if(n%3!==0)roadsideStone(g,x+22+n%22,sy(wy)+11,n>>>4);
       else {yucca(g,x+7,sy(wy),n);yucca(g,x+21,sy(wy)+9,n>>>3);}
     }
     g.restore();
@@ -2358,6 +2395,7 @@ const Scene = (() => {
           const scale=.35+.65*entry;
           g.fillStyle='rgba(38,33,37,.045)';g.beginPath();g.ellipse(x+17,y+59,(34-i*2)*scale,(13-i)*scale,.10,0,Math.PI*2);g.fill();
       }
+      if(u.departure>0 || u.recovering || entry<1){g.restore();return;}
       if(!beamFoot){
         beamFoot=document.createElement('canvas');beamFoot.width=54;beamFoot.height=32;
         const ctx=beamFoot.getContext('2d');ctx.scale(27,16);
@@ -2399,11 +2437,292 @@ const Scene = (() => {
       g.translate(x,y);
       g.scale(.35+.65*entry,.35+.65*entry);
       g.rotate(Math.max(-.105,Math.min(.105,(u.aim-u.x)*.0024)));
-      g.drawImage(hullSprite,-35,-20);
+      if(u.departure>0 && !quietMotion){
+        for(let row=0;row<38;row+=2){
+          const shear=Math.round(20*u.departure*Math.sin(row*.39+u.departure*13));
+          g.drawImage(hullSprite,0,row,71,2,-35+shear,row-20,71,2);
+        }
+      }else g.drawImage(hullSprite,-35,-20);
       if(u.locked)ink(g,-4,13,8,1,u.beam?'#c2d4be':'#b8ac8f');
       if(u.beam)ink(g,-2,14,4,1,'#e1e5cc');
     }
     g.restore();
+  }
+  let erasedCart,signalFrame,roadMemory;
+  const takeoverGrades=new WeakMap();
+  const negatives=new Map();
+  const quietMotion=typeof matchMedia==='function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // Develop the cart's original wirework as a negative. The bright handle
+  // and front swivel still register at exactly their positions on the cart.
+  function negativeCart(c,phase){
+    const key=Math.floor(phase*8)%8;
+    if(negatives.has(key))return negatives.get(key);
+    const tile=document.createElement('canvas');tile.width=32;tile.height=40;
+    const ctx=tile.getContext('2d',{willReadFrequently:true});
+    cart(ctx,16,20,{...c,state:'run',elapsed:key/8,turn:0,impact:null,spilledOrange:{}},0);
+    const pixels=ctx.getImageData(0,0,32,40),v=pixels.data;
+    for(let i=0;i<v.length;i+=4){
+      if(!v[i+3])continue;
+      const handle=v[i]>v[i+2]*1.6;
+      const col=handle?[244,107,85]:v[i+1]>179?[197,229,218]:
+        v[i+1]>137?[69,113,121]:v[i+1]>80?[20,39,48]:[7,14,22];
+      v[i]=col[0];v[i+1]=col[1];v[i+2]=col[2];
+    }
+    ctx.putImageData(pixels,0,0);negatives.set(key,tile);return tile;
+  }
+
+  function pictureFold(g,source,x,y,radius,height,t,side){
+    // Vertical hold fails in groups of scan lines. Road and traffic keep
+    // their native pixel scale on both sides of each horizontal splice.
+    const h=Math.ceil(height),w=Math.round(radius*2);
+    if(w<2 || h<1)return;
+    const l=Math.round(x-radius);
+    for(let row=-h;row<=h;row++){
+      const v=1-Math.abs(row)/(h+1),bank=Math.floor((row+h)/3);
+      const slip=Math.round((quietMotion?4:14)*side*v*(.6+.4*Math.sin(bank*1.7+t*4)));
+      const sy=Math.max(0,Math.min(source.height-1,Math.round(y-row*3+bank%2*11)));
+      const offset=Math.min(w/6,Math.round((1-v)*7));
+      g.drawImage(source,l+slip+offset,sy,w-2*offset,1,l+offset,y+row,w-2*offset,1);
+      ink(g,l+offset,y+row,w-2*offset,1,row===0?'#060a12':row%3===0?'rgba(7,15,23,.53)':'rgba(42,60,68,.21)');
+    }
+  }
+
+  // The master image is folded like a strip of film. The vanishing point is
+  // a hole in the road's own pixels. Both exposures run into it.
+  function masterPicture(g,c,source,left,anchor,focus,strength,pulse){
+    if(strength<=0)return;
+    const width=source.width,height=source.height,t=c.elapsed;
+    const centre=-134-left;
+    const depth=Math.round(Math.min(anchor*.56,108)*strength);
+    if(depth<2)return;
+    const root=Math.round(centre+(focus-centre)*.38);
+    const horizon=Math.round(anchor*.31);
+    const lip=horizon+Math.round(depth*.33);
+    const base=lip-depth;
+    const throat=base+Math.round(depth*.66);
+    const roll=quietMotion?0:Math.sin(t*1.8)*2;
+    const bend=(y)=>root+roll+Math.sin((y-throat)*.035+t*.86)*2;
+    const roadLeft=-248-left,roadRight=-20-left;
+    const age=c.creature?.age??0;
+    const entrance=c.creature?.age!=null ? .60+.40*eased(age/1.30) : .60*eased(((c.ufo?.departure||0)-.16)/.84);
+    const wave=Math.round(-20+(height+40)*entrance);
+    let grade=takeoverGrades.get(g);
+    if(!grade || grade.height!==height){
+      const tint=g.createLinearGradient(0,0,0,height);
+      tint.addColorStop(0,'#8988a3');tint.addColorStop(.55,'#aca8b0');tint.addColorStop(1,'#cebec1');
+      grade={height,tint};takeoverGrades.set(g,grade);
+    }
+    const shoulder=18+22*pulse;
+    g.save();
+    // A misregistered field across the monitor is the first warning. Keep
+    // the live cart and its near traffic below the fold, fully steerable.
+    g.globalCompositeOperation='multiply';g.fillStyle=grade.tint;g.globalAlpha=strength;
+    g.fillRect(0,0,width,wave);g.globalAlpha=1;g.globalCompositeOperation='source-over';
+    if(wave>0 && wave<height && !quietMotion){
+      for(let i=0;i<6;i++){
+        const y=wave-12+i*3;
+        const kick=Math.round(Math.sin(i*.83)*strength*(14-i));
+        g.drawImage(source,0,y-2,width,2,kick,y,width,2);
+      }
+      ink(g,0,wave-2,width,1,'rgba(188,154,144,.30)');
+    }
+    for(let y=Math.max(0,base);y<=lip;y++){
+      const near=y>throat;
+      const z=near?(y-throat)/Math.max(1,lip-throat):(throat-y)/Math.max(1,throat-base);
+      // Lane edges peel from the two shoulders. At the crease, the picture
+      // doubles back on itself and the compressed road disappears into ink.
+      const scale=.075+.925*z*z;
+      const axis=bend(y),lean=(1-z)*(pulse*6+roll);
+      const edge=Math.round(axis+(roadLeft-shoulder-axis)*scale*strength+lean);
+      const end=Math.round(axis+(roadRight+shoulder-axis)*scale*strength+lean);
+      const w=Math.max(1,end-edge);
+      const srcY=Math.max(0,Math.min(height-1,Math.round(anchor+(near?-1:1)*(1-z)*83-z*anchor*.72)));
+      g.drawImage(source,roadLeft-shoulder,srcY,roadRight-roadLeft+shoulder*2,1,edge,y,w,1);
+      const shade=near?.25+.54*(1-z):.41+.50*(1-z);
+      g.fillStyle='rgba(3,8,17,'+shade.toFixed(2)+')';g.fillRect(edge,y,w,1);
+      // Torn channels separate along the receding yellow centre stripe.
+      const lane=Math.round(edge+w*.50);
+      if(z>.17 && z<.96){
+        const dash=Math.floor((1/(.08+z)+t*.75)*4)%7;
+        ink(g,lane-1,y,1,1,near?'#b59172':'#88766e');
+        if(dash<3)ink(g,lane+1,y,1,1,near?'#688e95':'#475f6e');
+      }
+      if(z>.1){
+        ink(g,edge,y,1+Math.floor(z),1,near?'#839598':'#475c68');
+        ink(g,end-1,y,1,1,near?'#a87860':'#5f5856');
+      }
+      // Slivers of the uncompressed scene repeat outside the fold like torn
+      // emulsion. Broad asymmetrical shoulders give the void a silhouette.
+      const taper=Math.sin(Math.PI*z),reach=Math.round(taper*(near?8:18)*strength);
+      if(reach>1){
+        g.drawImage(source,roadLeft,srcY,reach*2,1,edge-reach,y,reach,1);
+        g.drawImage(source,roadRight-reach,srcY,reach,1,end,y,reach,1);
+      }
+    }
+    // Build the missing frame from hard, interlocking pixel silhouettes.
+    // The crown is a cut in the raster. A strip of the current view remains
+    // attached to either edge as the two sides slowly rotate open.
+    const size=strength*(1+pulse*.12),cx=bend(throat),cy=throat;
+    g.translate(Math.round(cx),Math.round(cy));g.scale(size,size);
+    const contour=[[-47,-26],[-29,-23],[-20,-17],[-13,-19],[-9,-30],[0,-35],[10,-30],
+      [13,-16],[22,-20],[32,-28],[57,-35],[44,-23],[29,-9],[21,-4],[14,0],[9,11],[2,17],
+      [-4,11],[-7,3],[-18,-1],[-31,-12],[-55,-17]];
+    const hand=(side)=>Math.sin(t*1.65+side*.6)*2.8+pulse*(side<0?9:6);
+    function vertex(x,y){
+      const reach=Math.max(0,(Math.abs(x)-12)/40),side=Math.sign(x);
+      return [x+side*reach*pulse*9,y+reach*hand(side)];
+    }
+    g.beginPath();for(const [i,[x,y]] of contour.entries()){
+      const [px,py]=vertex(x,y);if(i)g.lineTo(px,py);else g.moveTo(px,py);
+    }
+    g.closePath();g.fillStyle='#080d16';g.fill();g.save();g.clip();
+    for(let row=-33;row<=15;row++){
+      const z=(row+33)/48;
+      const srcY=Math.max(0,Math.min(height-1,Math.round(anchor-100+z*140)));
+      const displace=quietMotion?0:Math.round(Math.sin(row*.19+t*1.6)*2);
+      g.globalAlpha=row%5===0?.40:.17;
+      g.drawImage(source,roadLeft,srcY,228,1,-77+z*38+displace,row,67-z*52,1);
+      g.drawImage(source,roadLeft,srcY,228,1,8+z*1.5+displace,row,56-z*47,1);
+    }
+    g.restore();
+    const edgeLine=(x,y,ex,ey,color)=>trace(g,...vertex(x,y),...vertex(ex,ey),color);
+    edgeLine(-47,-26,-29,-23,'#8a9892');edgeLine(-29,-23,-20,-17,'#63737d');
+    edgeLine(10,-30,13,-17,'#896961');edgeLine(32,-28,55,-34,'#ce9577');
+    for(const side of [-1,1]){
+      for(let j=0;j<4;j++){
+        const x=side*(18+j*6),y=-7-j*3;
+        edgeLine(x,y,x+side*(5+j),y-3-j,'#3e4a56');
+      }
+    }
+    trace(g,-9,-28,-2,-33,'#577279');
+    // A few road-paint pixels survive in the centre like a stuck cursor.
+    ink(g,-5,-11,10,1,'#4e737a');ink(g,1,-11,3,1,'#ccd0ab');
+    g.restore();
+    // On acquisition the frame buckles once on a rolling diagonal. Every
+    // shard comes from the real scene, including any car on that scan line.
+    if(pulse>.04 && !quietMotion){
+      for(let k=0;k<6;k++){
+        const y=Math.round(lip+6+k*4),shift=Math.round(pulse*(k%2?1:-1)*(17-k*2));
+        g.drawImage(source,0,y,width,2,shift,y,width,2);
+      }
+    }
+  }
+  function drawPlayback(g,c,left,anchor){
+    const b=c.creature;if(!b)return;
+    const a=b.attack,t=b.clock,world=g.canvas;
+    if(!signalFrame)signalFrame=document.createElement('canvas');
+    if(signalFrame.width!==world.width || signalFrame.height!==world.height){
+      signalFrame.width=world.width;signalFrame.height=world.height;
+    }
+    const saved=signalFrame.getContext('2d');
+    saved.drawImage(world,0,0);
+    cart(saved,c.x-left,anchor,c,c.turn,false);
+    const focus=(a?a.tape.at(-1).x:b.samples.at(-1)?.x??c.x)-left;
+    const born=.62+.38*eased(b.age/.84);
+    const hit=a?Math.max(0,1-Math.abs(t-a.warn)/.38):Math.sin(Math.PI*Math.min(1,b.age/1.15));
+    masterPicture(g,c,signalFrame,left,anchor,focus,born,hit);
+    // During the warning, unspool the map at the distances the cart actually
+    // travelled. These strips reverse the lane dashes without reversing input.
+    if(a && t<a.warn && !quietMotion){
+      const frac=t/a.warn,index=Math.round((a.tape.length-1)*(1-frac)),sample=a.tape[index];
+      const y=Math.round(anchor*(.39+.24*frac));
+      const far=Math.round(sample.road)+anchor;
+      const top=y-7,bottom=y+7;
+      if(!roadMemory)roadMemory=document.createElement('canvas');
+      if(roadMemory.width!==world.width || roadMemory.height!==14){
+        roadMemory.width=world.width;roadMemory.height=14;
+      }
+      const ctx=roadMemory.getContext('2d');
+      for(let row=Math.floor((far-bottom)/TILE);row<=Math.floor((far-top)/TILE);row++){
+        for(let col=Math.floor(left/TILE);col<=Math.floor((left+world.width-1)/TILE);col++)
+          ctx.drawImage(staticTile(g,c,col,row),col*TILE-left,far-(row+1)*TILE-top);
+      }
+      const weight=.82*Math.sin(Math.PI*frac);
+      g.save();g.globalAlpha=weight;
+      for(let r=0;r<14;r+=2){
+        const slip=Math.round(weight*(r<6?-9:5));
+        g.drawImage(roadMemory,0,r,world.width,2,slip,top+r,world.width,2);
+      }
+      g.restore();
+    }
+    if(!a){
+      // Each registered sample momentarily leaves its wire handle in the
+      // picture. The traces follow the player's actual steering history.
+      for(let i=0;i<b.samples.length;i+=3){
+        const s=b.samples[i],age=t-s.time;
+        if(age>.65)continue;
+        g.save();g.globalAlpha=.40*(1-age/.65);
+        g.drawImage(negativeCart(c,s.time),Math.round(s.x-left-16),Math.round(anchor+age*91-20));
+        g.restore();
+      }
+      return;
+    }
+    const copies=a.kind<2?1:2;
+    const echo=a.kind===0 || a.kind===2;
+    for(let pass=0;pass<copies;pass++){
+      const clock=t-pass*a.delay;
+      if(clock<0 || clock>a.warn+a.travel)continue;
+      const p=Math.max(0,(clock-a.warn)/a.travel);
+      if(echo){
+        // A pair of broken exposure tracks delineates the stolen trajectory.
+        // The moving print consumes the track as it plays it backwards.
+        g.save();g.globalAlpha=.46*Math.min(1,clock/.22);
+        for(let i=0;i<=47;i++){
+          const u=i/47;if(u<p || i%4===3)continue;
+          const pose=c.replayPoint(a,u,!!pass),px=Math.round(pose.x-left),py=Math.round(anchor-pose.lead);
+          ink(g,px-8,py,1,3,pass?'#df8b75':'#a7cbca');
+          ink(g,px+8,py,1,2,'#c67868');
+        }
+        g.restore();
+        const pose=c.replayPoint(a,p,!!pass),px=pose.x-left,py=anchor-pose.lead;
+        const sprite=negativeCart(c,Math.max(0,2-clock));
+        const exposure=Math.min(1,clock/.55);
+        g.save();g.translate(Math.round(px),Math.round(py));g.rotate(pose.angle);
+        if(!quietMotion){
+          for(let k=3;k>=1;k--){
+            g.globalAlpha=.09+(3-k)*.08;
+            g.drawImage(sprite,-16+(k%2?1:-1),-20-k*(4+2*p));
+          }
+        }
+        g.globalAlpha=exposure;
+        for(let row=0;row<40;row+=2){
+          const wobble=(1-exposure)*12+(!quietMotion?.85:0);
+          const shift=Math.round(wobble*Math.sin(row*.68-clock*10));
+          g.drawImage(sprite,0,row,32,2,-16+shift,row-20,32,2);
+        }
+        g.restore();
+      }else{
+        const py=anchor-(146-234*p);
+        const open=Math.min(1,clock/.52);
+        for(const [lo,hi] of a.cuts[pass]){
+          const l=lo-left,r=hi-left,mid=(l+r)/2;
+          if(clock<a.warn){
+            // The endpoints show which part of the picture is about to roll.
+            g.save();g.globalAlpha=.75*open;
+            for(const edge of [l,r]){
+              ink(g,edge,py-5,1,11,'#c8cfb3');
+              for(let k=1;k<=13;k++)ink(g,edge,py+7+k*9,1,3,'#98b7ad');
+            }
+            g.restore();
+          }
+          // A displaced field of road pixels catches the cars in its path.
+          const x=Math.round(l),wid=Math.max(1,Math.round(r-l));
+          const y=Math.round(py);
+          g.save();
+          if(!quietMotion && clock>a.warn){
+            for(let k=1;k<=4;k++){
+              g.globalAlpha=.34*(1-k/5);
+              g.drawImage(signalFrame,x,y-6-k*3,wid,3,x+(k%2?2:-2)*k,y-5-k*4,wid,4);
+            }
+          }
+          g.restore();
+          pictureFold(g,signalFrame,mid,py,wid/2,open*(clock<a.warn?3+clock*3:7),c.elapsed,pass?-1:1);
+          // The continuous edge marks the entire damaging span, right to its tips.
+          ink(g,l,py+1,wid,1,clock<a.warn?'#925e56':'#e5826d');
+        }
+      }
+    }
   }
   function draw(g,c,crashSeconds=0) {
     const width=g.canvas.width,height=g.canvas.height;
@@ -2428,7 +2747,10 @@ const Scene = (() => {
       }
     }
 
-    if(far>c.desertStart)windPumps(g,c,left,far,width,height,c.elapsed+crashSeconds);
+    if(far>c.desertStart){
+      sandstoneLedges(g,c,left,far,width,height);
+      windPumps(g,c,left,far,width,height,c.elapsed+crashSeconds);
+    }
     const sunset=eased((c.distance-(c.cityStart-13300))/8000)*(1-eased((c.distance-(c.cityStart-6100))/6300));
     const night=eased((c.distance-(c.cityStart-8200))/9300)*(1-eased((c.distance-c.desertStart+300)/6100));
     if(sunset>0 || night>0){
@@ -2564,7 +2886,28 @@ const Scene = (() => {
       bevel(g,x-1,y-lift-2,4,4,1,'#bc733c');ink(g,x,y-lift-2,2,1,'#e3aa61');
     }
     saucer(g,c,left,anchor,c.elapsed+crashSeconds,false);
-    if(c.crashReason==='abducted'){
+    if(c.ufo?.departure>.16){
+      // The departing ship is still in frame when the road begins folding.
+      // Both sides of the handoff use the same scale and point in the world.
+      if(!signalFrame)signalFrame=document.createElement('canvas');
+      if(signalFrame.width!==width || signalFrame.height!==height){
+        signalFrame.width=width;signalFrame.height=height;
+      }
+      const ctx=signalFrame.getContext('2d');ctx.drawImage(g.canvas,0,0);
+      const q=eased((c.ufo.departure-.16)/.84);
+      masterPicture(g,c,signalFrame,left,anchor,c.x-left,.62*q,Math.sin(Math.PI*q));
+    }
+    if(c.creature)drawPlayback(g,c,left,anchor);
+    if(c.crashReason==='erased'){
+      const cut=eased(crashSeconds/.75);
+      if(!erasedCart){erasedCart=document.createElement('canvas');erasedCart.width=40;erasedCart.height=48;}
+      const cg=erasedCart.getContext('2d');cg.clearRect(0,0,40,48);cart(cg,20,24,c,angle,false);
+      for(let y=0;cut<1 && y<48;y+=3){
+        const shift=(hash(y,9)%51-25)*cut;
+        g.save();g.globalAlpha=1-cut;
+        g.drawImage(erasedCart,0,y,40,3,Math.round(c.x-left-20+shift),anchor-24+y,40,3);g.restore();
+      }
+    }else if(c.crashReason==='abducted'){
       const lift=eased(crashSeconds/1.1);
       if(lift<1) {
         g.save();g.translate(c.x-left+(c.ufo.x-c.x)*lift,anchor-c.ufo.lead*lift);

@@ -10,6 +10,7 @@ const Course = (() => {
   const freewayStart = 9000, freewayEnd = 12000;
   const serviceStart=18400, serviceEnd=22500;
   const cityStart=50000, coreStart=cityStart+5800, desertStart=80000, ufoStart=100000;
+  const creatureStart=ufoStart+8000;
   const junctions=[1050,2660,4550,6140,8070,10080,12430,14580,16340,18600,21050,23480,26140,28750].map(offset=>cityStart+offset);
   function cityJunction(y) {
     return junctions.reduce((a,b)=>Math.abs(b-y)<Math.abs(a-y)?b:a);
@@ -61,7 +62,7 @@ const Course = (() => {
     parked: layout.parked, marketBays: layout.marketBays, obstacles: [],
     lotTraffic: [], traffic: [], roads, spans, edges, routeX, driveway, crossoverClearance,
     reset, start, idle, step, walkWidth, shoulderWidth, terrainAt, riverWall, bankX, medianContact, dividerAt,
-    cityStart,coreStart,desertStart,ufoStart,junctions,cityJunction,streetFixtures,signalColor,cityParcels,staticContact,aftermath
+    cityStart,coreStart,desertStart,ufoStart,creatureStart,replayPoint,playbackShapes,junctions,cityJunction,streetFixtures,signalColor,cityParcels,staticContact,aftermath
   };
   let randomState, nextEncounter, wave, safeLane, streetWaves, carNumber, freewayPackStart;
   let laneSpeeds = [];
@@ -73,7 +74,7 @@ const Course = (() => {
     return Math.round(width*(1-smooth((y-freewayStart)/500)));
   }
   function shoulderWidth(y,west) {
-    if(y>=cityStart) return Math.round(19-10*smooth((y-desertStart)/1000));
+    if(y>=cityStart) return Math.round(19-10*smooth((y-desertStart+1700)/2400));
     if(y<freewayStart) return y<forkStart?14:walkWidth(y,west);
     const opening=smooth((y-freewayStart)/(freewayEnd-freewayStart));
     const outer=west?19+Math.round(5*opening):14+Math.round(10*opening)-Math.round(16*smooth((y-14400)/640));
@@ -102,7 +103,7 @@ const Course = (() => {
     if(far<cityStart || near>desertStart)return out;
     for(let k=Math.ceil((near-35)/257);k<=Math.floor((far-35)/257);k++){
       const y=k*257+35;
-      if(y<cityStart+320 || y>desertStart-220 || Math.abs(y-cityJunction(y))<108)continue;
+      if(y<cityStart+320 || y>desertStart-1250 || y>desertStart-3300 && k%2 || Math.abs(y-cityJunction(y))<108)continue;
       const r=roads(y),west=k%2===0;
       add(west?Math.floor(r[0].left)-9:Math.ceil(r[1].right)+8,y,west?1:-1,'lamp');
     }
@@ -335,7 +336,7 @@ const Course = (() => {
     Object.assign(game,{x:133,velocity:-116,turn:-.84,distance:0,distanceMetres:0,score:0,bonusTotal:0,
       lastBonus:null,closeCalls:0,riders:[],debris:[],lastBikeHit:null,lastPileup:null,impact:null,elapsed:0,forwardSpeed:initialSpeed,state,phase:'lot',route:null,
       crashReason:'',runoff:null,cameraX:132,onService:false,spilledOrange:null,patrol:null,backup:null,air:null,attackingUnit:1,
-      crossings:[],feds:[],weeds:[],ufo:null,practice:false,startDistance:0,snagUntil:0,lastJunction:null,lastWeed:null});
+      crossings:[],feds:[],weeds:[],ufo:null,creature:null,practice:false,startDistance:0,snagUntil:0,lastJunction:null,lastWeed:null});
     game.lotTraffic=layout.departures.map(d=>({...d}));
     for(const car of game.parked) {car.close=false;car.bonusAwarded=false;}
     game.traffic.length=0;
@@ -504,7 +505,8 @@ const Course = (() => {
       if(y>desertStart+1100) {
         const west=wave%2;
         addTraffic(west?wave%4===1?0:1:wave%4===0?2:4,nextEncounter);
-        nextEncounter+=3.4+random()*2;
+        const pressure=smooth((y-desertStart-4400)/13000);
+        nextEncounter+=3.4+random()*2-pressure*1.9;
       } else nextEncounter+=1;
       wave++;return;
     }
@@ -769,21 +771,26 @@ const Course = (() => {
       const north=block+1===junctions.length?desertStart-160:junctions[block+1]-76;
       for(const side of [-1,1]){
         for(let base=south,i=0,step;base<north-55;base+=step,i++){
-          const rise=smooth((base-coreStart+1400)/3200)*(1-smooth((base-desertStart+3000)/1600));
+          const fringe=smooth((base-desertStart+5800)/4800);
+          const rise=smooth((base-coreStart+1400)/3200)*(1-fringe);
           step=Math.round(100*rise)+83+parcelHash(block*41+i,side+13)%91;
           const roofY=Math.min(north,base+step-2);
-          const n=parcelHash(i+block*11,side),height=roofY-base-(i%4===2?13:2);
+          const n=parcelHash(i+block*11,side);
+          // Workshops and freight yards thin out between the last signal and the open basin.
+          if(fringe>.55 && (n%100<fringe*56 || base>desertStart-(side>0?760:410)))continue;
+          const height=Math.max(47,roofY-base-(i%4===2?13:2)-Math.round(fringe*28));
           const road=roads(base),width=92+n%67+Math.round(rise*(190+n%93));
           // The building line clears the entire sidewalk even while the last
           // freeway lanes taper away along the length of the parcel.
-          const topRoad=roads(roofY),setback=[0,3,0,8,2][n%5];
+          const topRoad=roads(roofY),setback=[0,3,0,8,2][n%5]+Math.round(fringe*(23+n%48));
           const edge=side>0?Math.ceil(Math.max(road[1].right,topRoad[1].right))+23+setback:
             Math.floor(Math.min(road[0].left,topRoad[0].left))-25-setback;
           // Back lots follow a service alley, then the next street frontage.
           for(let depth=0;depth<5;depth++){
+            if(depth>0 && fringe>.48 && n%4<depth)break;
             const w=depth?128:width,offset=depth?width+17+(depth-1)*137:0;
             const x=side>0?edge+offset:edge-offset-w;
-            const parcel={left:x,right:x+w,near:roofY-height,far:roofY,side,depth,seed:n,kind:(n+depth)%4,rise};
+            const parcel={left:x,right:x+w,near:roofY-height,far:roofY,side,depth,seed:n,kind:(n+depth)%4,rise,freight:fringe>.80};
             for(let band=Math.floor(parcel.near/parcelBandSize);band<=Math.floor(roofY/parcelBandSize);band++){
               if(!parcelBands.has(band))parcelBands.set(band,[]);
               parcelBands.get(band).push(parcel);
@@ -842,12 +849,14 @@ const Course = (() => {
   function terrainAt(x,y) {
     const sections=roads(y),first=sections[0],last=sections.at(-1);
     if(y>=cityStart+100 && y<desertStart-145){
-      if(x<first.left || x>last.right){
-        for(const p of cityParcels(y,y)){
-          if(x>=p.left && x<p.right && y>=p.near && y<=p.far)return 'building';
-        }
+      if(x>=first.left-shoulderWidth(y,true) && x<=last.right+shoulderWidth(y,false))return 'paved';
+      let yard=false;
+      for(const p of cityParcels(y,y)){
+        if(y<p.near || y>p.far)continue;
+        if(x>=p.left && x<p.right)return 'building';
+        if(!p.depth && p.freight && (p.side<0?x>=p.right && x<first.left:x<=p.left && x>last.right))yard=true;
       }
-      return 'paved';
+      return y<desertStart-2000 || yard || Math.abs(y-cityJunction(y))<=49?'paved':'grass';
     }
     if(riverWall(y) && x>last.right+shoulderWidth(y,false)-7) return 'barrier';
     if(x>=first.left-shoulderWidth(y,true) && x<=first.left ||
@@ -1730,6 +1739,75 @@ const Course = (() => {
     }
     game.crossings=game.crossings.filter(v=>v.y>d-480);
   }
+  // The playback clock is relative to the moving cart. Renderers and contact
+  // tests read the same moving strips, including the opening between them.
+  function replayPoint(a,p,mirror=false){
+    const samples=a.tape;
+    const at=(samples.length-1)*(1-Math.max(0,Math.min(1,p)));
+    const i=Math.floor(at),j=Math.min(i+1,samples.length-1);
+    const x=blend(samples[i].x,samples[j].x,at-i);
+    const angle=blend(samples[i].turn,samples[j].turn,at-i);
+    return {x:mirror?2*a.centre-x:x,angle:mirror?-angle:angle,lead:146-234*p};
+  }
+  function playbackShapes(a,time){
+    const out=[];
+    const echo=a.kind===0 || a.kind===2;
+    const count=a.kind<2?1:2;
+    for(let pass=0;pass<count;pass++){
+      const p=(time-a.warn-pass*a.delay)/a.travel;
+      if(p<0 || p>1)continue;
+      if(echo){
+        const pose=replayPoint(a,p,pass===1);
+        out.push({...pose,pass,p,halfWidth:8,halfLength:12});
+      }else{
+        const lead=146-234*p;
+        const spans=a.cuts[pass];
+        for(const [left,right] of spans){
+          out.push({x:(left+right)/2,lead,angle:0,halfWidth:(right-left)/2,halfLength:5,pass,p});
+        }
+      }
+    }
+    return out;
+  }
+  function moveCreature(dt){
+    if(!game.creature)game.creature={age:0,count:0,clock:0,samples:[],attack:null};
+    const b=game.creature;
+    b.age+=dt;b.clock+=dt;
+    if(!b.attack){
+      if(!b.samples.length || b.clock-b.samples.at(-1).time>=1/20){
+        b.samples.push({time:b.clock,x:game.x,turn:game.turn,road:game.distance,score:game.score});
+      }
+      const heat=1-Math.exp(-b.count/8);
+      if(b.clock<1.95-.72*heat)return;
+      const road=roads(game.distance),left=road[0].left-8,right=road.at(-1).right+8;
+      const centre=(left+right)/2;
+      // After introducing all four, shuffle pairs without back-to-back repeats.
+      const kind=b.count<4?b.count:(b.lastKind+1+riderRoll(b.count+game.seed)%3)%4;
+      const side=game.x<centre?-1:1;
+      const gap=Math.min(right-47,Math.max(left+47,game.x-side*(42+8*heat)));
+      const nextGap=Math.min(right-46,Math.max(left+46,gap+side*34));
+      const split=(x)=>[[left,x-(40-6*heat)],[x+(40-6*heat),right]];
+      const cuts=kind===1?[side<0?[[left,Math.max(centre-14,game.x+24)]]:[[Math.min(centre+14,game.x-24),right]]]:
+        [split(gap),split(nextGap)];
+      b.attack={kind,tape:b.samples,centre,left,right,cuts,warn:1.1-.23*heat,travel:1.48-.26*heat,delay:kind===2?.52:.86};
+      b.lastKind=kind;b.samples=[];b.count++;b.clock=0;
+      return;
+    }
+    const a=b.attack;
+    const cart={x:game.x,y:game.distance,angle:game.turn,halfWidth:7.5,halfLength:10.5};
+    for(const shape of playbackShapes(a,b.clock)){
+      const body={...shape,y:game.distance+shape.lead};
+      if(contactAxis(cart,body,true)){game.state='crash';game.crashReason='erased';return;}
+      for(const v of game.traffic){
+        if(v.wreck || Math.abs(v.y-body.y)>40 || !contactAxis(v,body,true))continue;
+        const side=v.x<body.x?-1:1;
+        wreck(v,v.x-side*5,v.y+9,(v.vx||0)*.35+side*17,v.vy*.65,side*.68,47);
+      }
+    }
+    if(b.clock>a.warn+a.travel+(a.kind>=2?a.delay:0)+.14){
+      b.attack=null;b.clock=0;
+    }
+  }
   function moveDesert(dt) {
     const d=game.distance,t=game.elapsed;
     const first=desertStart+950,spacing=535;
@@ -1754,9 +1832,16 @@ const Course = (() => {
       }
     }
     if(d<ufoStart)return;
+    if(d>=creatureStart){game.ufo=null;moveCreature(dt);return;}
     if(!game.ufo)game.ufo={age:0,cycle:0,pass:0,aim:game.x,x:game.x-540,lead:450,
       approachX:game.x-540,entry:0,exposure:0,beam:false,locked:false};
     const u=game.ufo;
+    if(d>creatureStart-530){
+      u.departure=smooth((d-creatureStart+530)/530);
+      if(u.exitX==null){u.exitX=u.x;u.exitLead=u.lead;}
+      u.x=u.exitX+430*u.departure;u.lead=u.exitLead+355*u.departure;
+      u.beam=false;u.locked=false;u.warning=0;u.exposure=0;return;
+    }
     if(d<ufoStart+940){
       u.entry=smooth((d-ufoStart)/940);
       u.x=blend(u.approachX,game.x,u.entry);
@@ -1766,12 +1851,12 @@ const Course = (() => {
     if(u.entry===0){u.x=game.x;u.lead=112;}
     u.entry=1;
     u.age+=dt;u.cycle+=dt;
-    const heat=1-Math.exp(-u.pass/5);
+    const heat=.48+.52*(1-Math.exp(-u.pass/4));
     // The first pass teaches the lock. Later salvos alternate a stationary
     // column, a lateral sweep and a faster reacquisition between sweeps.
     const sweep=u.pass%3===1,quick=u.pass>1 && u.pass%3===2;
-    const track=u.pass===0?2.05:quick?.64:1.35-.42*heat;
-    const warning=.88-.21*heat,fire=track+warning,duration=sweep?1.6:1.12+.24*heat;
+    const track=u.pass===0?1.48:quick?.60:1.24-.42*heat;
+    const warning=.86-.21*heat,fire=track+warning,duration=sweep?1.72:1.18+.24*heat;
     const activeAge=u.cycle-fire;
     u.radius=18+6*heat;
     if(!u.locked){
@@ -1786,6 +1871,7 @@ const Course = (() => {
       }
     }
     u.beam=activeAge>=0 && activeAge<duration;
+    u.recovering=activeAge>=duration;
     u.warning=u.locked && activeAge<0?1+activeAge/warning:0;
     if(u.locked)u.aim=blend(u.origin,u.end,smooth(activeAge/duration));
     const altitude=105+12*Math.sin(u.age*.79)+7*Math.exp(-u.age);
@@ -1880,6 +1966,7 @@ const Course = (() => {
       for(const v of game.crossings){checkCar(v,'traffic');if(game.state==='crash')return;}
     }
     if(game.distance>=desertStart)moveDesert(dt);
+    if(game.state!=='run')return;
     if(terrainAt(game.x,game.distance)==='grass') {rollOff();return;}
     settlePasses(game.lotTraffic);
     settlePasses(game.traffic);

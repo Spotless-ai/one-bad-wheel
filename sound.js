@@ -15,7 +15,7 @@ const WheelSound = (() => {
   let ctx, master, tire, air, traffic, engine, engineLevel, pan, siren, sirenLevel, backupSiren, backupLevel;
   let nextMix = 0, nextSeam = 0;
   let catches = [], strikes = {};
-  let rotor, passSound, caster, casterLevel, sirenPan, backupPan;
+  let rotor, passSound, replayCue, takeoverSound, lastTakeover, lastPlayback, caster, casterLevel, sirenPan, backupPan;
 
   function clip(seconds, sample) {
     const buffer = ctx.createBuffer(1,Math.ceil(seconds*ctx.sampleRate),ctx.sampleRate);
@@ -114,6 +114,26 @@ const WheelSound = (() => {
       return wash*gust*.7 + Math.sin(2*Math.PI*768*strike)*Math.exp(-strike*48)*.21
         + Math.sin(2*Math.PI*1152*echo)*Math.exp(-echo*64)*.12;
     });
+    // Reverse the same wire-basket taps the player hears while steering.
+    const catchSamples=catches[1].getChannelData(0);
+    replayCue=clip(.36,t=>{
+      let value=0;
+      for(const start of [0,.11,.20]){
+        const i=catchSamples.length-1-Math.floor((t-start)*ctx.sampleRate);
+        if(i>=0 && i<catchSamples.length)value+=catchSamples[i]*(1-start*2);
+      }
+      return value;
+    });
+    // The basket resonance winds in reverse, then strikes its normal pitch
+    // as the road folds. Keep the impact short under the recorded theme.
+    takeoverSound=clip(.92,t=>{
+      const wind=Math.min(1,t/.46),tail=Math.max(0,t-.46);
+      const body=Math.sin(2*Math.PI*(81*t-20*t*t));
+      const wire=Math.sin(2*Math.PI*(185*t+175*t*t));
+      return t<.46?wind**3*(.38*body+.19*wire):
+        Math.exp(-tail*9)*(.52*Math.sin(2*Math.PI*(87*tail-34*tail*tail))+
+        .21*Math.sin(2*Math.PI*334*tail)*Math.exp(-tail*15));
+    });
     strikes={car:makeStrike('car'),curb:makeStrike('curb')};
     let rustle=0;
     strikes.grass=clip(.84,t=>{
@@ -201,6 +221,13 @@ const WheelSound = (() => {
     if(!ctx || ctx.state!=='running' || ctx.currentTime<nextMix) return;
     const now=ctx.currentTime;
     nextMix=now+.045;
+    if(c.ufo?.departure>.16 && lastTakeover!==c.ufo){
+      play(takeoverSound,.75);lastTakeover=c.ufo;
+    }
+    if(!c.ufo)lastTakeover=null;
+    const attack=c.creature?.attack;
+    if(attack && attack!==lastPlayback){play(replayCue,.61,1+attack.kind*.07);lastPlayback=attack;}
+    if(!attack)lastPlayback=null;
     const overhead=c.air?Math.max(0,1-Math.hypot(c.air.x-c.x,c.air.lead)/400):0;
     rotor.level.setTargetAtTime(.56*overhead,now,.20);
     const nearestFed=(c.feds||[]).filter(v=>v.lights && !v.wreck).sort((a,b)=>Math.abs(a.y-c.distance)-Math.abs(b.y-c.distance))[0];
@@ -255,10 +282,11 @@ const WheelSound = (() => {
     theme.pause();
     silence();
     if(!enabled || ctx?.state!=='running') return;
-    if(c.crashReason==='abducted'){
-      for(const hz of [220,330]) {
+    if(c.crashReason==='abducted' || c.crashReason==='erased'){
+      const erased=c.crashReason==='erased';
+      for(const hz of erased?[174,261]:[220,330]) {
         const tone=ctx.createOscillator(),level=ctx.createGain(),now=ctx.currentTime;
-        tone.frequency.setValueAtTime(hz,now);tone.frequency.exponentialRampToValueAtTime(hz*1.5,now+.85);
+        tone.frequency.setValueAtTime(hz,now);tone.frequency.exponentialRampToValueAtTime(hz*(erased?.26:1.5),now+.85);
         level.gain.setValueAtTime(.001,now);level.gain.exponentialRampToValueAtTime(.18,now+.1);
         level.gain.exponentialRampToValueAtTime(.001,now+.94);
         tone.connect(level).connect(master);tone.start(now);tone.stop(now+.95);
