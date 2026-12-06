@@ -570,7 +570,7 @@ const Scene = (() => {
     ink(g,x,y-4,3,2,'#d4bd80'); ink(g,x,y,3,2,'#4c5853');
   }
 
-  function depot(g,x,y,store) {
+  function depot(g,x,y,store,seed=0) {
     const w=store ? 128 : 96;
     ink(g,x+5,y+7,w,74,'#49554e');
     ink(g,x,y,w,75,'#7c7161'); ink(g,x+1,y+60,w-2,14,'#9f8d74');
@@ -579,11 +579,26 @@ const Scene = (() => {
       ink(g,x+k,y+4,1,50,'#9da293'); ink(g,x+k+1,y+4,1,50,'#838f81');
     }
     hvac(g,x+8,y+8,22); hvac(g,x+34,y+8,15);
+    // Low, dusty rooflights break up the long metal runs; the frame and
+    // gasket stay visible from the player's overhead camera.
+    for(let n=0;n<(store?3:2);n++){
+      const sx=x+13+n*(store?34:37)+(seed+n*7)%7,sy=y+32+(n%2)*5;
+      bevel(g,sx-2,sy-1,15,9,2,'#6b7168');
+      ink(g,sx,sy,11,1,'#c3b69a');ink(g,sx,sy+1,10,5,n%2?'#60716c':'#697873');
+      ink(g,sx+1,sy+2,4,1,'#89958a');ink(g,sx+5,sy+1,1,5,'#505e5b');
+      ink(g,sx+1,sy+6,10,1,'#475653');
+    }
+    for(const px of [x+2,x+w-4]){
+      ink(g,px,y+4,2,50,'#747b70');ink(g,px+1,y+5,1,49,'#b0a890');
+      ink(g,px-1,y+53,4,3,'#555f59');
+    }
     for(let d=0;d<2;d++) {
       const door=x+10+d*31;
       ink(g,door,y+58,27,17,'#4d5a56'); ink(g,door+1,y+59,25,15,'#879089');
       for(let k=0;k<14;k+=3) ink(g,door+1,y+61+k,24,1,'#687970');
       bollard(g,door-4,y+74); bollard(g,door+27,y+74);
+      ink(g,door+3,y+54,3,2,'#c1a677');ink(g,door+20,y+54,3,2,'#c1a677');
+      ink(g,door+5,y+56,1,2,'#e1bf83');ink(g,door+21,y+56,1,2,'#e1bf83');
     }
     ink(g,x-1,y+55,w+2,4,'#596962'); ink(g,x-1,y+55,w+2,1,'#a4a890');
     for(let p=0;p<2;p++) {
@@ -1760,7 +1775,7 @@ const Scene = (() => {
       cityFront(g,0,0,w,h,p.kind,p.seed%893);roofHeight=h-27;
     }else if(['depot','warehouse','loading'].includes(style)){
       const loading=style==='loading';
-      g.save();g.scale(loading?w/128:1,loading?h/75:1);depot(g,0,0,style!=='depot');g.restore();roofHeight=Math.round(h*.75);
+      g.save();g.scale(loading?w/128:1,loading?h/75:1);depot(g,0,0,style!=='depot',p.seed);g.restore();roofHeight=Math.round(h*.75);
     }else if(style==='boathouse'){
       boathouse(g,0,0);roofHeight=27;
     }else if(style==='freight'){
@@ -2807,6 +2822,33 @@ const Scene = (() => {
     ink(g,head-1,-9,1,3,'#819394');ink(g,head+1,-8,1,2,'#9ca8a0');
     g.restore();
   }
+  function streetWalker(g,x,y,p,clock,hit){
+    const fall=hit?.id===p.id?hit:null,age=fall?Math.max(0,clock-fall.time):0;
+    const skid=fall?1-Math.exp(-age*3.4):0;
+    const stride=Math.sin(clock*7+p.phase);
+    const px=x+(fall?fall.side*8*skid:0),py=y+(fall?2*skid:0);
+    g.save();g.translate(Math.round(px),Math.round(py));
+    if(fall)g.rotate((p.angle||0)+fall.spin*skid);
+    g.globalAlpha=.34;g.beginPath();g.ellipse(1,5,5,3,-.08,0,Math.PI*2);g.fillStyle='#172123';g.fill();
+    g.globalAlpha=1;
+    if(fall){
+      trace(g,-7,-3,-3,-1,'#303b40');trace(g,-3,-1,1,0,p.coat);trace(g,1,0,6,3,'#303b40');
+      trace(g,-5,4,-2,1,'#4b5559');trace(g,1,-1,5,-4,'#4b5559');
+      trace(g,-4,-2,-7,-5,'#998674');trace(g,2,1,6,5,'#998674');
+      bevel(g,-4,-2,7,5,2,p.coat);bevel(g,3,-1,5,5,2,'#96745e');
+      ink(g,4,0,2,2,'#c0a68b');
+      if(age<.35){g.globalAlpha=1-age/.35;trace(g,-9,-5,-12,-8,'#dbc18d');trace(g,8,5,11,7,'#dbc18d');}
+    }else{
+      const leg=Math.round(stride*1.4),arm=Math.round(-stride);
+      trace(g,-1,2,-2+leg,6,'#343d43');trace(g,1,2,2-leg,6,'#485259');
+      trace(g,-2,0,-4+arm,-1,'#a28b75');trace(g,2,0,4-arm,-1,'#a28b75');
+      bevel(g,-3,-3,6,7,2,p.coat);ink(g,-2,-2,4,2,mix(p.coat,'#c9b895',.18));
+      bevel(g,-2,-7,5,5,2,'#9e7d65');ink(g,-1,-6,3,2,'#c0a58a');
+      if(p.bag){bevel(g,-5,-2,3,4,1,'#505d57');ink(g,-4,-1,1,2,'#988568');}
+      ink(g,-2,3,1,2,'#c9b895');
+    }
+    g.restore();
+  }
   const heatColors=['#913c29','#c65029','#ec752c','#f9a740','#ffd978','#fff2bc'];
   function engineFire(g,x,y,t,seed,vx,vy,angle,smokeOnly) {
     if(t<.09) return;
@@ -3085,50 +3127,26 @@ const Scene = (() => {
           g.fillStyle='rgba(38,33,37,.045)';g.beginPath();g.ellipse(x+17,y+59,(34-i*2)*scale,(13-i)*scale,.10,0,Math.PI*2);g.fill();
       }
       if(u.departure>0 || charge<=0 || u.recovering || entry<1){g.restore();return;}
+      if(!beamFoot){
+        beamFoot=document.createElement('canvas');beamFoot.width=54;beamFoot.height=32;
+        const ctx=beamFoot.getContext('2d');ctx.scale(27,16);
+        const light=ctx.createRadialGradient(1,1,.05,1,1,1);
+        light.addColorStop(0,'rgba(204,240,207,.79)');light.addColorStop(.6,'rgba(151,211,169,.49)');
+        light.addColorStop(1,'rgba(144,202,164,0)');ctx.fillStyle=light;ctx.fillRect(0,0,2,2);
+      }
       const radius=u.radius??18,foot=Math.round(radius*1.5*(.66+.34*charge));
       g.globalAlpha=charge;
-      if(locked && u.end!==u.origin && !beam && light.warning>0){
-        // Dust lifts along the strip the dish has committed to sweeping.
-        for(let i=1;i<=8;i++){
-          const f=i/8;
-          ink(g,u.origin-left+(u.end-u.origin)*f,anchor+4*Math.sin(i+clock*4),2,1,'#c5b69a');
-        }
-      }
       const active=charge*eased(u.age/1.1)*(beam?.89:locked?.48+.35*light.warning:.27);
-      // A single tapered shaft with stepped pixel edges reads as light from
-      // above; nested transparent cones made it look like a cheap decal.
-      if(beam){
-        const topY=y+11,bottomY=anchor-5,span=Math.max(0,bottomY-topY);
-        g.save();g.globalAlpha=active*.42;
-        for(let row=0;row<9;row++){
-          const f=row/8,sy=Math.round(topY+span*f),w=Math.max(2,Math.round((3+foot*.76*f)/2)*2);
-          const drift=(u.x-u.aim)*f*.52;
-          ink(g,Math.round(x-left+drift-w/2),sy,w,Math.max(2,Math.round(span/9)),row<2?'#c0d3c1':'#a9c6bb');
-        }
-        g.globalAlpha=active*.28;
-        ink(g,tx-2,topY+4,4,Math.max(2,span-10),'#c9d7c2');
-        g.globalAlpha=active*.48;
-        for(let i=0;i<3;i++){
-          const rx=foot*(.58+i*.16),ry=3+i;
-          g.strokeStyle=i===0?'#d5d6bb':'#a9c1b2';g.lineWidth=1;g.globalAlpha=active*(.5-i*.12);
-          g.beginPath();g.ellipse(tx,anchor-3,rx,ry,0,Math.PI*.08,Math.PI*.93);g.stroke();
-        }
-        g.restore();
-      }else{
-        g.save();g.globalAlpha=active*.36;
-        ink(g,tx-foot*.56,anchor-8,foot*1.12,5,'#a7baaa');
-        g.restore();
-      }
+      g.globalAlpha=active;
+      g.drawImage(beamFoot,tx-foot,anchor-16,foot*2,32);
       g.globalAlpha=charge;
-      if(locked){
-        for(let i=0;i<15;i++){
-          const a=clock*2.1+i*2.4,r=radius-3+(i%5);
-          ink(g,tx+r*Math.cos(a),anchor+r*.5*Math.sin(a)-i%3,2,1,i%3?'#c5b69a':'#aa9e8d');
+      if(beam){
+        for(let i=0;i<6;i++){
+          const w=(radius+4-3*i)*(.66+.34*charge);
+          g.fillStyle='rgba(139,211,159,.045)';g.beginPath();
+          g.moveTo(x-4+i*.5,y+10);g.lineTo(tx-w,anchor);g.quadraticCurveTo(tx,anchor+w*.6,tx+w,anchor);
+          g.lineTo(x+4-i*.5,y+10);g.closePath();g.fill();
         }
-      }
-      if(beam)for(let i=0;i<5;i++){
-        const h=(clock*.46+i*.203)%1;
-        ink(g,Math.round(tx+(x-tx)*h+Math.sin(i*22+h*4)*5*(1-h)),Math.round(anchor+(y-anchor)*h),1,2,i%2?'#a3cbb2':'#c2d0bd');
       }
     } else {
       if(!hullSprite)hullSprite=makeHull();
@@ -3194,10 +3212,13 @@ const Scene = (() => {
       const x=Math.round(source.x-left),y=Math.round(anchor+c.distance-source.y),fade=1-eased((age-1.1)/.7);
       if(x<-16||x>g.canvas.width+16||y<-14||y>g.canvas.height+14)continue;
       g.save();g.globalAlpha*=fade;
-      ink(g,x-6,y-1,13,3,'#24272b');
-      ink(g,x-4,y-3,8,1,'#706c61');ink(g,x-2,y+2,6,1,'#484743');
-      trace(g,x-8,y+1,x-5,y+3,'#37383a');trace(g,x+3,y-1,x+7,y-3,'#35383b');
-      for(const [dx,dy,w] of [[-10,-3,2],[8,3,2],[0,-5,1]])ink(g,x+dx,y+dy,w,1,'#8b806d');
+      // A sharp impact fractures the top layer of asphalt; keep the center
+      // intact and show displaced aggregate at the ends instead of a dark pit.
+      trace(g,x-9,y+1,x-5,y-1,'#272b31');trace(g,x-5,y-1,x-1,y+1,'#24282e');
+      trace(g,x-1,y+1,x+4,y-2,'#24282e');trace(g,x+4,y-2,x+8,y-1,'#2a2c30');
+      trace(g,x-6,y-3,x-3,y-4,'#777166');trace(g,x+3,y+2,x+6,y+3,'#777166');
+      trace(g,x-4,y,x-7,y+3,'#34383c');trace(g,x+1,y-1,x+3,y-4,'#34383c');
+      ink(g,x-10,y-3,1,1,'#a79a7e');ink(g,x+9,y+2,1,1,'#a79a7e');
       g.restore();
     }
   }
@@ -3731,7 +3752,11 @@ const Scene = (() => {
     if(far>=-60 && far-height<=68)cartCorral(g,left,far);
     const vehicles=[];
     function queueVehicle(v,index) {
-      const pose=settled?.poses.get(v)||v;
+      let pose=settled?.poses.get(v)||v;
+      const startleAge=c.elapsed-(v.flinchAt??-Infinity);
+      if(startleAge>=0 && startleAge<.46){
+        pose={...pose,angle:(pose.angle||0)+v.flinchSide*.15*Math.sin(Math.PI*startleAge/.46)};
+      }
       const x=pose.x-left,y=far-Math.round(pose.y);
       if(x< -36 || x>width+36 || y< -36 || y>height+36) return;
       const angle=pose.angle||0,model=v.model??index%3;
@@ -3784,7 +3809,9 @@ const Scene = (() => {
         damage.detached=!!(struck&&impact.detached || w?.lostParts);
       }
       const signal=v.turnSignal&&Math.floor((c.elapsed+crashSeconds)*3)%2===0?(v.turnSignal==='left'?-1:1):0;
-      car(g,x,y,v.color,face,model,angle,damage,signal,v.unit?v:null,c.elapsed+crashSeconds,!!(v.bikeBrakeUntil>c.elapsed || v.brake || v.swerve && c.elapsed-v.swerve.start<v.swerve.out),light,wheelLift(c,pose));
+      const flinchAge=c.elapsed-(v.flinchAt??-Infinity);
+      car(g,x,y,v.color,face,model,angle,damage,signal,v.unit?v:null,c.elapsed+crashSeconds,
+        !!(v.bikeBrakeUntil>c.elapsed || v.brake || flinchAge>=0&&flinchAge<.14 || v.swerve&&c.elapsed-v.swerve.start<v.swerve.out),light,wheelLift(c,pose));
       const headOn=struck && impact.side==='front' && Math.abs(impact.vy-(v.vy||0))>154;
       const steaming=w && damage?.y < -11 && w.force>70 && age<3.3;
       if(w?.fire || headOn && crashSeconds<3.3 || steaming) {
@@ -3817,6 +3844,11 @@ const Scene = (() => {
         g.scale(1-.9*lift,1-.9*lift);cart(g,0,0,c,angle+lift*.65,false);g.restore();
       }
     } else if(c.crashReason!=='erased')cart(g,c.x-left+dx,anchor+dy,c,angle,broken);
+    for(const p of c.pedestrians||[]){
+      const px=p.x-left,py=far-p.y;
+      if(px<-24||px>width+24||py<-24||py>height+24)continue;
+      streetWalker(g,px,py,p,c.elapsed+crashSeconds,c.pedestrianHit);
+    }
     drawDebris(g,c.debris,left,far,c.elapsed+crashSeconds,true);
     // Keep the reaching hand in front of the cart at contact depth; it can no
     // longer appear as a flat decal the cart simply drives over.

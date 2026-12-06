@@ -8,7 +8,7 @@
   const full = byId('fullscreen'), sound = byId('sound');
   const keys = new Set(), fingers = new Map();
   const minHold = {left:0, right:0};
-  const bestKey = 'one-bad-wheel.best-points.v2';
+  const bestKey = 'one-bad-wheel.best-distance.v1';
   const guideKey = 'one-bad-wheel.controls-seen';
   const query=new URLSearchParams(location.search);
   function readNumber(key,max) {
@@ -26,7 +26,7 @@
   let lastMenuPointer='';
   let previous = null, idleTime = 0, visibleScore = -1, visibleArea = '';
   let previousWidth = 0;
-  let lastBonus = null, lastPileup=null, lastBikeHit=null, remainder = 0;
+  let lastCloseCall=null, lastPileup=null, lastBikeHit=null, remainder = 0;
   const tick = 1/120;
   try {
     const saved = Number(localStorage.getItem(bestKey));
@@ -90,10 +90,9 @@
       byId('location').textContent = visibleArea = name;
       if (Course.state === 'run') byId('announce').textContent = name;
     }
-    if (Course.lastBonus && Course.lastBonus !== lastBonus) {
-      lastBonus = Course.lastBonus;
-      WheelSound.closeCall(lastBonus.multiplier);
-      byId('announce').textContent = 'Close call. Plus ' + lastBonus.amount + ' points.';
+    if (Course.lastCloseCall && Course.lastCloseCall !== lastCloseCall) {
+      lastCloseCall = Course.lastCloseCall;
+      byId('announce').textContent = 'Close call. Traffic startled.';
     }
     if(Course.lastBikeHit && Course.lastBikeHit!==lastBikeHit) {
       lastBikeHit=Course.lastBikeHit;WheelSound.bikeHit();
@@ -119,16 +118,16 @@
     byId('results').hidden = mode !== 'crash';
     byId('share').hidden = mode !== 'crash';
     byId('start-text').textContent = {ready:'Tap to start',help:'Back to title',guide:'Start the run',pause:'Resume',crash:'Retry'}[mode];
-    byId('card-title').textContent = {ready:'One Bad Wheel',help:'How to play',guide:'Steering',pause:'Paused',crash:Course.crashReason==='erased'?'Erased':Course.crashReason==='abducted'?'Taken':Course.runoff?'Off road':Course.impact?.vehicle?.unit?'Stopped':'Wrecked'}[mode];
+    byId('card-title').textContent = {ready:'One Bad Wheel',help:'How to play',guide:'Steering',pause:'Paused',crash:Course.crashReason==='erased'?'Erased':Course.crashReason==='abducted'?'Taken':Course.crashReason==='pedestrian'?'Collision':Course.runoff?'Off road':Course.impact?.vehicle?.unit?'Stopped':'Wrecked'}[mode];
     byId('status').textContent = mode === 'crash' ? 'Run finished.' : mode === 'pause' ? 'Run paused.' : '';
-    if(mode==='ready' && challenge) byId('status').textContent='Challenge. Beat '+challenge.target+' points on this run.';
+    if(mode==='ready' && challenge) byId('status').textContent='Challenge. Beat '+challenge.target+' m on this run.';
     if(mode==='crash') byId('status').textContent=(newRecord?'New personal best. ':'')+Course.closeCalls+
-      ' close calls.'+(Course.practice?' Practice run.':challenge?' Target score '+challenge.target+'.':'');
-    if(mode==='help') byId('status').textContent='The cart pulls right. Skim traffic for 25 points. Chain passes within five seconds to earn up to 100 each. City sidewalks are rideable. A brighter searchlight means a federal van has committed to your line.';
+      ' close calls.'+(Course.practice?' Practice run.':challenge?' Target distance '+challenge.target+' m.':'');
+    if(mode==='help') byId('status').textContent='The cart pulls right. Close passes startle nearby drivers; your score follows distance. City sidewalks are rideable. A brighter searchlight means a federal van has committed to your line.';
     if(mode==='guide') byId('status').textContent=guideTouch?'Tap the left half to go left or the right half to go right. Your first tap starts the run.':'Steer with A and D or the left and right arrows. Press a steering key to start.';
     byId('run-distance').textContent = (Course.distanceMetres ?? Math.floor(Course.distance/10)) + ' m';
-    byId('run-score').textContent = Course.score + ' points';
-    byId('best').textContent = best + ' points';
+    byId('run-score').textContent = Course.score + ' m';
+    byId('best').textContent = best + ' m';
     setSoundLabel();
     if (mode !== 'ready' && !document.hidden) start.focus({preventScroll:true});
     display();
@@ -161,7 +160,7 @@
       remainder = 0;
       impactTime = 0;
       crashMenu = false;
-      lastBonus = null;lastPileup=null;lastBikeHit=null;
+      lastCloseCall=null;lastPileup=null;lastBikeHit=null;
     }
     WheelSound.start(fresh);
     paused = false;
@@ -325,7 +324,7 @@
     url.searchParams.set('target',Course.score);
     if(navigator.share) {
       try {
-        await navigator.share({title:'One Bad Wheel',text:'Can you beat my '+Course.score+' points?',url:url.href});
+        await navigator.share({title:'One Bad Wheel',text:'Can you beat my '+Course.score+' m?',url:url.href});
         return;
       } catch(error) { if(error.name==='AbortError' || id!==resultId) return; }
     }

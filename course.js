@@ -335,13 +335,13 @@ const Course = (() => {
     }
   }
   function placeCart(state) {
-    Object.assign(game,{x:133,velocity:-116,turn:-.84,distance:0,distanceMetres:0,score:0,bonusTotal:0,
-      lastBonus:null,closeCalls:0,riders:[],debris:[],lastBikeHit:null,lastPileup:null,impact:null,elapsed:0,forwardSpeed:initialSpeed,state,phase:'lot',route:null,
+    Object.assign(game,{x:133,velocity:-116,turn:-.84,distance:0,distanceMetres:0,score:0,
+      lastCloseCall:null,closeCalls:0,riders:[],pedestrians:[],pedestrianHit:null,debris:[],lastBikeHit:null,lastPileup:null,impact:null,elapsed:0,forwardSpeed:initialSpeed,state,phase:'lot',route:null,
       crashReason:'',runoff:null,cameraX:132,onService:false,spilledOrange:null,patrol:null,backup:null,air:null,attackingUnit:1,
       crossings:[],feds:[],weeds:[],ufo:null,creature:null,practice:false,startDistance:0,snagUntil:0,lastJunction:null,lastWeed:null});
     game.lotTraffic=layout.departures.map(d=>({...d}));
-    for(const car of game.parked) {car.close=false;car.bonusAwarded=false;}
-    game.dinerCar.close=false;game.dinerCar.bonusAwarded=false;
+    for(const car of game.parked) {car.close=false;car.closeAwarded=false;car.flinchAt=null;}
+    game.dinerCar.close=false;game.dinerCar.closeAwarded=false;game.dinerCar.flinchAt=null;
     game.traffic.length=0;
     moveDepartures(-2);
   }
@@ -1037,17 +1037,14 @@ const Course = (() => {
     const clearance=panelGap(car,dx,dy);
     if (clearance<=0) {
       contact(kind,car,side,along);
-    } else if (!car.bonusAwarded) {
-      if(clearance<=4) car.close=true;
-      if(car.close && clearance>5) {
-        car.bonusAwarded=true;
-        const last=game.lastBonus;
-        const multiplier=last && game.elapsed-last.time<=5 ? Math.min(4,last.multiplier+1) : 1;
-        const amount=25*multiplier;
+    } else if (!car.closeAwarded) {
+      if(clearance<=4 && !car.close) {
+        car.close=true;car.flinchAt=game.elapsed;car.flinchSide=Math.sign(car.x-game.x)||1;
+      }
+      if(car.close && clearance>5 && !car.closeAwarded) {
+        car.closeAwarded=true;
         game.closeCalls++;
-        game.bonusTotal+=amount;
-        game.score=game.distanceMetres-Math.floor(game.startDistance/10)+game.bonusTotal;
-        game.lastBonus={amount,multiplier,time:game.elapsed,x:game.x,y:game.distance,vehicleId:car.id};
+        game.lastCloseCall={time:game.elapsed,x:game.x,y:game.distance,vehicleId:car.id,side:car.flinchSide||1};
       }
     }
   }
@@ -1798,7 +1795,7 @@ const Course = (() => {
       const green=arrival-phase+13;
       for(let row=0;row<2;row++){
         const sign=row?-1:1,cruise=sign*(76+(bits>>>(row*5))%14);
-        const count=1+((bits>>>(row+4))&1);
+        const count=2;
         for(let n=0;n<count;n++){
           const line=(row?12:-280)-sign*n*58;
           const release=green+.27+row*.34+n*.68;
@@ -1811,8 +1808,48 @@ const Course = (() => {
     }
     for(const v of game.crossings){
       if(v.wreck)slideWreck(v,t);else Object.assign(v,crossingPose(v,t));
+      v.brake=!v.wreck && t>=v.stopTime && t<v.release;
     }
     game.crossings=game.crossings.filter(v=>v.y>d-480);
+  }
+  function movePedestrians(){
+    const d=game.distance,t=game.elapsed;
+    if(d<cityStart-180 || d>=desertStart){game.pedestrians.length=0;return;}
+    const first=Math.max(0,Math.floor((d-cityStart-520)/560));
+    for(let i=first;i<=first+5;i++){
+      const baseY=cityStart+300+i*560;
+      if(baseY<d-360 || baseY>d+820 || game.pedestrians.some(p=>p.index===i))continue;
+      const road=roads(baseY),side=i%2?1:-1;
+      const edge=side<0?road[0].left:road.at(-1).right;
+      const pace=side<0?1:-1,speed=9+(riderRoll(i+293)%7);
+      const person={id:'walker-'+i,index:i,side,x:edge+side*10,baseX:edge+side*10,baseY,
+        y:baseY,pace,speed,arrival:timeAtDistance(baseY),phase:(riderRoll(i+771)%628)*.01,
+        coat:i%4===0?'#75836f':i%4===1?'#a56e55':i%4===2?'#687985':'#a38a68',
+        trousers:i%3===0?'#333f46':'#41454a',bag:i%5===2,angle:0};
+      game.pedestrians.push(person);
+    }
+    for(const p of game.pedestrians){
+      const age=t-p.arrival;
+      p.x=p.baseX+Math.sin(age*1.05+p.phase)*1.15;
+      p.y=p.baseY+p.pace*p.speed*age;
+      p.angle=Math.sin(age*1.05+p.phase)*.035;
+    }
+    game.pedestrians=game.pedestrians.filter(p=>p.y>=d-360 && p.y<=d+820);
+  }
+  function pedestrianContact(){
+    const cart={x:game.x,y:game.distance,angle:game.turn,halfWidth:7,halfLength:9.5};
+    for(const p of game.pedestrians){
+      if(Math.abs(p.x-game.x)>18 || Math.abs(p.y-game.distance)>22)continue;
+      const body={x:p.x,y:p.y,angle:p.angle,halfWidth:3,halfLength:4.5};
+      const hit=contactAxis(cart,body,true);if(!hit)continue;
+      const side=Math.sign(game.x-p.x)||p.side,force=Math.hypot(game.velocity,game.forwardSpeed);
+      game.pedestrianHit={id:p.id,x:p.x,y:p.y,time:game.elapsed,side,vx:game.velocity,vy:game.forwardSpeed,spin:side*(1.8+force/130)};
+      p.fall=game.pedestrianHit;
+      game.impact={kind:'pedestrian',vehicle:null,vehicleId:p.id,side:side<0?'left':'right',x:p.x,y:p.y,force,detached:false,
+        vx:game.velocity,vy:game.forwardSpeed,carX:null,carY:null};
+      game.crashReason='pedestrian';game.state='crash';return true;
+    }
+    return false;
   }
   // The playback clock is relative to the moving cart. Renderers and contact
   // tests read the same moving strips, including the opening between them.
@@ -2004,13 +2041,13 @@ const Course = (() => {
     const passed=game.distance-Math.max(600,(game.viewHeight||0)*.3+160);
     for(let i=game.debris.length-1;i>=0;i--) if(game.debris[i].y<passed) game.debris.splice(i,1);
     game.distanceMetres=Math.floor(game.distance/10);
-    game.score=game.distanceMetres-Math.floor(game.startDistance/10)+game.bonusTotal;
+    game.score=game.distanceMetres-Math.floor(game.startDistance/10);
     game.forwardSpeed=roadTime<0?initialSpeed+(lotCruise-initialSpeed)*Math.min(1,t/accelerationTime):
       lotCruise+roadGain*Math.min(1,roadTime/roadRampTime)+
       freewayGain*Math.min(1,Math.max(0,(roadTime-freewayTime)/freewayRampTime));
     game.phase=game.distance<exitStart?'lot':game.distance<roadStart?'exit':'road';
     moveTraffic(t); trafficReactions(); moveDepartures(t);
-    if(game.distance>=cityStart-200 && game.distance<desertStart)moveCrossings();
+    if(game.distance>=cityStart-200 && game.distance<desertStart){moveCrossings();movePedestrians();}
     movePatrol(dt);
     if(game.distance>=roadStart)streetContacts();
     const desired=(game.snagUntil>t?96:132)*direction+17+6*Math.sin(t*9);
@@ -2077,13 +2114,14 @@ const Course = (() => {
     for(const van of game.feds){checkCar(van,'traffic');if(game.state==='crash')return;}
     if(game.distance>=cityStart-200 && game.distance<desertStart) {
       for(const v of game.crossings){checkCar(v,'traffic');if(game.state==='crash')return;}
+      if(pedestrianContact())return;
     }
     if(game.distance>=desertStart)moveDesert(dt);
     if(game.state!=='run')return;
     if(terrainAt(game.x,game.distance)==='grass') {rollOff();return;}
     settlePasses(game.lotTraffic);
     settlePasses(game.traffic);
-    game.score=game.distanceMetres-Math.floor(game.startDistance/10)+game.bonusTotal;
+    game.score=game.distanceMetres-Math.floor(game.startDistance/10);
   }
   function step(dt,direction) {
     if (game.state!=='run' || !Number.isFinite(dt) || dt<=0) return;

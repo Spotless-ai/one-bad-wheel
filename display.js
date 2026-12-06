@@ -103,7 +103,7 @@ const PixelDisplay = (() => {
     print('BAD',firstX+measure('ONE ',topSize,true)+topSize,y,red,topSize,true,.29);
     centered('WHEEL',y+8*topSize,bone,lowerSize,true,.29);
     centered(touch.matches?'TAP TO START':'PRESS SPACE TO START',y+height+14,bone,1,false,0);
-    if(challenge) centered('BEAT '+challenge.target+' PTS',y+height+29,'#ffd36b',1);
+    if(challenge) centered('BEAT '+challenge.target+' M',y+height+29,'#ffd36b',1);
     target('start',0,0,w,h);
     const hit=Math.max(23,Math.ceil(44/scaleX));
     print('?',w-safe.right-hit/2-5,safe.top+8,active('help')?red:bone,2,true,0);
@@ -115,8 +115,8 @@ const PixelDisplay = (() => {
     centered('THE CART PULLS RIGHT',y+25,silver,1);
     centered('TAP OR HOLD EITHER SIDE',y+42,bone,1);
     centered('OR STEER WITH A/D OR ARROWS',y+54,bone,1);
-    centered('CLOSE CALL +25',y+70,'#ffd36b',1);
-    centered('CHAIN IN 5 SEC FOR UP TO X4',y+82,silver,1);
+    centered('CLOSE CALLS STARTLE DRIVERS',y+70,'#ffd36b',1);
+    centered('DISTANCE IS YOUR SCORE',y+82,silver,1);
     centered('CITY SIDEWALKS ARE RIDEABLE',y+94,bone,1);
     const pitch=Math.max(22,Math.ceil(44/scaleY));
     centered('STEERING CONTROLS',y+115,active('show-guide')?red:bone,1,true);
@@ -198,14 +198,6 @@ const PixelDisplay = (() => {
       g.restore();
     }
     print(str,scoreX,y,red,size,true,.40);
-    if(mode==='run' && course.lastBonus) {
-      const left=1-(course.elapsed-course.lastBonus.time)/5;
-      if(left>0) {
-        const width=Math.min(31,measure(str,size,true));
-        g.fillStyle='#33393a'; g.fillRect(right-space-width-2,y+17,width,2);
-        g.fillStyle='#edbf58'; g.fillRect(right-space-width-2,y+17,Math.ceil(width*left),1);
-      }
-    }
     if (hasPause) {
       const x=right-8;
       g.fillStyle=ink; g.fillRect(x-1,y+2,5,10); g.fillRect(x+5,y+2,5,10);
@@ -215,15 +207,17 @@ const PixelDisplay = (() => {
       target('pause',w-safe.right-span,safe.top,span,Math.max(22,Math.ceil(44/scaleY)));
     }
   }
-  function bonus(course,age) {
-    const event=course.lastBonus, w=screen.width, h=screen.height;
-    const text='+'+event.amount+(event.multiplier>1?' X'+event.multiplier:'');
+  function closeCall(course,age) {
+    const event=course.lastCloseCall,w=screen.width,h=screen.height;
+    const text='CLOSE';
     const offset=(event.x-course.cameraX)*w/world.width;
     const x=Math.max(6,Math.min(w-measure(text,1,true)-6,w/2+offset+7));
-    const y=h*.70-20-(reduced.matches?0:age*14);
+    const y=h*.70-24-(reduced.matches?0:age*10),pulse=1-eased(age/.9);
     g.save();
-    g.globalAlpha=Math.min(1,(1.15-age)*3);
-    print(text,x,y,age<.18?'#fff497':'#ffd33f',1,true,.3);
+    g.globalAlpha=Math.min(1,(1.05-age)*3);
+    const ray=2+Math.round(pulse*2),cx=x+measure(text,1,true)*.5;
+    trace(g,cx-13,y+4,cx-13-ray,y+2,'#d1a653');trace(g,cx+13,y+4,cx+13+ray,y+2,'#d1a653');
+    print(text,x,y,age<.16?'#fff4c0':'#f0cc76',1,true,.3);
     g.restore();
   }
   function afterRun(course,best,challenge,newRecord,shareLabel) {
@@ -231,8 +225,8 @@ const PixelDisplay = (() => {
     const pitch=Math.max(20,Math.ceil(44/scaleY));
     const actionY=h-safe.bottom-pitch*2-3;
     const y=Math.max(safe.top+2,Math.min(Math.round(h*.26),actionY-size*7-55));
-    centered(course.crashReason==='erased'?'ERASED':course.crashReason==='abducted'?'TAKEN':course.runoff?'OFF ROAD':course.impact?.vehicle?.unit?'STOPPED':'WRECKED',y,bone,size,true,.35);
-    centered(course.score+' PTS',y+size*7+10,red,2,true,.37);
+    centered(course.crashReason==='erased'?'ERASED':course.crashReason==='abducted'?'TAKEN':course.crashReason==='pedestrian'?'COLLISION':course.runoff?'OFF ROAD':course.impact?.vehicle?.unit?'STOPPED':'WRECKED',y,bone,size,true,.35);
+    centered(course.score+' M',y+size*7+10,red,2,true,.37);
     const record=course.practice?'PRACTICE':newRecord?'NEW BEST':'BEST '+best;
     centered(record,y+size*7+29,newRecord?'#ffd36b':silver,1);
     const calls=course.closeCalls;
@@ -240,7 +234,7 @@ const PixelDisplay = (() => {
     centered(course.distanceMetres+' M / '+detail,y+size*7+41,bone,1);
     if(challenge) {
       const delta=course.score-challenge.target;
-      centered(delta===0?'TARGET TIED':delta>0?'TARGET BEATEN BY '+delta:Math.abs(delta)+' SHORT OF TARGET',
+      centered(delta===0?'TARGET TIED':delta>0?'TARGET BEATEN BY '+delta+' M':Math.abs(delta)+' M SHORT OF TARGET',
         y+size*7+53,'#ffd36b',1);
     }
     centered(touch.matches?'TAP TO RETRY':'SPACE TO RETRY',actionY+(pitch-7)/2,bone,1,true);
@@ -270,11 +264,11 @@ const PixelDisplay = (() => {
     lastKey='';
   }
   function draw(mode,course,best,areaName,challenge,newRecord,shareLabel,guideTouch,guideAge) {
-    const age=course.lastBonus ? course.elapsed-course.lastBonus.time : Infinity;
-    const showBonus=mode==='run' && age>=0 && age<1.15;
+    const age=course.lastCloseCall ? course.elapsed-course.lastCloseCall.time : Infinity;
+    const showClose=mode==='run' && age>=0 && age<1.05;
     const fade=reduced.matches?1:Math.min(1,Math.floor(guideAge*60)/12);
     const key=[mode,course.score,areaName,best,fade,guideTouch,newRecord,shareLabel,challenge?.target,
-      mode==='run' && age<=5?Math.floor(age*(showBonus?30:8)):-1,hover,document.activeElement?.id,
+      mode==='run' && age<=1.1?Math.floor(age*(showClose?30:8)):-1,hover,document.activeElement?.id,
       buttons.sound.getAttribute('aria-pressed'),deniedFull,document.fullscreenElement!==null,touch.matches].join('|');
     if(key===lastKey) return;
     lastKey=key;
@@ -293,7 +287,7 @@ const PixelDisplay = (() => {
     else if(mode==='pause') pause();
     else {
       instruments(mode,course,areaName);
-      if(showBonus) bonus(course,age);
+      if(showClose) closeCall(course,age);
       if(mode==='run' && fade<1)steeringGuide(guideTouch,1-fade);
     }
   }
