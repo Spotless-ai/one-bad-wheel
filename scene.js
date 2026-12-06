@@ -3755,7 +3755,7 @@ const Scene = (() => {
       let pose=settled?.poses.get(v)||v;
       const startleAge=c.elapsed-(v.flinchAt??-Infinity);
       if(startleAge>=0 && startleAge<.46){
-        pose={...pose,angle:(pose.angle||0)+v.flinchSide*.15*Math.sin(Math.PI*startleAge/.46)};
+        pose={...pose,x:pose.x+v.flinchSide*1.6*Math.sin(Math.PI*startleAge/.46)};
       }
       const x=pose.x-left,y=far-Math.round(pose.y);
       if(x< -36 || x>width+36 || y< -36 || y>height+36) return;

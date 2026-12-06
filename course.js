@@ -1031,7 +1031,9 @@ const Course = (() => {
   }
   function checkCar(car,kind) {
     const dx=game.x-car.x, dy=game.distance-car.y;
-    if (Math.abs(dx)>45 || Math.abs(dy)>44) return;
+    // Keep checking a few frames after the bodies leave the contact window so
+    // a fast pass can still be confirmed without treating an overlap as close.
+    if (Math.abs(dx)>45 || Math.abs(dy)>58) return;
     const a=car.angle||0, ca=Math.cos(a),sa=Math.sin(a);
     const side=dx*ca-dy*sa, along=dx*sa+dy*ca;
     const clearance=panelGap(car,dx,dy);
@@ -1039,10 +1041,14 @@ const Course = (() => {
       contact(kind,car,side,along);
     } else if (!car.closeAwarded) {
       if(clearance<=4 && !car.close) {
-        car.close=true;car.flinchAt=game.elapsed;car.flinchSide=Math.sign(car.x-game.x)||1;
+        car.close=true;car.flinchSide=Math.sign(car.x-game.x)||1;
       }
-      if(car.close && clearance>5 && !car.closeAwarded) {
+      // Confirm the cart has cleared the whole vehicle before showing a near
+      // miss. A momentary gap while still alongside can close again next frame.
+      const passed=Math.abs(along)>(car.federal?44:41);
+      if(car.close && clearance>5 && passed && !car.closeAwarded) {
         car.closeAwarded=true;
+        car.flinchAt=game.elapsed;
         game.closeCalls++;
         game.lastCloseCall={time:game.elapsed,x:game.x,y:game.distance,vehicleId:car.id,side:car.flinchSide||1};
       }
