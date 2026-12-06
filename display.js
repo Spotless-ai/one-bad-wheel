@@ -216,7 +216,9 @@ const PixelDisplay = (() => {
     g.save();
     g.globalAlpha=Math.min(1,(1.05-age)*3);
     const ray=2+Math.round(pulse*2),cx=x+measure(text,1,true)*.5;
-    trace(g,cx-13,y+4,cx-13-ray,y+2,'#d1a653');trace(g,cx+13,y+4,cx+13+ray,y+2,'#d1a653');
+    g.strokeStyle='#d1a653';g.lineWidth=1;g.beginPath();
+    g.moveTo(cx-13,y+4);g.lineTo(cx-13-ray,y+2);
+    g.moveTo(cx+13,y+4);g.lineTo(cx+13+ray,y+2);g.stroke();
     print(text,x,y,age<.16?'#fff4c0':'#f0cc76',1,true,.3);
     g.restore();
   }
