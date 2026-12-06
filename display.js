@@ -212,7 +212,8 @@ const PixelDisplay = (() => {
     const text='CLOSE';
     const offset=(event.x-course.cameraX)*w/world.width;
     const x=Math.max(6,Math.min(w-measure(text,1,true)-6,w/2+offset+7));
-    const y=h*.70-24-(reduced.matches?0:age*10),pulse=1-eased(age/.9);
+    const y=h*.70-24-(reduced.matches?0:age*10),fade=Math.max(0,Math.min(1,age/.9));
+    const pulse=1-fade*fade*(3-2*fade);
     g.save();
     g.globalAlpha=Math.min(1,(1.05-age)*3);
     const ray=2+Math.round(pulse*2),cx=x+measure(text,1,true)*.5;
