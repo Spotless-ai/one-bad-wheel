@@ -40,7 +40,9 @@ const PixelDisplay = (() => {
     U:[27,27,27,27,27,27,14], P:[30,27,27,30,24,24,24]
   });
   font['+'] = [0,4,4,31,4,4,0];
+  font["'"] = [4,4,8,0,0,0,0];
   font['?'] = [14,17,1,2,4,0,4];
+  font["'"] = [4,4,8,0,0,0,0];
   const buttons = Object.fromEntries([...document.querySelectorAll('.layer button')].map(el => [el.id, el]));
   const safe = {top:0,bottom:0,left:0,right:0};
   let scaleX = 1, scaleY = 1, lastKey = '', hover = '', deniedFull = false;
@@ -59,15 +61,15 @@ const PixelDisplay = (() => {
   function measure(word, size, bold) {
     return [...word].reduce((w,ch) => w+(widthOf(ch,bold)+1)*size,-size);
   }
-  function letters(word, x, y, color, size, bold, slant) {
-    g.fillStyle = color;
+  function letters(word, x, y, color, size, bold, slant,ctx=g) {
+    ctx.fillStyle = color;
     for (const ch of word) {
       const glyph = (bold && heavy[ch]) || font[ch];
       const width = widthOf(ch,bold);
       if (glyph) for (let row=0; row<7; row++) {
         const offset = Math.round((6-row)*size*slant);
         for (let col=0; col<width; col++) {
-          if (glyph[row] & (1 << (width-col-1))) g.fillRect(x+col*size+offset,y+row*size,size,size);
+          if (glyph[row] & (1 << (width-col-1))) ctx.fillRect(x+col*size+offset,y+row*size,size,size);
         }
       }
       x += (width+1)*size;
@@ -115,9 +117,9 @@ const PixelDisplay = (() => {
     centered('THE CART PULLS RIGHT',y+25,silver,1);
     centered('TAP OR HOLD EITHER SIDE',y+42,bone,1);
     centered('OR STEER WITH A/D OR ARROWS',y+54,bone,1);
-    centered('CLOSE CALLS STARTLE DRIVERS',y+70,'#ffd36b',1);
+    centered('TAKE EXITS TO LOSE THE COPS',y+70,'#ffd36b',1);
     centered('DISTANCE IS YOUR SCORE',y+82,silver,1);
-    centered('CITY SIDEWALKS ARE RIDEABLE',y+94,bone,1);
+    centered('STAY CLEAN TO SHED STARS',y+94,bone,1);
     const pitch=Math.max(22,Math.ceil(44/scaleY));
     centered('STEERING CONTROLS',y+115,active('show-guide')?red:bone,1,true);
     centeredTarget('show-guide',y+108,116,pitch);
@@ -169,7 +171,7 @@ const PixelDisplay = (() => {
     if(!onTouch)centered('PRESS A STEERING KEY TO ROLL',cy+46,silver,1,false,0);
     g.restore();
   }
-  function instruments(mode,course,areaName) {
+  function instruments(mode,course,areaName,best) {
     const w=screen.width, y=safe.top+7, right=w-safe.right-7;
     const hasPause=mode==='run';
     const space=hasPause?21:0;
@@ -188,16 +190,30 @@ const PixelDisplay = (() => {
     letters(caption,0,1,ink,1,false,0);
     letters(caption,0,0,bone,1,false,0);
     g.restore();
-    const tape=course.creature?.attack;
-    if(tape && course.creature.clock<tape.warn && !reduced.matches){
-      const p=course.creature.clock/tape.warn;
-      const sample=tape.tape[Math.round((tape.tape.length-1)*(1-p))];
-      g.save();g.globalAlpha=.48*Math.sin(Math.PI*p);
-      g.beginPath();g.rect(scoreX-4,y+4,measure(str,size,true)+13,5);g.clip();
-      letters(String(sample.score).padStart(3,'0'),scoreX-7,y+1,silver,size,true,.40);
-      g.restore();
+    if(course.wanted){
+      // Draw the stars on the native pixel grid, with the same dark
+      // dropped edge as the place name. The last star cools first.
+      const shape=[0x010,0x038,0x038,0x1ff,0x0fe,0x07c,0x07c,0x0ee,0x082];
+      for(let i=0;i<5;i++){
+        const x=left+12*i,lit=i<course.wanted,dim=course.cooling && i===course.wanted-1;
+        const gold=dim?'#c6aa7e':'#ffce55';
+        for(let row=0;row<9;row++)for(let bit=0;bit<9;bit++)if(shape[row]&(1<<bit)){
+          g.fillStyle='#141e24df';g.fillRect(x+bit,y+17+row,1,2);
+          g.fillStyle=lit?(row<4&&!dim?'#ffe298':gold):'#536064';
+          g.fillRect(x+bit,y+16+row,1,1);
+        }
+      }
     }
     print(str,scoreX,y,red,size,true,.40);
+    // A brief split under the odometer gives a returning player their own
+    // finish line. It uses the saved full-run record and disappears just past it.
+    const split=course.score-best;
+    if(mode==='run' && !course.practice && best>0 && course.score>=10 && split>=-25 && split<=23){
+      const note=split>0?'NEW BEST':split===0?'BEST TIED':'BEST IN '+(-split)+' M';
+      const noteRight=right-space-2;
+      const noteLeft=noteRight-measure(note,1,false);
+      print(note,noteLeft,y+18,split>0?'#ffd36b':bone,1,false,0);
+    }
     if (hasPause) {
       const x=right-8;
       g.fillStyle=ink; g.fillRect(x-1,y+2,5,10); g.fillRect(x+5,y+2,5,10);
@@ -207,34 +223,26 @@ const PixelDisplay = (() => {
       target('pause',w-safe.right-span,safe.top,span,Math.max(22,Math.ceil(44/scaleY)));
     }
   }
-  function closeCall(course,age) {
-    const event=course.lastCloseCall,w=screen.width,h=screen.height;
-    const text='CLOSE';
-    const offset=(event.x-course.cameraX)*w/world.width;
-    const x=Math.max(6,Math.min(w-measure(text,1,true)-6,w/2+offset+7));
-    const y=h*.70-24-(reduced.matches?0:age*10),fade=Math.max(0,Math.min(1,age/.9));
-    const pulse=1-fade*fade*(3-2*fade);
-    g.save();
-    g.globalAlpha=Math.min(1,(1.05-age)*3);
-    const ray=2+Math.round(pulse*2),cx=x+measure(text,1,true)*.5;
-    g.strokeStyle='#d1a653';g.lineWidth=1;g.beginPath();
-    g.moveTo(cx-13,y+4);g.lineTo(cx-13-ray,y+2);
-    g.moveTo(cx+13,y+4);g.lineTo(cx+13+ray,y+2);g.stroke();
-    print(text,x,y,age<.16?'#fff4c0':'#f0cc76',1,true,.3);
-    g.restore();
-  }
-  function afterRun(course,best,challenge,newRecord,shareLabel) {
+  function afterRun(course,best,challenge,recordGain,shareLabel,areaName) {
     const h=screen.height, size=screen.width>250?3:2;
     const pitch=Math.max(20,Math.ceil(44/scaleY));
     const actionY=h-safe.bottom-pitch*2-3;
     const y=Math.max(safe.top+2,Math.min(Math.round(h*.26),actionY-size*7-55));
-    centered(course.crashReason==='erased'?'ERASED':course.crashReason==='abducted'?'TAKEN':course.crashReason==='pedestrian'?'COLLISION':course.runoff?'OFF ROAD':course.impact?.vehicle?.unit?'STOPPED':'WRECKED',y,bone,size,true,.35);
+    centered(course.crashReason==='erased'?'CRUSHED':course.crashReason==='abducted'?'TAKEN':course.crashReason==='pedestrian'?'COLLISION':course.runoff?'OFF ROAD':course.impact?.vehicle?.unit?'STOPPED':'WRECKED',y,bone,size,true,.35);
     centered(course.score+' M',y+size*7+10,red,2,true,.37);
-    const record=course.practice?'PRACTICE':newRecord?'NEW BEST':'BEST '+best;
-    centered(record,y+size*7+29,newRecord?'#ffd36b':silver,1);
-    const calls=course.closeCalls;
-    const detail=calls+(calls===1?' CLOSE CALL':' CLOSE CALLS');
-    centered(course.distanceMetres+' M / '+detail,y+size*7+41,bone,1);
+    const recordY=y+size*7+29;
+    if(recordGain && !course.practice){
+      const gain=best>recordGain?' BY '+recordGain+' M':'';
+      const record='NEW BEST'+gain;
+      centered(record,recordY,'#ffd36b',1,false,0);
+    }else centered(course.practice?'PRACTICE':'BEST '+best+' M',recordY,silver,1);
+    const next=course.nextLandmark(), remaining=next.metres-course.distanceMetres;
+    // The score already says how far the cart went. Use this line for the
+    // next real place along this route, or the next kilometre on a long road.
+    const destination=remaining+' M TO '+next.name.toUpperCase();
+    const row=y+size*7+41;
+    if(course.practice)centered(areaName.toUpperCase()+' / '+course.distanceMetres+' M',row,silver,1);
+    else centered(destination,row,bone,1,false,0);
     if(challenge) {
       const delta=course.score-challenge.target;
       centered(delta===0?'TARGET TIED':delta>0?'TARGET BEATEN BY '+delta+' M':Math.abs(delta)+' M SHORT OF TARGET',
@@ -266,18 +274,25 @@ const PixelDisplay = (() => {
     for (const side of Object.keys(safe)) safe[side]=Math.ceil((parseFloat(style.getPropertyValue('--safe-'+side))||0)/(side==='top'||side==='bottom'?scaleY:scaleX));
     lastKey='';
   }
-  function draw(mode,course,best,areaName,challenge,newRecord,shareLabel,guideTouch,guideAge) {
-    const age=course.lastCloseCall ? course.elapsed-course.lastCloseCall.time : Infinity;
-    const showClose=mode==='run' && age>=0 && age<1.05;
+  function draw(mode,course,best,areaName,challenge,recordGain,shareLabel,guideTouch,guideAge) {
     const fade=reduced.matches?1:Math.min(1,Math.floor(guideAge*60)/12);
-    const key=[mode,course.score,areaName,best,fade,guideTouch,newRecord,shareLabel,challenge?.target,
-      mode==='run' && age<=1.1?Math.floor(age*(showClose?30:8)):-1,hover,document.activeElement?.id,
+    const newsAge=mode==='run' && course.newsAt!=null ? course.elapsed-course.newsAt : -1;
+    const newsFrame=newsAge>=0 && newsAge<PursuitNews.duration ? Math.floor(newsAge*12) : -1;
+    const key=[mode,course.score,course.wanted,course.cooling,areaName,best,fade,guideTouch,recordGain,shareLabel,challenge?.target,newsFrame,
+      hover,document.activeElement?.id,
       buttons.sound.getAttribute('aria-pressed'),deniedFull,document.fullscreenElement!==null,touch.matches].join('|');
     if(key===lastKey) return;
     lastKey=key;
     g.clearRect(0,0,screen.width,screen.height);
     if(mode==='ready' || mode==='pause' || mode==='crash' || mode==='help') {
-      g.fillStyle=mode==='help'?'#101819bb':mode==='ready'?'#10181950':'#10181940';
+      if(mode==='ready'){
+        const shade=g.createLinearGradient(0,0,0,screen.height);
+        shade.addColorStop(0,'#13232439');
+        shade.addColorStop(.41,'#121c2069');
+        shade.addColorStop(.68,'#1621260c');
+        shade.addColorStop(1,'#16212655');
+        g.fillStyle=shade;
+      }else g.fillStyle=mode==='help'?'#101819bb':'#10181940';
       g.fillRect(0,0,screen.width,screen.height);
     }
     if(mode==='guide'){
@@ -286,11 +301,12 @@ const PixelDisplay = (() => {
     }
     else if(mode==='ready') title(challenge);
     else if(mode==='help') instructions();
-    else if(mode==='crash') afterRun(course,best,challenge,newRecord,shareLabel);
+    else if(mode==='crash') afterRun(course,best,challenge,recordGain,shareLabel,areaName);
     else if(mode==='pause') pause();
     else {
-      instruments(mode,course,areaName);
-      if(showClose) closeCall(course,age);
+      instruments(mode,course,areaName,best);
+      if(newsFrame>=0)PursuitNews.draw(g,course,newsAge,safe,reduced.matches,
+        (ctx,word,x,y,color)=>letters(word,x,y,color,1,false,0,ctx),areaName);
       if(mode==='run' && fade<1)steeringGuide(guideTouch,1-fade);
     }
   }

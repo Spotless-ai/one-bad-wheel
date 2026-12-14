@@ -19,14 +19,14 @@
   }
   const seed=readNumber('seed',0xffffffff), target=readNumber('target',9999999999);
   const challenge=seed!==null && target!==null ? {seed,target} : null;
-  let newRecord=false, shareLabel='', resultId=0;
+  let recordGain=0, shareLabel='', resultId=0;
   let best = 0, paused = false, crashMenu = false, impactTime = 0;
   let readingHelp=false;
   let guiding=false,guideTouch=false,guideSeen=false,guideAge=1;
   let lastMenuPointer='';
   let previous = null, idleTime = 0, visibleScore = -1, visibleArea = '';
   let previousWidth = 0;
-  let lastCloseCall=null, lastPileup=null, lastBikeHit=null, remainder = 0;
+  let lastPileup=null, lastBikeHit=null, remainder = 0;
   const tick = 1/120;
   try {
     const saved = Number(localStorage.getItem(bestKey));
@@ -35,11 +35,16 @@
   } catch { /* Local-file play can use a session high score. */ }
 
   function areaName() {
-    if(Course.distance>=Course.desertStart)return 'Dry Lake Road';
-    if (Course.onService) return Course.route==='river'?'Lock Road':'Foundry Road';
+    if(Course.dryLake && Course.distance>=Course.desertStart)return 'Dry Lake Road';
+    const j=Course.interchangeAt(Course.distance);
+    if(Course.onService && j)return j.city?'Downtown':j.to.name+' / '+j.to.id;
+    if(Course.distance>=Course.freewayEnd && (Course.distance<Course.cityStart || Course.distance>=Course.desertStart)){
+      const r=Course.motorway;
+      return r.id===26?'Route 26':'I-'+r.id+' '+r.dir;
+    }
     if(Course.distance>=Course.coreStart)return 'Grand Avenue';
-    if(Course.distance>=Course.cityStart+44000)return Course.route === 'river' ? 'River Works' : 'Freight District';
-    if(Course.distance>=Course.cityStart+12000)return 'Old Quarter';
+    if(Course.distance>=Course.freightStart)return Course.route === 'river' ? 'River Works' : 'Freight District';
+    if(Course.distance>=Course.oldQuarterStart)return 'Old Quarter';
     if(Course.distance>=Course.cityStart)return 'City Limits';
     if (Course.phase === 'lot') return 'Market lot';
     if (Course.phase === 'exit') return 'Driveway';
@@ -50,7 +55,7 @@
   }
   function display() {
     const mode = guiding?'guide':readingHelp?'help':paused ? 'pause' : Course.state === 'crash' && !crashMenu ? 'impact' : Course.state;
-    PixelDisplay.draw(mode,Course,best,areaName(),Course.practice?null:challenge,newRecord,shareLabel,guideTouch,guideAge);
+    PixelDisplay.draw(mode,Course,best,areaName(),Course.practice?null:challenge,recordGain,shareLabel,guideTouch,guideAge);
   }
   function clearInput() {
     keys.clear();
@@ -75,8 +80,8 @@
   }
   function saveBest() {
     if(Course.practice)return;
-    newRecord=Course.score>best;
     if (Course.score <= best) return;
+    recordGain=Course.score-best;
     best = Course.score;
     try { localStorage.setItem(bestKey,String(best)); } catch { /* Session-only best. */ }
   }
@@ -89,10 +94,6 @@
     if (name !== visibleArea) {
       byId('location').textContent = visibleArea = name;
       if (Course.state === 'run') byId('announce').textContent = name;
-    }
-    if (Course.lastCloseCall && Course.lastCloseCall !== lastCloseCall) {
-      lastCloseCall = Course.lastCloseCall;
-      byId('announce').textContent = 'Close call. Traffic startled.';
     }
     if(Course.lastBikeHit && Course.lastBikeHit!==lastBikeHit) {
       lastBikeHit=Course.lastBikeHit;WheelSound.bikeHit();
@@ -118,12 +119,16 @@
     byId('results').hidden = mode !== 'crash';
     byId('share').hidden = mode !== 'crash';
     byId('start-text').textContent = {ready:'Tap to start',help:'Back to title',guide:'Start the run',pause:'Resume',crash:'Retry'}[mode];
-    byId('card-title').textContent = {ready:'One Bad Wheel',help:'How to play',guide:'Steering',pause:'Paused',crash:Course.crashReason==='erased'?'Erased':Course.crashReason==='abducted'?'Taken':Course.crashReason==='pedestrian'?'Collision':Course.runoff?'Off road':Course.impact?.vehicle?.unit?'Stopped':'Wrecked'}[mode];
+    byId('card-title').textContent = {ready:'One Bad Wheel',help:'How to play',guide:'Steering',pause:'Paused',crash:Course.crashReason==='erased'?'Crushed':Course.crashReason==='abducted'?'Taken':Course.crashReason==='pedestrian'?'Collision':Course.runoff?'Off road':Course.impact?.vehicle?.unit?'Stopped':'Wrecked'}[mode];
     byId('status').textContent = mode === 'crash' ? 'Run finished.' : mode === 'pause' ? 'Run paused.' : '';
     if(mode==='ready' && challenge) byId('status').textContent='Challenge. Beat '+challenge.target+' m on this run.';
-    if(mode==='crash') byId('status').textContent=(newRecord?'New personal best. ':'')+Course.closeCalls+
-      ' close calls.'+(Course.practice?' Practice run.':challenge?' Target distance '+challenge.target+' m.':'');
-    if(mode==='help') byId('status').textContent='The cart pulls right. Close passes startle nearby drivers; your score follows distance. City sidewalks are rideable. A brighter searchlight means a federal van has committed to your line.';
+    if(mode==='crash') byId('status').textContent=(recordGain?'New personal best. ':'')+
+      (Course.practice?'Practice run.':challenge?'Target distance '+challenge.target+' m.':'');
+    if(mode==='crash' && !Course.practice){
+      const next=Course.nextLandmark();
+      byId('status').textContent+=' '+(next.metres-Course.distanceMetres)+' metres to '+next.name+'.';
+    }
+    if(mode==='help') byId('status').textContent='The cart pulls right. Take a ramp to change interstates and lose a star. Drive clean to lose the pursuit. A motorcycle club may retaliate if you clip a rider.';
     if(mode==='guide') byId('status').textContent=guideTouch?'Tap the left half to go left or the right half to go right. Your first tap starts the run.':'Steer with A and D or the left and right arrows. Press a steering key to start.';
     byId('run-distance').textContent = (Course.distanceMetres ?? Math.floor(Course.distance/10)) + ' m';
     byId('run-score').textContent = Course.score + ' m';
@@ -155,17 +160,18 @@
       if(!fromGuide)guideAge=1;
       Course.start(challenge?.seed);
       resultId++;
-      newRecord=false;
+      recordGain=0;
       shareLabel='';
       remainder = 0;
       impactTime = 0;
       crashMenu = false;
-      lastCloseCall=null;lastPileup=null;lastBikeHit=null;
+      lastPileup=null;lastBikeHit=null;
     }
     WheelSound.start(fresh);
     paused = false;
     previous = null;
     overlay.hidden = true;
+    byId('status').textContent='';
     byId('hud').hidden = false;
     start.blur();
     updateReadouts();
@@ -204,20 +210,26 @@
       }
       updateReadouts();
       if (Course.state === 'crash') {
-        impactTime = 0;
+        // Contact may be partway through a display frame. Finish that
+        // frame with the wreck instead of discarding its remaining time.
+        impactTime = remainder;
+        remainder = 0;
         clearInput();
         saveBest();
         WheelSound.crash(Course);
         byId('hud').hidden = true;
-      } else WheelSound.move(Course);
+      } else {
+        WheelSound.move(Course);
+      }
       Scene.draw(context,Course,impactTime);
     } else if (Course.state === 'crash' && !document.hidden) {
       const previousImpact = impactTime;
       impactTime += dt;
-      if (previousImpact < 3 || Math.floor(previousImpact*12)!==Math.floor(impactTime*12) &&
+      if (previousImpact < 4 || Math.floor(previousImpact*12)!==Math.floor(impactTime*12) &&
           (Course.impact?.vehicle && Course.impact.side==='front' || Course.lastPileup && Course.elapsed-Course.lastPileup.time<2))
         Scene.draw(context,Course,impactTime);
-      if (!crashMenu && impactTime >= 1.25) {
+      WheelSound.aftermath(Course);
+      if (!crashMenu && impactTime >= (Course.impact?.tumble?1.96:1.25)) {
         crashMenu = true;
         menu('crash');
       }
@@ -235,6 +247,13 @@
 
   function steerPointer(event) {
     if (event.button !== 0) return;
+    // A fresh tap can skip the remainder of the wreck, just like Space.
+    // A second thumb arriving while steering must not start a new run.
+    if (Course.state === 'crash' && !crashMenu) {
+      event.preventDefault();
+      if (event.isPrimary) begin(true,event);
+      return;
+    }
     if (paused || Course.state !== 'run') return;
     event.preventDefault();
     canvas.setPointerCapture(event.pointerId);
@@ -357,7 +376,7 @@
   else window.addEventListener('resize',resize);
   window.addEventListener('blur',pause);
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); previous = null; });
-  Course.reset();
+  Course.reset(challenge?.seed);
   resize();
   updateReadouts();
   menu('ready');

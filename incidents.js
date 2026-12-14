@@ -1,0 +1,428 @@
+// Incidents are attached to gaps and vehicles that already exist. A run has
+// a separate random stream for them so sampling a gap can't re-roll traffic.
+const Incidents=(()=>{
+  'use strict';
+  function hash(a,b){
+    let h=Math.imul(a^b,0x9e3779b1);
+    h=Math.imul(h^h>>>16,0x7feb352d);
+    h=Math.imul(h^h>>>15,0x846ca68b);
+    return (h^h>>>16)>>>0;
+  }
+  function reset(c){
+    const k=hash(c.seed,0x1a66c7);
+    c.incident=null;
+    c.hazards={lastTime:-Infinity,draw:0,history:[],count:0,
+      next:c.elapsed+.15+k%220*.01,first:k%100<78?4130+(k>>>13)%2060:11400+(k>>>13)%1660};
+  }
+  // Each seed rules out one opener. Choose that seed on an ordinary retry
+  // so the last opening hazard can't lead twice, even if the preferred
+  // choice doesn't fit the road. A shared seed includes that same rule.
+  const openings=['tread','flat','spill','queue','wind','water','merge','works'];
+  // Choose the less common arrivals separately so the old combinations
+  // retain their relative weights and are still available on both routes.
+  const special=h=>h%13===4?'pass':h%13===0?'skiff':null;
+  const opener=h=>special(h)??(h%9===7?'yield':openings[h%openings.length]);
+  const opening=seed=>opener(hash(seed,0xe36ba));
+  const rested=seed=>opener(hash(seed,17));
+  const previous=[];
+  function freshSeed(){
+    let best;
+    for(let n=0;;n++){
+      const seed=Math.floor(Math.random()*4294967296);
+      if(!previous.length)return seed;
+      if(rested(seed)===previous[0]){
+        best=seed;
+        if(!previous.includes(opening(seed)))return seed;
+      }
+      if(n>=128)return best??seed;
+    }
+  }
+  function kick(c,n){
+    // A light obstacle steals some steering authority. Even two adjacent
+    // cones can't multiply a wheel snag into an uncontrollable launch.
+    const e=c.incident;
+    if(!e || !Number.isFinite(n))return;
+    c.velocity+=Math.max(-64,Math.min(64,n));
+    if(!e.thud || c.elapsed-e.thud>.095)e.thud=c.elapsed;
+  }
+  function soundsClear(c,time){
+    return ![c.motorClub?.lastPass,c.visitors?.lastTime,c.assistance?.time,
+      c.lastMedicTime,c.ambulance?.encounterTime].some(t=>Math.abs(t-time)<12) &&
+      !c.traffic.some(v=>(v.medic||v.club||v.visitor||v.disabled) && Math.abs(time-v.encounterTime)<12);
+  }
+  function straight(c,y,pad){
+    const local=y<c.freewayStart;
+    if(local)return c.route && y>c.forkEnd+pad && y<c.freewayStart-pad;
+    if(y<c.freewayEnd+pad || c.interchangeAt(y,pad) ||
+        y>c.cityStart-2230 && y<c.desertStart+1300)return false;
+    // The next road beyond an unchosen exit isn't settled yet.
+    const last=c.interchanges.at(-1);
+    return !last || last.decision!==null || y<last.start;
+  }
+  function begin(c,kind,key,x,safeX,y,at,car=null){
+    const s=c.hazards;
+    const asset=kind==='spill'?Spill:kind==='works'?Works:kind==='flat'?Flat:
+      kind==='tread'?Tread:kind==='yield'?MoveOver:kind==='skiff'||kind==='pass'?Highway:
+      kind==='merge'||kind==='queue'?Drivers:Squall;
+    const e=c.incident={kind,key,x,safeX,y,at,car,asset,kick,grip:1,wind:0};
+    if(car){
+      // Keep the event reference out of serialized vehicle snapshots.
+      Object.defineProperty(car,'incident',{value:e,configurable:true});
+      car.mergeCandidate=false;
+    }
+    s.lastTime=at;
+    s.history.unshift(kind);s.history.length=Math.min(3,s.history.length);
+    if(!s.count && !c.practice){previous.unshift(kind);previous.length=Math.min(3,previous.length);}
+    s.count++;
+    const gap=hash(key,0xc9db)/4294967296;
+    s.next=at+31+gap*21+gap**5*12;
+    asset.start(c,e);
+  }
+  function maintenance(c,key){
+    // Replace an offscreen commuter with a stationary works truck. Book
+    // a break before it so another car can't meet the cart at the taper.
+    if(c.wanted || c.x< -134 || c.distance<c.freewayEnd-220)return false;
+    for(const v of c.traffic){
+      const at=v.encounterTime,lead=at-c.elapsed,y=v.encounterY;
+      if(lead<6.2 || lead>9.7 || v.y-c.distance<Math.max(490,(c.viewHeight||0)*.73+45) ||
+         !ordinary(v) || v.lane!==2 && v.lane!==4 ||
+         !straight(c,y,710) || !soundsClear(c,at) || Math.abs(y-c.bayAt)<900)continue;
+      const x=v.lane===2?-100:-48,safeX=x===-100?-48:-100;
+      const others=c.traffic.filter(b=>b!==v && b.speed>0 && b.y<y+110 && b.y>y-1180);
+      if(others.some(b=>!ordinary(b) || b.ramp || b.laneChange ||
+        b.encounterTime-at> -2.18 && b.encounterTime-at<1.35 ||
+        b.y>y-470 && b.y<y+74 && b.lane===v.lane))continue;
+      for(const b of others){
+        // A driver already ahead of the works stays there. Approaching
+        // drivers signal and merge before reaching the first cone.
+        if(b.y>=y+74 || b.encounterTime>at+4.8)continue;
+        b.passWorks=y;
+        if(b.lane===v.lane)b.worksLane=x===-100?4:2;
+      }
+      Object.assign(v,{x,y,offset:0,angle:0,model:2,color:key&4?'#bb793d':'#ca9956',
+        disabled:true,rack:null,turnSignal:'hazards',signalSince:c.elapsed,vx:0,vy:0,speed:0});
+      begin(c,'works',key,x,safeX,y,at,v);
+      return true;
+    }
+    return false;
+  }
+  function ordinary(v){
+    return v.speed>0 && !v.wreck && !v.unit && !v.ramp && !v.swerve &&
+      !v.disabled && !v.club && !v.medic && !v.incident && !v.visitor &&
+      !v.brake && !v.laneChange && !v.passWorks;
+  }
+  function vehicle(c,key,kind){
+    const limit=Math.max(470,(c.viewHeight||0)*.73+46);
+    for(const v of c.traffic){
+      const at=v.encounterTime,lead=at-c.elapsed,y=v.encounterY;
+      if(!ordinary(v) || lead<4 || lead>9 || v.y-c.distance<limit ||
+         !straight(c,y,540) || !soundsClear(c,at) || Math.abs(y-c.bayAt)<750)continue;
+      const local=y<c.freewayStart;
+      if(local && (v.district!==c.route || v.y<c.forkEnd+30) ||
+          !local && (v.lane!==2&&v.lane!==4 || c.x< -134))continue;
+      const lane=c.roads(y).find(r=>r.id===(local?c.route:'northbound'));
+      if(!lane)continue;
+      const x=lane.lanes[local?(c.route==='market'?2:v.branchLane):v.lane===4?1:0].x+v.offset;
+      const safeX=lane.lanes[local&&c.route==='market'?1:x<(lane.left+lane.right)/2?1:0].x;
+      // On Millhaven opposing lanes can be occupied. Never plan a move
+      // that would force the cart into an oncoming vehicle.
+      const neighbors=c.traffic.filter(b=>b!==v && (local?b.district===c.route:b.speed>0));
+      if(kind==='pass'){
+        // Borrow an existing pair on the same carriageway. After the
+        // first pass there must be time to get back around the slower van.
+        if(local || v.lane!==4 || c.wanted || lead<4.65 || Math.abs(x-v.x)>4 ||
+            !straight(c,y,850) || !soundsClear(c,at+2.5))continue;
+        const ahead=neighbors.filter(b=>b.encounterTime>at).sort((a,b)=>a.encounterTime-b.encounterTime)[0];
+        if(!ahead || !ordinary(ahead) || ahead.y-c.distance<limit || ![2,4].includes(ahead.lane) ||
+            ahead.encounterTime-at<1.85 || ahead.encounterTime-at>2.75 ||
+            !straight(c,ahead.encounterY,680) ||
+            neighbors.some(b=>b!==ahead && b.encounterTime>at-1.74 && b.encounterTime<ahead.encounterTime+1.59))continue;
+        v.rack=null;v.model=0;
+        begin(c,kind,key,safeX+v.offset,lane.lanes[1].x,y,at,v);
+        const e=c.incident;
+        e.lead=ahead;
+        Object.assign(ahead,{model:1,lane:4,x:lane.lanes[1].x+ahead.offset,rack:null,
+          delivery:true,mergeCandidate:false,color:'#b7b4a2'});
+        Object.defineProperty(ahead,'incident',{value:e,configurable:true});
+        return true;
+      }
+      if(kind==='skiff'){
+        // Use the truck's reserved slot, including spare length for the
+        // trailer. Only tow on an open coastal road or the first interstate.
+        if(local && c.route!=='river' || !local && v.lane!==4 ||
+          v.y-c.distance<limit+72 || c.wanted>1 || !straight(c,y,790) ||
+          Math.abs(x-v.x)>4 || neighbors.some(b=>b.encounterTime>at-2.03 && b.encounterTime<at+1.65))continue;
+        Object.assign(v,{model:2,rack:null,color:['#767f72','#aead9c','#607889','#934f3e'][key%4]});
+        begin(c,kind,key,x,safeX,y,at,v);
+        return true;
+      }
+      if(neighbors.some(b=>Math.abs(b.encounterTime-at)<(kind==='spill'?1.42:1.66)))continue;
+      // The cart overtakes a following driver FIRST. Project their gap
+      // through the slowdown, including the road still visible behind us.
+      if(kind==='flat' && neighbors.some(b=>{
+        if(b.speed<=0 || (!b.laneChange && (b.lane!==v.lane || local && b.branchLane!==v.branchLane)))return false;
+        if(b.encounterTime>at)return b.encounterTime-at<3.8;
+        const gap=y-b.encounterY-(at-b.encounterTime)*b.speed;
+        const closing=b.speed-.53*v.speed;
+        return gap<56+.47*v.speed+Math.max(0,closing)*(local?3.4:2.7);
+      }))continue;
+      if(kind==='queue'){
+        if(local && c.route==='market' || v.y>y-230 || Math.abs(v.x-x)>5)continue;
+        if(neighbors.some(b=>b.speed>0 && b.encounterTime-at>0 && b.encounterTime-at<3.1 &&
+          (b.laneChange || b.lane===v.lane && (!local || b.branchLane===v.branchLane))))continue;
+      }
+      if(kind==='merge'){
+        if(local || v.lane!==4 || c.wanted || lead<5.1 || !straight(c,y,750) ||
+          c.landscape(y,1)>.12 || Math.abs(y-15340)<320 || Math.abs(y-16240)<320)continue;
+        if(neighbors.some(b=>b.y<y+52 && b.y+(b.vy??b.speed)*lead>y-72 && b.lane===4))continue;
+      }
+      if(kind==='yield'){
+        // The through driver moves over for an occupied shoulder. Book
+        // only an isolated right-lane car, with both lanes clear during
+        // the approach and no ramp, bridge, river wall or railway nearby.
+        if(local || v.lane!==4 || c.wanted || lead<5 || Math.abs(v.x-x)>4 ||
+          !straight(c,y,780) || c.landscape(y,1)>.12 || Math.abs(y-12780)<270 ||
+          Math.abs(y-15340)<320 || Math.abs(y-16240)<320 ||
+          neighbors.some(b=>Math.abs(b.encounterTime-at)<1.79 ||
+            Math.abs(b.y+(b.vy??b.speed)*lead-y)<130))continue;
+        // x names the lane that will be occupied as the cart catches up.
+        begin(c,kind,key,safeX+v.offset,lane.lanes[1].x,y,at,v);
+        return true;
+      }
+      if(kind==='spill'){v.model=2;v.color=['#a86e53','#597578','#7c8464'][key%3];}
+      v.rack=null;
+      begin(c,kind,key,x,safeX,y,at,v);
+      return true;
+    }
+    return false;
+  }
+  function weather(c,key,kind,distanceAt){
+    const at=c.elapsed+4.7+(key>>>8)%145*.01,y=distanceAt(at);
+    if(!straight(c,y,420) || !soundsClear(c,at) || Math.abs(y-c.bayAt)<830)return false;
+    const local=y<c.freewayStart,west=!local && c.x< -134;
+    const road=c.roads(y).find(r=>r.id===(local?c.route:west?'southbound':'northbound'));
+    if(!road)return false;
+    const front=c.weather.front;
+    if(kind==='water'){
+      if(!front?.rain || at<front.start+3 || at>front.stop+8)return false;
+    }else if(kind==='wind' && (local?c.route!=='river':c.landscape(y,1)<.55 && c.weather.cloud<.25 && (key&15)>4))return false;
+    const east=local && c.route==='market'?2:key%2;
+    let x=road.lanes[east].x,safeX=road.lanes[east===1?0:1].x;
+    if(kind==='tread'){
+      // Do not place road debris underneath an approaching car. Test
+      // the track each driver will sweep from now until the cart arrives.
+      if(local && c.route==='market' || west)return false;
+      for(const px of [x,safeX]){
+        const occupied=c.traffic.some(v=>{
+          if(v.speed<=0 || local && v.district!==c.route)return false;
+          const vy=v.vy??v.speed,dt=at-c.elapsed;
+          if(Math.abs(v.encounterTime-at)<1.08)return true;
+          const dx=local?road.lanes[v.branchLane]?.x:v.lane===4?-48:-100;
+          return v.y<=y+38 && v.y+dt*vy>=y-62 && (v.laneChange||v.mergeCandidate||Math.abs(dx-px)<29);
+        });
+        if(occupied)continue;
+        begin(c,kind,key,px,px===x?safeX:x,y,at);
+        return true;
+      }
+      return false;
+    }
+    // Put standing water where a driver can see a dry line beside it.
+    const pack=c.traffic.filter(v=>Math.abs(v.encounterTime-at)<1.05 &&
+      (local?v.district===c.route:(v.speed<0)===west));
+    if(pack.length>1 || pack[0]?.laneChange)return false;
+    if(kind==='water' && pack.length){
+      const v=pack[0];
+      if(!ordinary(v) || local && v.speed<0)return false;
+      if(Math.abs(v.x-x)>Math.abs(v.x-safeX))[x,safeX]=[safeX,x];
+      v.mergeCandidate=false;
+    }
+    if(kind==='wind')x=(road.left+road.right)*.5;
+    begin(c,kind,key,x,safeX,y,at);
+    return true;
+  }
+  function step(c,dt,distanceAt){
+    const t=c.elapsed,s=c.hazards;
+    if(!s || c.legacy)return;
+    let e=c.incident;
+    if(e){
+      e.asset.step(c,e,dt);
+      if(c.distance>e.y+680)c.incident=null;
+      return;
+    }
+    if(t<s.next || c.distance<s.first || !c.route || c.onService ||
+       c.distance>c.cityStart-1350 && (c.dryLake || c.distance<c.desertStart+1000))return;
+    const k=hash(c.seed,0x25337+s.draw++);
+    s.next=t+.92+(k>>>16)%166*.01;
+    if(c.wanted>=3 || c.patrol?.plan || c.backup?.plan)return;
+    const wet=c.weather.front?.rain && c.weather.front.start<t+3 && c.weather.front.stop>t-3;
+    const choices=wet?['water','water','wind','spill','flat','queue','merge','tread','works','yield']:
+      ['works','flat','wind','spill','merge','tread','queue','yield'];
+    // A quiet stretch opens the selection to the next suitable event.
+    // Keep the same checks for sight lines and other drivers either way.
+    const lull=Number.isFinite(s.lastTime) && t-s.lastTime>73;
+    for(let i=0;i<(lull?choices.length+2:1) && !c.incident;i++){
+      const type=!s.count && s.draw===1?opening(c.seed):
+        (i===0 && !wet?special(k):lull && i===1?'pass':lull && i===2?'skiff':null)??choices[((k>>>5)+i)%choices.length];
+      if(s.history.includes(type) || !s.count && type===rested(c.seed))continue;
+      if(type==='works')maintenance(c,k);
+      else if(type==='water'||type==='wind'||type==='tread')weather(c,k,type,distanceAt);
+      else vehicle(c,k,type);
+    }
+  }
+  // Derive position and speed from one curve for each driver. It keeps the
+  // body, brake lamps and collision velocity together at different frame rates.
+  const clamp=x=>Math.max(0,Math.min(1,x));
+  const ease=t=>clamp(t)**2*(3-2*clamp(t));
+  const integral=t=>{const u=clamp(t);return u**3*(1-u*.5)+Math.max(0,t-1);};
+  const Highway={
+    start(c,e){
+      const v=e.car;
+      e.from=v.x;
+      if(e.kind==='pass'){
+        e.release=e.at-2.12;
+        v.signalSince=e.release-1.06;
+        return;
+      }
+      // The drawbar meets the tow ball 23px behind the pickup. Keep the
+      // skiff in the traffic array, so other traffic and the cart see it.
+      const trailer=e.trailer={...v,id:v.id+'-skiff',boat:true,model:2,halfWidth:10,halfLength:24,
+        color:e.key&512?'#64868a':'#768994',y:v.y-52,encounterY:e.y-52,
+        encounterTime:e.at-52/Math.max(90,c.forwardSpeed-v.speed),mergeCandidate:false};
+      Object.defineProperty(trailer,'incident',{value:e,configurable:true});
+      c.traffic.push(trailer);
+      e.release=e.at-2;
+    },
+    move(e,t,v){
+      const pass=e.kind==='pass',age=t-e.release;
+      const gain=pass && v===e.car?12:0;
+      // The overtaking car picks up a little speed as its indicator goes
+      // out. Integrate acceleration so there is no jump at the lane line.
+      const seconds=2.24;
+      v.y=v.encounterY+v.speed*(t-v.encounterTime)+gain*seconds*(integral(age/seconds)-integral(2.12/seconds));
+      if(v.boat)v.y=e.y-52+v.speed*(t-e.at);
+      v.vy=v.speed+gain*ease(age/seconds);
+      v.vx=0;v.angle=0;
+      if(gain){
+        const u=clamp(age/seconds),dx=e.x-e.from;
+        v.x=e.from+dx*ease(u);v.vx=dx*6*u*(1-u)/seconds;
+        v.angle=.53*Math.atan2(v.vx,v.vy);
+        v.turnSignal=t>=v.signalSince && u<.94?'left':null;
+        if(u===1)v.lane=2;
+      }else if(v.boat){
+        const tow=e.car;
+        if(tow.wreck)return;
+        const wobble=t*3.4+(e.key%37);
+        v.angle=.021*Math.sin(wobble);
+        v.x=tow.x-29*Math.sin(v.angle);
+        v.vx=-29*.021*3.4*Math.cos(wobble);
+      }
+    },
+    step(){},ground(){},draw(){}
+  };
+  const MoveOver={
+    start(c,e){
+      const v=e.car;
+      e.stop=e.y+12;
+      e.release=e.at-1.53;
+      e.from=v.x;
+      v.signalSince=e.release-.93;
+      const truck=e.truck={
+        id:v.id+'-service',x:-6,y:e.stop,lane:4,branchLane:0,offset:42,
+        color:e.key&8?'#b6b5a4':'#be8d47',model:2,facing:'up',rescue:true,disabled:true,
+        speed:0,vx:0,vy:0,angle:.035,encounterTime:e.at,encounterY:e.stop,
+        turnSignal:'hazards',signalSince:c.elapsed
+      };
+      Object.defineProperty(truck,'incident',{value:e,configurable:true});
+      c.traffic.push(truck);
+    },
+    move(e,t,v){
+      // Smooth lateral velocity into and out of the pass. The driver
+      // clears the right lane before the cart reaches their bumper.
+      const duration=1.76,u=clamp((t-e.release)/duration),dx=e.x-e.from;
+      v.x=e.from+dx*ease(u);v.y=e.y+v.speed*(t-e.at);
+      v.vx=dx*6*u*(1-u)/duration;v.vy=v.speed;
+      v.angle=.31*Math.atan2(v.vx,v.vy);
+      v.turnSignal=t>=v.signalSince && u<.94?'left':null;
+      if(u>=1)v.lane=2;
+    },
+    step(){},draw(){},
+    ground(g,c,e,left,far,t){
+      const truck=e.truck;
+      if(truck.wreck)return;
+      const x=Math.round(truck.x-left),y=Math.round(far-truck.y);
+      for(const s of [-1,1]){
+        const blink=(Math.floor(t*8)+(s<0?4:0))%8;
+        if(blink!==0 && blink!==2)continue;
+        g.fillStyle='#f8b44315';g.fillRect(x+s*11-8,y-4,16,13);
+        g.fillStyle='#f6b84115';g.fillRect(x+s*11-5,y-2,10,9);
+      }
+    },
+    trim(g,v,ox,oy){
+      if(!v.rescue)return;
+      // Nested extension ladder on the offside rack, black tie straps,
+      // reflective strips along the tailgate. It travels with the body.
+      const x=Math.round(ox)+4,y=Math.round(oy)-8;
+      const box=(dx,dy,w,h,color)=>{g.fillStyle=color;g.fillRect(x+dx,y+dy,w,h);};
+      box(0,0,6,27,'#414947');
+      for(let i=1;i<27;i+=3)box(1,i,4,1,'#a5aba3');
+      for(const j of [0,4]){
+        box(j,0,2,26,'#8d603a');box(j,0,1,26,'#dfae62');
+        box(j,0,1,1,'#f2d39b');box(j,25,2,1,'#6c4831');
+      }
+      for(const i of [5,20])box(-1,i,8,2,'#394347');
+      for(let i=-6;i<6;i+=3){
+        g.fillStyle=i%2?'#b85238':'#e5d4a1';g.fillRect(i,20,3,1);
+      }
+    }
+  };
+  const Drivers={
+    start(c,e){
+      const v=e.car;
+      if(e.kind==='merge'){
+        e.stop=e.y-64;
+        e.release=e.at-1.95;
+        v.signalSince=e.release-1.32;
+      }else{
+        // A driver brakes and the following commuter reacts a moment later.
+        // Both cars occupy a single reserved slot in the traffic stream.
+        const lead=e.lead={...v,id:v.id+'-lead',y:v.y+81,encounterY:e.y+81,
+          color:['#5c747e','#b5aea0','#7b554f','#536068'][e.key%4],model:(v.model+1)%3};
+        Object.defineProperty(lead,'incident',{value:e,configurable:true});
+        c.traffic.push(lead);
+        e.release=e.at-1.84;
+      }
+      this.move(e,c.elapsed,v);
+    },
+    move(e,t,v){
+      if(e.kind==='merge'){
+        const age=t-e.release,travel=2.18*v.speed*integral(age/2.18);
+        const u=clamp((travel-2)/119),slope=6*u*(1-u)*(e.x+6)/119;
+        v.x=-6+(e.x+6)*ease(u);v.y=e.stop+travel;
+        v.vy=v.speed*ease(age/2.18);v.vx=slope*v.vy;
+        v.angle=Math.atan(slope)*.67;
+        v.turnSignal=t>=v.signalSince && u<.96?'left':null;
+        if(t<e.release)v.lampsUntil=e.release;
+      }else{
+        const age=t-e.release-(v===e.lead?0:.39);
+        const loss=v.speed*.43,slow=age/.78,go=(age-1.27)/1.05;
+        v.vy=v.speed-loss*(ease(slow)-ease(go));
+        v.y=v.encounterY+v.speed*(t-e.at)-loss*(.78*integral(slow)-1.05*integral(go));
+        v.x=e.x;v.vx=0;v.angle=0;
+        if(age>=0 && age<1.26)v.lampsUntil=t+.09;
+      }
+    },
+    step(){},draw(){},
+    ground(g,c,e,left,far,t){
+      // Brake flare on the asphalt under each rear bumper, in sequence.
+      for(const v of [e.lead,e.car]){
+        if(!v || v.wreck || !(v.lampsUntil>t))continue;
+        const x=Math.round(v.x-left),y=Math.round(far-v.y);
+        for(const sign of [-1,1]){
+          g.fillStyle='#d2493a19';g.fillRect(x+sign*7-5,y+18,10,7);
+          g.fillStyle='#fa6b4528';g.fillRect(x+sign*7-3,y+19,6,4);
+        }
+      }
+    }
+  };
+  return {reset,step,freshSeed};
+})();

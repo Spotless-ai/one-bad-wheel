@@ -3,7 +3,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-WIDTH, HEIGHT, COUNT = 160, 256, 48
+WIDTH, HEIGHT, COUNT, PRESS = 176, 256, 48, 16
 ORIGIN = 128
 Y, X = np.mgrid[:HEIGHT, :WIDTH].astype(float)
 Y -= ORIGIN
@@ -15,9 +15,9 @@ PALETTE = np.array([
 DITHER = np.array([[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]]) / 16 - .5
 
 
-def bake(grip):
-    # The back of the right hand faces the camera. The thumb opposes the
-    # index; the three ulnar fingers close in sequence under the knuckles.
+def bake(grip, load=0):
+    # The back of the right hand faces the camera. The thumb tucks under the
+    # palm and the three ulnar fingers close in sequence under the knuckles.
     levels = np.array([
         [-130,137,30,10,14],[-88,119,27,11,15],[-35,102,21,12,13],
         [-10,91,17,12,11],[3,87,18,12,11],[19,81,24,12,14],
@@ -28,7 +28,7 @@ def bake(grip):
     # Pronation of the wrist turns the thumb pad towards the index. Project
     # each cross section of the palm as a rotated ellipse rather than
     # squeezing the finished picture. The nearer knuckles occlude the far ones.
-    roll=np.deg2rad(-16+31*grip)
+    roll=np.deg2rad(-16+31*grip-7*load)
     cs,sn=np.cos(roll),np.sin(roll)
     projected=np.sqrt((radius*cs)**2+(rz*sn)**2)
     u=(X-axis-(z0-14)*sn)/projected
@@ -118,7 +118,7 @@ def bake(grip):
     sculpture(52,49,10,13,18,12)
     opposition=np.clip((grip-.20)/.80,0,1)
     opposition=opposition**2*(3-2*opposition)
-    thumb_root=(32-4*opposition,69+7*opposition,13+opposition)
+    thumb_root=(32+8*opposition,69-9*opposition,13-3*opposition)
     bone(project((53,39,12)),project(thumb_root),10.6,8.1,.84,6)
     bone(project((51,55,13)),project((37-3*opposition,64+3*opposition,12)),7,5,.68,5)
     sculpture(43,58,10,11,12,9)
@@ -131,10 +131,19 @@ def bake(grip):
                 [(84,64,16),(94,80,24),(92,86,11),(84,82,3)],.07),[7.5,6.4,5.4,4.6])
     finger(curl([(69,66,17),(72,90,21),(70,106,15),(64,118,9)],
                 [(69,66,17),(79,84,25),(76,95,12),(65,94,5)],.13),[8.1,7,5.9,4.8])
-    finger(curl([(53,64,16),(49,86,19),(44,103,16),(41,116,9)],
-                [(53,64,16),(44,83,21),(36,96,13),(30,106,8)],.09),[8.1,7.0,5.8,4.7])
+    # On a strike the index stays long while the other fingers close.
+    # Drop the pad below the curled tips. Keep the first web open so the
+    # thumb reads as a separate digit all the way down to the asphalt.
+    # Pressure flexes the middle knuckle. The nail rolls flat and the pad
+    # spreads, with the camera tracking the joint rather than the wrist.
+    extended=[(53,64,16),(53+5*load,86-5*load,21+4*load),
+              (51+4*load,103-7*load,16-5*load),(49-4*load,114-8*load,6)]
+    index=curl([(53,64,16),(49,86,19),(44,103,16),(41,116,9)],
+               extended,.09)
+    finger(index,[8.1,7.0,5.8,4.7+1.05*load])
+    tucked=[(40,60,10),(37,68,-6),(45,71,-13)]
     thumb= curl([(32,69,13),(17,83,12),(10,97,8)],
-                [(28,76,14),(16,93,16),(27,104,10)],.20)
+                tucked,.20)
     finger(thumb,[8.5,6.5,5.3])
     for x,y,z,r in [(53,63,17,8),(69,66,17,8),(84,63,15,7),(96,57,14,6)]:
         sculpture(x,y,z,r,r*.90,8)
@@ -161,12 +170,16 @@ def bake(grip):
     rgb=PALETTE[np.clip(density.astype(int),0,len(PALETTE)-1)].copy()
     rgb+=np.rint(rim[...,None]*np.array([25,9,-2])).astype(int)
     alpha=np.where(mask,255,0).astype(np.uint8)
-    return Image.fromarray(np.dstack((np.clip(rgb,0,255).astype(np.uint8),alpha)))
+    tip=project(index[-1])
+    return Image.fromarray(np.dstack((np.clip(rgb,0,255).astype(np.uint8),alpha))), (round(float(tip[0]),1),round(float(tip[1]+ORIGIN),1))
 
 
 if __name__ == '__main__':
-    atlas=Image.new('RGBA',(WIDTH*8, HEIGHT*(COUNT//8)))
-    for i in range(COUNT):
-        atlas.paste(bake(i/(COUNT-1)),((i%8)*WIDTH,(i//8)*HEIGHT))
+    atlas=Image.new('RGBA',(WIDTH*8, HEIGHT*((COUNT+PRESS)//8)))
+    for i in range(COUNT+PRESS):
+        frame,tip=bake(min(1,i/(COUNT-1)),max(0,(i-COUNT+1)/PRESS))
+        if i%6==0 or i>=COUNT-1:
+            print(i,tip)
+        atlas.paste(frame,((i%8)*WIDTH,(i//8)*HEIGHT))
     path=Path(__file__).resolve().parents[1]/'playback-hand.png'
     atlas.save(path,optimize=True)
