@@ -4084,9 +4084,9 @@ const Scene = (() => {
       }
     }
     for(const v of [-7,3,9])wire([-5.6,v,2],[5.6,v,2],'#839591');
-    wire([-8,10.5,15],[8,10.5,15],'#aa673b',2.25);
-    wire([-8,10.5,16],[8,10.5,16],'#e2a755',1.45);
-    wire([-7.7,9.9,16],[-2.7,9.9,16],'#f1cc87');
+    wire([-8,10.5,15],[8,10.5,15],pose.spare?'#853e35':'#aa673b',2.25);
+    wire([-8,10.5,16],[8,10.5,16],pose.spare?'#b75d48':'#e2a755',1.45);
+    wire([-7.7,9.9,16],[-2.7,9.9,16],pose.spare?'#db8970':'#f1cc87');
     edges.sort((a,b)=>a.depth-b.depth);
     for(const e of edges){
       if(e.face){surface(g,e.face,e.color);continue;}
@@ -5242,7 +5242,9 @@ const Scene = (() => {
     const length=Math.hypot(normalX,normalY)||1;
     const motion={nx:normalX/length,ny:normalY/length};
     const follow=cartPose?.roll?settled.camera:null;
-    const anchor=view?Math.round(height*.5+view.lead):Math.round(height*.7+(follow?follow.y:-dy*.45));
+    // Preserve the sight line as the closing speeds build on a long run.
+    const ahead=Math.min(24,height*.077)*Math.max(0,Math.min(1,(c.forwardSpeed-186)/72));
+    const anchor=view?Math.round(height*.5+view.lead):Math.round(height*.7+ahead+(follow?follow.y:-dy*.45));
     const lead=path?eased(crashSeconds/.95)*.45*(c.x-c.cameraX):0;
     const cameraX=view?.x??c.cameraX;
     const left=Math.round(cameraX-width/2+(follow?follow.x:dx*(path?.73:.45))+lead);
@@ -5399,7 +5401,8 @@ const Scene = (() => {
     }else if(cartPose?.roll)skidAndShade(g,c,cartPose,left,far,night);
     else cartGroundShadow(g,c.x-left+dx,anchor+dy,angle,night);
     const spare=c.loose && (settled?.poses.get(c.loose)||c.loose);
-    if(spare)cartGroundShadow(g,spare.x-left,far-spare.y,spare.angle,night);
+    if(spare?.roll)skidAndShade(g,c,spare,left,far,night);
+    else if(spare)cartGroundShadow(g,spare.x-left,far-spare.y,spare.angle,night);
     if(c.state==='run')tyreSpray(g,{vy:c.forwardSpeed},c.x-left,anchor,angle,c.weather,c.elapsed,true);
     // Project every vehicle onto the road before painting any sheet metal.
     // A wreck's settled body and contact shadow use the same ground position.
@@ -5514,7 +5517,8 @@ const Scene = (() => {
     for(let i=0;i<patrolStart;i++)actor(vehicles[i]);
     for(const w of c.weeds||[])tumbleweed(g,w,left,far,c.elapsed+crashSeconds);
     for(let i=patrolStart;i<vehicles.length;i++)actor(vehicles[i]);
-    if(spare)cart(g,spare.x-left,far-spare.y,{spare:true,turn:spare.angle,elapsed:c.elapsed});
+    if(spare?.roll)rollingBasket(g,c,spare.x-left,far-spare.y,spare,false);
+    else if(spare)cart(g,spare.x-left,far-spare.y,{spare:true,turn:spare.angle,elapsed:c.elapsed});
     if(happening)happening.asset.draw(g,c,happening,left,far,c.elapsed+crashSeconds);
     // The loose orange rolls out on the turn. Its shadow stays on the asphalt.
     saucer(g,c,left,anchor,c.elapsed+crashSeconds,false);

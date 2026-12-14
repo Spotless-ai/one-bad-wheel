@@ -44,8 +44,31 @@ const Incidents=(()=>{
     // cones can't multiply a wheel snag into an uncontrollable launch.
     const e=c.incident;
     if(!e || !Number.isFinite(n))return;
-    c.velocity+=Math.max(-64,Math.min(64,n));
+    const impulse=Math.max(-64,Math.min(64,n));
+    c.velocity+=impulse;
+    if((e.kind==='spill'||e.kind==='float') && !e.snag){
+      const crate=e.kind==='spill';
+      // Wood catches the axle sharply, vinyl wraps a caster and pulls
+      // for a little longer. Opposite steering always has authority.
+      const sign=Math.sign(impulse)||Math.sign(e.safeX-e.x)||1;
+      const strength=crate?.76+.24*Math.min(1,Math.abs(n)/55):.58+.42*Math.min(1,Math.abs(n)/19);
+      e.snag={at:c.elapsed,duration:crate?.72:.94,impulse,sign,
+        pull:(crate?40:51)*strength,loss:(crate?.29:.39)*strength};
+    }
     if(!e.thud || c.elapsed-e.thud>.095)e.thud=c.elapsed;
+  }
+  function casterDrag(e,t){
+    const s=e.snag;
+    const age=t-s.at,u=age/s.duration;
+    if(u>=1){
+      e.grip=1;e.wind=0;e.yaw=0;e.snag=null;return;
+    }
+    const load=ease(u*6)*(1-ease((u-.32)/.68));
+    e.wind=s.sign*s.pull*load;
+    e.grip=1-s.loss*load;
+    // The basket lags the initial sideways impulse. A short rebound
+    // reads as the caster straightening, with no camera shake.
+    e.yaw=-s.impulse/250*Math.exp(-age*19)+s.sign*load*Math.sin(age*18)*.065;
   }
   function soundsClear(c,time){
     return ![c.motorClub?.lastPass,c.visitors?.lastTime,c.assistance?.time,
@@ -280,6 +303,7 @@ const Incidents=(()=>{
     let e=c.incident;
     if(e){
       e.asset.step(c,e,dt);
+      if(e.snag)casterDrag(e,t);
       if(c.distance>e.y+680)c.incident=null;
       return;
     }
@@ -502,6 +526,41 @@ const Incidents=(()=>{
   // Mallards heading for the inlet. The motorist brakes before the line
   // of ducklings and waits for the straggler to clear the front bumper.
   const CrossingFlock={
+    // The neck, body and feet have separate pivots. The family's outlines
+    // stay intact as the head dips and the wings rock over each planted foot.
+    hen:[
+      '......ccccc....',
+      '...ccchhhbbsc..',
+      '..chhbbbswwbsc.',
+      'cctbbtttshhllsc',
+      '.cbttsswwbhllsc',
+      '..cslnnntthllsc',
+      '...cbbbshhllsc.',
+      '....cccsssssc..'
+    ],
+    bill:[
+      '..cccc....',
+      '.cbsstc...',
+      '.bhlllbc..',
+      '.shlebmmma',
+      '.btbhhmaao',
+      'ctlhhsc...',
+      'shllsc....',
+      'sllsc.....'
+    ],
+    chick:[
+      '....ss..',
+      '...yll..',
+      '.ssyeyma',
+      'tybbyy..',
+      '.bsyls..',
+      '..css...'
+    ],
+    plumage:{
+      c:'#3c332e',s:'#654535',b:'#95643f',t:'#bc8e59',h:'#e1ba7d',
+      w:'#ac8556',l:'#f3deac',n:'#465e7e',e:'#1f2222',
+      m:'#f2a044',a:'#d67831',o:'#8e4c29',y:'#edc467'
+    },
     start(c,e){
       e.release=e.at-2.24;
       e.row=e.y-49;
@@ -527,40 +586,61 @@ const Incidents=(()=>{
     draw(g,c,e,left,far,t){
       const time=t-e.at,py=far-e.row;
       if(time< -5 || py< -15 || py>g.canvas.height+15)return;
+      const stamp=(art,x,y)=>{
+        for(let row=0;row<art.length;row++){
+          const line=art[row];
+          for(let col=0;col<line.length;){
+            const tone=line[col],start=col++;
+            while(line[col]===tone)col++;
+            if(tone==='.')continue;
+            g.fillStyle=this.plumage[tone];
+            g.fillRect(x+start,y+row,col-start,1);
+          }
+        }
+      };
+      const rush=e.hurry?ease((t-e.hurry)/.74):0;
+      const pace=e.x+7+31*(time+1.85)+rush*58;
       for(let i=0;i<=e.brood;i++){
         const late=i===e.brood;
-        // Little one briefly falls behind, then runs to catch the tail.
-        const finish=late?12*(ease((time+2.12)/.42)-ease((time+1.32)/.51)):0;
-        const rush=e.hurry?ease((t-e.hurry+.018*i)/.74):0;
-        const walk=e.x+31*(time+1.85)-i*8-finish*(1-rush)+rush*58;
-        const water=walk>e.bank;
-        const step=t*(late?24:18)+i*2.7+rush*5;
-        const x=Math.round(walk-left-Math.max(0,walk-e.bank-(e.brood-i)*5)*.64);
-        const y=Math.round(py+Math.sin(i*4.1+time*3)*2+i%2*2-(water?0:Math.sin(step)*.68));
+        // The last one pauses, then scurries after its siblings. Keep a
+        // full beak's length of air between adjacent silhouettes.
+        const finish=late?10*(ease((time+2.12)/.5)-ease((time+1.32)/.59)):0;
+        const lag=i?15+(i-1)*10:0;
+        const walk=pace-lag-finish*(1-rush);
+        const dx=walk-e.bank;
+        const water=dx>=0;
+        // The lead bird keeps moving until everyone is swimming, then
+        // they drift together. Use the same bank for feet and wake.
+        const line=walk-.38*Math.max(0,pace-e.bank-15-(e.brood-1)*10);
+        const step=walk*(i?.55:.39)+i*2.7;
+        const x=Math.round(line-left);
+        const y=Math.round(py+Math.sin(i*4.1+time*2.5)*1.6+(i%2?1.8:-1.1));
         if(x< -10 || x>g.canvas.width+10)continue;
         const paint=(dx,dy,w,h,color)=>{g.fillStyle=color;g.fillRect(x+dx,y+dy,w,h);};
+        const sway=Math.sin(step),bob=water?0:Math.round(.65*sway);
         if(!water){
-          paint(i?-2:-4,0,i?6:12,i?4:5,'#101c2369');
-          paint(Math.sign(Math.cos(step)),i?2:3,2,1,'#bc7942');
+          paint(i?-2:-5,1,i?6:12,i?3:5,'#16232973');
+          paint(i?-1:-3,2,i?4:8,i?2:3,'#1e1a1c57');
+          if(!i)paint(6,-2,4,4,'#16232955');
+          const stride=Math.round(Math.cos(step)*(i?1.4:2.4));
+          const toe=(i?2:4)+bob;
+          paint(stride-1,toe-1,1,2,'#aa4d23');
+          paint(stride,toe,i?1:2,1,'#e18834');
+          if(!i)paint(-stride-1,-4+bob,2,1,'#c1672f');
         }else{
           for(const side of [-1,1]){
-            paint(-7,side*(i?2:3),4,1,'#99b1a69e');
-            paint(-10,side*(i?3:4),2,1,'#91a69c87');
+            const dy=side*(i?3:4);
+            paint(i?-3:-6,dy,i?4:7,1,'#adc4b799');
+            paint(i?-5:-10,dy+side,3,1,'#99b1a69e');
+            if(sway>0)paint(i?-7:-13,dy+side*2,2,1,'#91a69c87');
           }
         }
         if(i){
-          paint(-3,-1,5,3,'#493933');paint(-2,-2,4,4,'#755336');
-          paint(-2,-2,3,2,'#cca657');paint(0,-2,3,3,'#e4bf70');
-          paint(1,-2,2,1,'#775435');paint(3,-1,1,1,'#c58b4c');
+          stamp(this.chick,x-4,y-4+bob);
         }else{
-          // Long low back, buff eye stripe and the iridescent wing panel.
-          paint(-6,-1,3,2,'#403634');paint(-4,-3,7,6,'#433a31');
-          paint(-5,-2,10,4,'#836348');paint(-3,-3,6,2,'#bf9c70');
-          paint(-2,-2,5,3,'#a98252');paint(-3,0,4,1,'#414f60');
-          paint(-3,1,3,1,'#d8ccb0');paint(2,-3,4,5,'#694b36');
-          paint(3,-4,4,4,'#bf995d');paint(4,-4,2,1,'#704c34');
-          paint(3,-2,4,1,'#614737');paint(5,-2,1,1,'#171c1e');
-          paint(7,-2,2,2,'#c68842');
+          stamp(this.hen,x-8,y-4+bob);
+          const reach=water || Math.cos(step)>.2?1:0;
+          stamp(this.bill,x+2+reach,y-8+bob+(water?1:0));
         }
       }
     }

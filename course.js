@@ -242,6 +242,9 @@ const Course = (() => {
   const openingTime = accelerationTime + (roadStart - rampLength) / lotCruise;
   const roadRampTime = 105, roadGain = 25;
   const freewayRampTime = 55, freewayGain = 30;
+  // Past the initial ramps add speed gradually, with headroom for
+  // oncoming vehicles and late-game junctions on a small display.
+  const longGain=72,longTime=330;
   const freewayTime = 2*(freewayStart-roadStart) /
     (lotCruise+Math.sqrt(lotCruise**2+2*(roadGain/roadRampTime)*(freewayStart-roadStart)));
   const pullDuration = 2.15, pullSpeed = 40;
@@ -407,9 +410,18 @@ const Course = (() => {
   function distanceAt(time) {
     if (time < 0) return initialSpeed * time;
     if (time <= openingTime) return rampDistance(time, initialSpeed, lotCruise-initialSpeed, accelerationTime);
-    const t=time-openingTime;
+    const t=time-openingTime,late=Math.max(0,t-roadRampTime);
     return roadStart+rampDistance(t,lotCruise,roadGain,roadRampTime)+
-      rampDistance(Math.max(0,t-freewayTime),0,freewayGain,freewayRampTime);
+      rampDistance(Math.max(0,t-freewayTime),0,freewayGain,freewayRampTime)+
+      longGain*(late+longTime*Math.expm1(-late/longTime));
+  }
+  // Derivative of distanceAt, shared by normal runs and checkpoint starts.
+  function speedAt(time){
+    if(time<openingTime)return initialSpeed+(lotCruise-initialSpeed)*Math.min(1,time/accelerationTime);
+    const t=time-openingTime;
+    return lotCruise+roadGain*Math.min(1,t/roadRampTime)+
+      freewayGain*Math.min(1,Math.max(0,(t-freewayTime)/freewayRampTime))-
+      longGain*Math.expm1(-Math.max(0,t-roadRampTime)/longTime);
   }
   function lotTimeAt(y) {
     if (y <= 0) return y / initialSpeed;
@@ -492,7 +504,7 @@ const Course = (() => {
         const closest=d.startY+pullSpeed*Math.max(0,at-d.startTime-.25);
         return Math.abs(d.startY-y)<42 || Math.abs(closest-y)<109;
       }))continue;
-      loose={homeX:x,homeY:y,x,y,dir,at,angle:dir*1.44,
+      loose={id:'loose-cart',spare:true,homeX:x,homeY:y,x,y,dir,at,angle:dir*1.44,
         vx:0,vy:0,spin:0,halfLength:9.8,halfWidth:6.6,delay:((drift>>>20)%27-13)/50};
       break;
     }
@@ -717,7 +729,7 @@ const Course = (() => {
       }
       if(practice.service && interchangeAt(d))game.x=roads(d)[2].lanes[0].x;
       game.cameraX=game.x;game.velocity=d>=freewayStart?-17:0;game.turn=0;
-      game.forwardSpeed=(distanceAt(t+.01)-distanceAt(t))/.01;
+      game.forwardSpeed=speedAt(t);
       nextEncounter=t+1.65;streetWaves=d>=roadStart;nextRider=Math.max(nextRider,d+540);
     }
     resetDispatch(practice);
@@ -2005,9 +2017,26 @@ const Course = (() => {
       const loss=Math.exp(-2*dt);
       p.vx*=loss;p.vy*=loss;p.spin*=loss;
     }
-    // The second basket is lighter than a car. A hit can shove it out
-    // of the way or push it along the aisle without ending the run.
-    const push=(v,player)=>{
+    // Find the middle of the actual overlap along the touching rails.
+    // The offset is the moment arm for both carts, so a square collision
+    // transfers momentum forward and clipping a corner spins the baskets.
+    if(dt>0 && Math.abs(p.y-game.distance)<30){
+      const a={x:game.x,y:game.distance,angle:game.turn,halfWidth:6.7,halfLength:9.7};
+      const normal=contactAxis(a,p);
+      if(normal){
+        const {nx,ny,depth}=normal,tx=-ny,ty=nx;
+        const d=(p.x-a.x)*tx+(p.y-a.y)*ty;
+        const ra=bodyRadius(a,tx,ty),rb=bodyRadius(p,tx,ty);
+        const arm=(Math.max(-ra,d-rb)+Math.min(ra,d+rb))*.5;
+        const nose=bodyRadius(a,nx,ny)-depth*.5;
+        const x=a.x+nx*nose+tx*arm,y=a.y+ny*nose+ty*arm;
+        const co=Math.cos(p.angle),si=Math.sin(p.angle);
+        p.hit=game.elapsed;
+        contact('cart',p,(a.x-p.x)*co-(a.y-p.y)*si,(a.x-p.x)*si+(a.y-p.y)*co,null,{x,y,nx,ny,depth});
+        return;
+      }
+    }
+    const push=v=>{
       const hit=contactAxis(v,p);
       if(!hit)return;
       const {nx,ny,depth}=hit;
@@ -2017,18 +2046,9 @@ const Course = (() => {
       p.vx+=nx*closing*1.19;p.vy+=ny*closing*1.19;
       const arm=(p.y-v.y)*nx-(p.x-v.x)*ny;
       p.spin=Math.max(-7,Math.min(7,p.spin+arm*closing*.006));
-      if(player && !p.hit){
-        p.hit=game.elapsed;
-        const side=Math.abs(nx)>.5?nx:Math.sign(p.x-v.x)||p.dir;
-        const deflect=side*Math.min(43,Math.max(18,closing*.33));
-        game.velocity-=deflect*.66;
-        p.vx+=deflect;p.spin+=deflect*.048;
-      }
     };
-    if(dt>0 && Math.abs(p.y-game.distance)<30)push({x:game.x,y:game.distance,angle:game.turn,
-      vx:game.velocity,vy:game.forwardSpeed,halfWidth:6.7,halfLength:9.7},true);
-    for(const car of game.lotTraffic)if(Math.abs(car.y-p.y)<52)push(car,false);
-    if(p.free)for(const car of game.parked)if(Math.abs(car.y-p.y)<52)push(car,false);
+    for(const car of game.lotTraffic)if(Math.abs(car.y-p.y)<52)push(car);
+    if(p.free)for(const car of game.parked)if(Math.abs(car.y-p.y)<52)push(car);
   }
   // The score and encounter clock stop on impact. This small, separate world
   // advances the bodies already on screen until their momentum dissipates.
@@ -2191,11 +2211,23 @@ const Course = (() => {
       // The run detects the first occupied pixel after a step. Seat the wreck
       // on the approach side of that face before displaying the impact frame.
       if(event.wall)seatCartAtMedian(cart);
-      if(game.impact && game.distance>=roadStart && (event.kind==='traffic'||event.wall))throwCart(cart,event);
+      if(event.kind==='cart'){
+        cart.halfWidth=6.7;cart.halfLength=9.7;
+        throwCart(cart,event);
+      }else if(game.impact && game.distance>=roadStart && (event.kind==='traffic'||event.wall))throwCart(cart,event);
       if(event.kind==='boss'){cart.vy*=.24;cart.vx*=.38;cart.spin=event.side==='left'?1.9:-1.9;}
       bodies.push(cart);
       if(game.loose && Math.abs(game.loose.y-game.distance)<490){
         const other={...game.loose,drag:2,inv:12};
+        if(event.kind==='cart'){
+          throwCart(other,{x:event.x,y:event.y,force:event.force});
+          event.second=other.roll;
+          // Back up the sub-frame penetration without advancing the clock.
+          for(const b of [cart,other]){
+            const adjust=event.patch.depth*(b===cart?-.5:.5);
+            b.x+=adjust*event.patch.nx;b.y+=adjust*event.patch.ny;
+          }
+        }
         poses.set(game.loose,other);bodies.push(other);
       }
       for(const v of [...parked,...game.lotTraffic,...game.traffic,...game.crossings,...game.feds,game.patrol,game.backup]){
@@ -2239,13 +2271,16 @@ const Course = (() => {
         const {x,y,nx,ny}=event.patch;
         const closing=(cart.vx-struck.vx)*nx+(cart.vy-struck.vy)*ny;
         if(closing>0){
-          const impulse=1.075*closing/(cart.inv+struck.inv);
+          const baskets=event.kind==='cart';
+          const lever=b=>(y-b.y)*nx-(x-b.x)*ny;
+          const inverseMoment=b=>3*b.inv/(b.halfWidth**2+b.halfLength**2);
+          const torque=baskets?lever(cart)**2*inverseMoment(cart)+lever(struck)**2*inverseMoment(struck):0;
+          const impulse=(baskets?1.27:1.075)*closing/(cart.inv+struck.inv+torque);
           for(const b of [cart,struck]){
             const dv=impulse*b.inv*(b===cart?-1:1);
             b.vx+=nx*dv;b.vy+=ny*dv;
-            const lever=(y-b.y)*nx-(x-b.x)*ny;
-            const rate=lever*dv/(b.halfWidth**2+b.halfLength**2);
-            const max=b===cart?3.8:1.25;
+            const rate=lever(b)*dv*(baskets?3:1)/(b.halfWidth**2+b.halfLength**2);
+            const max=baskets?7:b===cart?3.8:1.25;
             b.spin+=Math.max(-max,Math.min(max,rate));
           }
         }
@@ -2253,7 +2288,7 @@ const Course = (() => {
       const tow=[];
       for(const v of game.traffic)if(v.boat && poses.has(v) && poses.has(v.incident.car))
         tow.push([poses.get(v.incident.car),poses.get(v)]);
-      crashWorld={event,cart,bodies,poses,posts,cyclists,tow,camera,tick:0};
+      crashWorld={event,cart,bodies,poses,posts,cyclists,tow,camera,spare:poses.get(game.loose),tick:0};
     }
     const w=crashWorld,dt=1/120;
     while(w.tick<target){
@@ -2268,6 +2303,7 @@ const Course = (() => {
         const loss=Math.exp(-b.drag*dt);b.vx*=loss;b.vy*=loss;b.spin*=loss;
       }
       tumbleStep(w.cart,dt);
+      if(w.spare?.roll)tumbleStep(w.spare,dt);
       if(game.runoff){
         const frame=Math.min(30,w.tick/4),lo=Math.floor(frame),a=game.runoff[lo],b=game.runoff[Math.min(30,lo+1)];
         Object.assign(w.cart,{x:blend(a.x,b.x,frame-lo),y:blend(a.y,b.y,frame-lo),angle:blend(a.angle,b.angle,frame-lo),inv:0});
@@ -2282,8 +2318,8 @@ const Course = (() => {
             const b=w.bodies[j];if(b.y-a.y>65)break;
             if(a.inv+b.inv===0)continue;
             if(a.roll || b.roll){
-              const body=a.roll?b:a;
-              if(w.cart.roll.z>(body.vehicle?.federal?24:body.vehicle?.club==='bike'?10:18))continue;
+              const body=a.roll?b:a,air=a.roll||b.roll;
+              if(body.roll?Math.abs(air.z-body.roll.z)>15:air.z>(body.vehicle?.federal?24:body.vehicle?.club==='bike'?10:18))continue;
             }
             let hit=contactAxis(a,b);
             if(!hit)continue;
@@ -2314,8 +2350,9 @@ const Course = (() => {
             a.vx-=nx*impulse*a.inv;a.vy-=ny*impulse*a.inv;
             b.vx+=nx*impulse*b.inv;b.vy+=ny*impulse*b.inv;
             a.spin-=armA*impulse*rotA;b.spin+=armB*impulse*rotB;
-            if(a.roll)a.spin=Math.max(-4.6,Math.min(4.6,a.spin));
-            if(b.roll)b.spin=Math.max(-4.6,Math.min(4.6,b.spin));
+            const limit=a.roll && b.roll?7:4.6;
+            if(a.roll)a.spin=Math.max(-limit,Math.min(limit,a.spin));
+            if(b.roll)b.spin=Math.max(-limit,Math.min(limit,b.spin));
             for(const bike of [a,b]){
               const pair=bike.cyclist;
               if(!pair || pair.fall || closing<8)continue;
@@ -3493,7 +3530,7 @@ const Course = (() => {
   }
   function advance(dt,direction) {
     game.elapsed+=dt;
-    const t=game.elapsed,roadTime=t-openingTime;
+    const t=game.elapsed;
     game.travelled=game.distance=distanceAt(t);
     roadProgress();
     updateWeather();
@@ -3503,9 +3540,7 @@ const Course = (() => {
     for(let i=game.debris.length-1;i>=0;i--) if(game.debris[i].y<passed) game.debris.splice(i,1);
     game.distanceMetres=Math.floor(game.distance/10);
     game.score=game.distanceMetres-Math.floor(game.startDistance/10);
-    game.forwardSpeed=roadTime<0?initialSpeed+(lotCruise-initialSpeed)*Math.min(1,t/accelerationTime):
-      lotCruise+roadGain*Math.min(1,roadTime/roadRampTime)+
-      freewayGain*Math.min(1,Math.max(0,(roadTime-freewayTime)/freewayRampTime));
+    game.forwardSpeed=speedAt(t);
     game.phase=game.distance<exitStart?'lot':game.distance<roadStart?'exit':'road';
     moveTraffic(t);
     if(typeof Incidents!=='undefined')Incidents.step(game,dt,distanceAt);
@@ -3519,8 +3554,9 @@ const Course = (() => {
     if(game.distance>=cityStart-200 && game.distance<desertStart){moveCrossings();movePedestrians();}
     updateDispatch(dt);movePatrol(dt);
     if(game.distance>=roadStart)streetContacts();
-    const desired=(game.snagUntil>t?96:132)*direction+17+6*Math.sin(t*9)+(game.incident?.wind||0);
-    game.velocity+=(desired-game.velocity)*(direction===0?2.8:2.15)*dt*(game.incident?.grip??1);
+    const pace=Math.max(0,game.forwardSpeed-(lotCruise+roadGain+freewayGain))/longGain;
+    const desired=(game.snagUntil>t?96:132+pace*10)*direction+17+6*Math.sin(t*9)+(game.incident?.wind||0);
+    game.velocity+=(desired-game.velocity)*(direction===0?2.8:2.15)*dt*(1+.14*pace)*(game.incident?.grip??1);
     game.x+=game.velocity*dt;
     moveAir(dt);
     // Break into the broadcast when the first live federal unit closes on
@@ -3530,8 +3566,12 @@ const Course = (() => {
         Math.abs(v.x-game.x)<120 && Math.abs(v.y-game.distance)<82;
       if(game.feds.some(inPursuit) || game.traffic.some(inPursuit))game.newsAt=t;
     }
-    game.turn=blend(Math.atan2(game.velocity,game.forwardSpeed),game.velocity/250,smooth(t/1.2));
-    if(game.loose)moveLoose(dt);
+    game.turn=blend(Math.atan2(game.velocity,game.forwardSpeed),game.velocity/250,smooth(t/1.2))+
+      (game.incident?.yaw||0);
+    if(game.loose){
+      moveLoose(dt);
+      if(game.state!=='run')return;
+    }
     if(!game.spilledOrange && t>=.24) {
       const ca=Math.cos(game.turn),sa=Math.sin(game.turn);
       game.spilledOrange={x:game.x+3*ca-11*sa,y:game.distance-3*sa-11*ca,time:t,vx:game.velocity*.32};

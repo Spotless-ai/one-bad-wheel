@@ -326,10 +326,6 @@ const WheelSound = (() => {
     if(!enabled || !ctx || ctx.state!=='running')return;
     // Track each contact on the render frame, ahead of the slower road mix.
     handMotion(c.creature);
-    if(c.loose?.hit && !c.loose.rattled){
-      c.loose.rattled=true;
-      play(strikes.tap,.24,1.16);
-    }
     const hazard=c.incident;
     if(hazard?.load?.cracked && !hazard.sounded){
       hazard.sounded=true;
@@ -341,6 +337,7 @@ const WheelSound = (() => {
         if(hazard.kind==='water')play(strikes.splash,.34);
         else if(hazard.kind==='tread')play(strikes.scrape,.105,1.54);
         else if(hazard.kind==='spill')play(strikes.crate,.42,.81);
+        else if(hazard.kind==='float')play(strikes.scrape,.14,.68);
         else play(strikes.tap,.22,.69);
       }
     }
@@ -426,6 +423,13 @@ const WheelSound = (() => {
     landing.age=age;
     if(age>3){stopLanding();return;}
     const first=landing.count;
+    const spare=hit.second?.bounces;
+    if(spare?.length && spare.length!==(landing.second||0)){
+      landing.second=spare.length;
+      const b=spare.at(-1);
+      if(age-b.time<.1 && age>landing.nextKnock && b.speed>16)
+        play(strikes.corner,.08+Math.min(.22,b.speed*.002),1.24,landing.active);
+    }
     landing.count=bounces.length;
     if(ctx.state!=='running' || document.hidden)return;
     // Physics may record several contacts between paints. Play only the
@@ -477,6 +481,11 @@ const WheelSound = (() => {
     const side=hit?.side==='left'||hit?.side==='right';
     if(hit){
       landing={hit,active:new Set(),age:0,count:0,knocks:0,skids:0,nextKnock:0,nextSkid:side?.32:.09};
+    }
+    if(hit?.kind==='cart'){
+      play(strikes.tap,.42,1.16);
+      play(strikes.corner,.28,.83,landing.active);
+      return;
     }
     if(c.distance<c.freewayEnd && v && hit.panelForce<=45 && (hit.kind!=='traffic' || hit.force<145)){
       const pressure=Math.min(1,hit.force/140);

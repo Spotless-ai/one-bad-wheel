@@ -316,7 +316,7 @@ const Visitors=(()=>{
   }
   // The estate's passenger is seated behind the B-pillar. The sill moves
   // with the doors while the higher head follows the parallax of the roof.
-  function wagon(g,v,x,y,time,{ink,trace,bevel,mix}){
+  function wagon(g,v,x,y,time,{ink,bevel,mix}){
     const bx=Math.sign(x)*Math.round(Math.abs(x)*.54),by=Math.sign(y)*Math.round(Math.abs(y)*.54);
     const seed=v.visitor.k%47;
     const dark='#26383f',sun=mix(v.color,'#f4e1b6',.58);
@@ -326,49 +326,74 @@ const Visitors=(()=>{
       for(const row of [-2,10])ink(g,x+side*5,row+y,1,2,dark);
       for(const row of [0,8])ink(g,bx+side*9,row+by,1,2,sun);
     }
-    const door=bx+9,base=by+5;
-    ink(g,door-2,base-3,3,7,dark);
-    ink(g,door+1,base-3,1,7,sun);
-    ink(g,door,base-3,1,6,'#4f5751');
+    const door=bx+9,base=by+4;
+    // Drop the rear glass. Leave the B-pillar and lower sill visible.
+    ink(g,door-2,base-5,4,11,'#26343a');
+    ink(g,door-1,base-4,3,9,'#162329');
+    ink(g,door+1,base-4,1,9,'#33454b');
+    ink(g,door+1,base-4,1,3,'#455459');
+    ink(g,door+2,base-4,1,9,sun);
+    ink(g,door-1,base+5,3,1,'#566469');
     const retreat=v.wreck?1:Math.min(1,Math.max(0,(time-(v.visitor.duck??Infinity))/.22));
     if(retreat>=1)return;
-    const wind=time*12+seed,look=Math.sin(time*2.4+seed)+.37*Math.cos(time*4.8-seed);
-    const headX=12+bx-Math.round(9*retreat*retreat),headY=5+by+Math.round(.69*look);
+    const wind=time*13+seed,look=Math.sin(time*2.4+seed)+.37*Math.cos(time*4.8-seed);
+    const lean=retreat*retreat*(3-2*retreat);
+    const cx=door+5-Math.round(13*lean),cy=base-1+Math.round(.58*look+2*lean);
+    const pitch=look>.12?1:0;
+    const shade='#65412e',deep='#422f2a',gold='#d99b54',honey='#edba75';
+    const cream='#f1d29a',coal='#202427';
     g.save();
-    if(retreat>0){
-      g.beginPath();g.rect(7+x,base-7,13,16);g.clip();
+    g.beginPath();g.rect(door-1,base-8,20,20);g.clip();
+    // Broken contact shadow along the door, fading toward the asphalt.
+    if(retreat<.6){
+      bevel(g,cx-2,cy+1,9,7,2,'#0b162346');
+      bevel(g,cx+3,cy+1,6,4,1,'#0b162332');
     }
-    // Chest, collar and ruff, then the bridge of the muzzle. Only the
-    // nose and the nearer cheek clear the silhouette of the mirror.
-    const amber='#c99150',cream='#ecd09a',ear='#99603c',shade='#765036';
-    if(retreat<.65){
-      ink(g,door-1,base-1,4,4,'#966a46');
-      trace(g,door-1,base+1,headX,headY+1,'#e3b87a');
-      ink(g,door-1,base+2,2,2,'#d4ab72');ink(g,door,base+2,2,1,cream);
-      ink(g,door,base-1,1,3,'#9e4c41');
+    // Shoulder in the open window, a forepaw on the chrome ledge.
+    if(retreat<.68){
+      bevel(g,door-1,base-2,6,7,2,shade);
+      ink(g,door-1,base-1,4,4,gold);
+      ink(g,door,base+2,4,2,honey);
+      ink(g,door+1,base+3,3,3,shade);
+      ink(g,door+1,base+3,3,2,cream);
+      ink(g,door+3,base+4,1,1,'#ba854f');
+      ink(g,door,base-2,1,6,'#a54538');
+      ink(g,door,base,1,2,'#d16c51');
     }
-    bevel(g,headX-2,headY-2,6,6,2,'#543d30');
-    bevel(g,headX-2,headY-2,5,5,1,amber);
-    ink(g,headX-1,headY-2,3,2,'#dab172');
-    ink(g,headX,headY-2,2,1,cream);
-    const turn=look>.68?1:0;
-    ink(g,headX,headY-3+turn,4,2,'#cb965f');
-    ink(g,headX+1,headY-4+turn,2,3,cream);
-    ink(g,headX+2,headY-4+turn,2,1,'#202a2b');
-    ink(g,headX,headY-2+turn,1,1,'#42352c');
-    ink(g,headX+2,headY-1+turn,1,1,'#42352c');
-    if(!turn)ink(g,headX+3,headY-2,2,1,'#d28578');
-    // Each ear trails from the same root. Offset the two wave fronts so
-    // the loose tips catch different gusts as the car moves past.
-    for(const side of [-1,1]){
-      const u=side*2+headX,phase=wind+side*1.2;
-      const flick=Math.sin(phase)+Math.sin(phase*1.79)*.34;
-      const tip=u+side*Math.round(.85*flick+.68);
-      const end=headY+3+Math.round(Math.cos(phase)*.8);
-      trace(g,u,headY,tip,end,shade);
-      trace(g,u-side,headY,tip-side,end-1,ear);
-      ink(g,u-side,headY,1,2,'#b97542');
-      ink(g,tip-side,end-1,1,1,'#c48852');
+    g.translate(cx,cy);
+    const dot=(x,y,w,h,c)=>ink(g,x,y,w,h,c);
+    bevel(g,-5,-2,7,7,2,'#945d39');
+    dot(-4,-2,4,5,gold);dot(-3,1,4,3,cream);
+    dot(-4,-2,1,6,'#ae4431');dot(-4,1,1,2,'#d6644a');
+    // Far ear, and a sunlit crown above the eye line.
+    dot(-2,-4,4,3,shade);
+    bevel(g,-3,-4,7,7,2,deep);
+    bevel(g,-3,-4,6,6,2,gold);
+    dot(-2,-3,4,2,honey);dot(-1,-4,3,1,cream);
+    dot(1,-3,2,1,cream);
+    // Short panting jaw and a loose tongue swept back by the wind.
+    dot(1,0,5,3,deep);dot(1,2,4,1,shade);dot(1,2,3,1,honey);
+    const pant=Math.sin(wind*.77)>.35?1:0;
+    if(retreat<.28){
+      const tip=4+Number(Math.sin(wind-.7)>.55);
+      dot(3,1,2,3,'#a74848');dot(4,1,1,2,'#ef8d87');
+      dot(tip-1,3,2,1+pant,'#d26563');dot(tip,3,1,1,'#ea8785');
+    }
+    // Muzzle in profile, nose just above the smile.
+    dot(2,-2-pitch,4,3,shade);dot(2,-2-pitch,4,2,honey);
+    dot(2,-1-pitch,4,2,cream);dot(1,-1,2,2,honey);
+    dot(5,-2-pitch,2,2,coal);dot(5,-2-pitch,1,1,'#756863');
+    dot(0,-2,2,1,shade);dot(1,-2,1,2,coal);dot(0,-1,1,1,'#f4d597');
+    // A floppy ear is attached at the temple. Delay the outer fur so
+    // each gust travels from the root toward the trailing edge.
+    const length=6+Math.round(Math.sin(wind-2)*.8);
+    for(let i=0;i<length;i++){
+      const u=i/(length-1),phase=wind-u*1.4;
+      const ex=-3+Math.round(u*(1.42*Math.sin(phase)+.43*Math.cos(phase*1.7)));
+      const w=i===length-1?2:i===0?3:4;
+      dot(ex,i-2,w,1,shade);
+      dot(ex,i-2,w-1,1,i<2?'#be7c41':'#a25c31');
+      if(i<length-1)dot(ex,i-2,1,1,i===0?honey:'#d18a43');
     }
     g.restore();
   }

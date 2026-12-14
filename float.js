@@ -14,19 +14,26 @@ const FloatTrip=(()=>{
     const f=e.float,s=f.dir,wind=t*8+f.phase;
     const p={yaw:s*.055*Math.sin(wind),flex:.8*Math.sin(wind-.4),lift:0,roll:0,fold:0};
     if(e.release===null){
-      const slip=f.slip;
-      p.x=s*slip;p.y=12.5+7.5*slip;
-      p.lift=4+slip*2;p.roll=slip*.27;
+      // The front of the ring peels up first, with its trailing edge
+      // still caught on the top of the tailgate. The head follows last.
+      const u=f.slip;
+      p.x=s*1.8*u*u;p.y=12.5+9.5*u*u;
+      p.lift=4.6+5.4*u*u;
+      p.roll=.49*u*u;p.yaw+=s*.12*u*u;
+      p.flex+=s*.93*u;
       return p;
     }
-    const a=Math.max(0,t-e.release),u=clamp(a/.64),v=clamp((a-.64)/.32),w=clamp((a-.96)/.17);
+    const a=Math.max(0,t-e.release),u=clamp(a/.67),v=clamp((a-.67)/.28),w=clamp((a-.95)/.16);
     const turn=drag(a,2.15);
-    p.x=f.x+s*f.reach*turn*2.15;
-    p.y=f.y+f.vy*drag(a,2.8);
-    p.lift=(1-u)*(6+41*u)+12*v*(1-v)+3*w*(1-w);
-    p.roll=.27*Math.cos(7*a)*Math.exp(-2*a)+.86*Math.sin(9*a)*u*(1-v);
-    p.yaw+=s*(turn*1.5+.21*Math.sin(10*a)*Math.exp(-2*a));
-    p.flex+=s*Math.sin(11*a)*(1.95-w)+1.25*Math.sin(20*a)*Math.exp(-1.8*a);
+    p.x=f.x+s*(f.reach-.8)*(1-(1+3.2*a)*Math.exp(-4.1*a));
+    p.y=f.y+f.vy*drag(a,3.6);
+    // The hollow ring catches the wind, banks away from the truck
+    // and rocks back on the opposite edge as the vinyl rebounds.
+    p.lift=(1-u)*(10+39*u)+12*v*(1-v)+3.2*w*(1-w);
+    p.roll=.49*(1-u)+.95*Math.sin(u*1.37*Math.PI)*(1-v)+.31*Math.sin(v*Math.PI);
+    p.yaw+=s*(.12+turn*1.68-.13*Math.sin(12*a)*Math.exp(-2*a));
+    p.flex+=s*(.93*Math.cos(11*a)+1.3*Math.sin(16*a))*(1-w)+1.5*Math.sin(20*a)*Math.exp(-1.8*a);
+    p.squash=.33*Math.sin(Math.PI*clamp((a-.65)/.096))+.13*Math.sin(Math.PI*clamp((a-.932)/.077));
     if(f.kicked){
       const k=f.kicked,h=Math.max(0,t-k.time),push=drag(h,4.1);
       p.x+=k.vx*push;p.y+=k.vy*push;
@@ -63,10 +70,13 @@ const FloatTrip=(()=>{
     if(e.release===null){
       if(v.wreck || v.brake || v.laneChange || v.swerve)return;
       const gap=v.y-c.distance;
-      f.slip=ease((206-gap)/46);
-      if(gap>160)return;
+      // At high speeds let the slipstream take the float as soon as
+      // the front wheels come into view, leaving time for a steering move.
+      const releaseGap=Math.min(187,160+Math.max(0,c.forwardSpeed-158)*.42);
+      f.slip=clamp((releaseGap+47-gap)/47);
+      if(gap>releaseGap)return;
       e.release=c.elapsed;
-      f.x=v.x+f.dir;f.y=v.y-20;f.vy=Math.max(15,v.vy-28);
+      f.x=v.x+f.dir*1.8;f.y=v.y-22;f.vy=Math.max(15,v.vy-35);
     }
     if(c.elapsed-e.release<.55 || c.distance-f.y>176)return;
     const p=pose(e,c.elapsed);
@@ -82,7 +92,10 @@ const FloatTrip=(()=>{
   }
   function bird(g,p,s,shadow){
     const co=Math.cos(p.yaw),si=Math.sin(p.yaw);
-    const wide=10.5+.5*p.fold,deep=9.8-3.1*p.fold-3.5*Math.abs(p.roll);
+    const squash=p.squash||0;
+    const wide=10.25+.74*p.fold+1.3*squash;
+    const deep=9.45-3.1*p.fold-6.5*(1-Math.cos(p.roll))+2*squash;
+    const tilt=Math.sin(p.roll);
     // Use a single shadow mask where neck, beak and ring overlap.
     const seam=shadow?(x,y,w,h)=>g.rect(Math.round(x),Math.round(y),w,h):
       (x,y,w,h,tone)=>ink(g,x,y,w,h,vinyl[tone]||tone);
@@ -90,33 +103,38 @@ const FloatTrip=(()=>{
     // seam, and the lit strip runs around the top of the inflated skin.
     for(let y=-13;y<=13;y++)for(let x=-13;x<=13;x++){
       const u=(x*co+y*si)/wide,v=(y*co-x*si)/deep;
-      const radius=Math.sqrt(u*u+v*v);
-      if(radius>1 || radius<.46-p.fold*.21)continue;
+      const radius=Math.sqrt(u*u+v*v),hole=.46-p.fold*.21-.29*Math.abs(tilt);
+      if(radius>1 || radius<hole)continue;
       const d=(radius-.73)*3.7,side=(x*.46+y*.81)/9;
-      const shine=4.25-2.9*d*d-2.65*d*side+.46*Math.cos(12*u)*p.fold;
+      const shine=4.4-2.9*d*d-2.65*d*side+.46*Math.cos(12*u)*p.fold-v*tilt*1.8;
       let k=Math.max(0,Math.min(6,Math.round(shine)));
-      if(radius>.93 || radius<.49-p.fold*.21)k=Math.max(0,k-1);
+      if(radius>.92 || radius<hole+.063)k=Math.max(0,k-1);
+      if(v<-.46 && u<.24 && radius>.69 && radius<.81)k=6;
       if(p.fold>.34 && Math.floor((u+v*.7)*6)%3===0)k=Math.max(1,k-2);
       seam(x,y,1,1,k);
     }
     const xy=(u,v)=>[u*co-v*si,u*si+v*co];
     // Pressed seams on the wings and a raised, swept tail.
     for(const side of [-1,1]){
-      for(let j=-3;j<=3;j++){
-        const [x,y]=xy(side*(7.7-j*j*.12),j*(1-.4*p.fold));
-        seam(x,y,2,1,j<2?5:2);
-        if(j<2)seam(x-side,y,1,1,3);
+      for(let j=-4;j<=4;j++){
+        const [x,y]=xy(side*(7.85-j*j*.095),j*deep*.113);
+        seam(x-1,y,3,2,j<3?3:1);
+        seam(x-1,y,2,1,j<2?5:4);
+        if(j<1)seam(x-1,y,1,1,6);
       }
     }
-    const [tail,b]=xy(0,deep*.72);
+    const [tail,b]=xy(0,deep*.72+tilt*1.3);
     seam(tail-2,b-1,5,5,1);seam(tail-2,b-1,4,4,4);
     seam(tail-1,b,2,4,5);seam(tail-2,b,1,2,6);
     // The head lags behind the ring. Project the curved neck toward
     // the light on the ground and up toward the camera on the sprite.
     const [base,rim]=xy(-s*3.7,-deep*.58);
-    const up=shadow?7:-10,reach=1-.83*p.fold;
-    const point=u=>[base+(p.flex*u-s*(2.8*Math.sin(u*4)+1.25*u))*reach+
-      (shadow?8*u*reach:-s*5*u*p.fold),rim+up*u*reach];
+    const up=shadow?7:-10,reach=(1-.83*p.fold)*(1-squash);
+    const point=u=>{
+      const [dx,dy]=xy((p.flex*u-s*(3.2*Math.sin(u*4)+1.25*u))*reach-s*5*u*p.fold,
+        (tilt*3.8-1.1)*u*reach);
+      return [base+dx+(shadow?8*u*reach:0),rim+dy+up*u*reach*Math.cos(p.roll*.63)];
+    };
     for(let layer=0;layer<3;layer++)for(let j=0;j<14;j++){
       const [x,y]=point(j/13);
       if(!layer)seam(x-2,y-2,5,5,1);
@@ -127,7 +145,7 @@ const FloatTrip=(()=>{
     const mark=(u,v,w,h,k)=>seam(hx+(s>0?u:1-u-w),hy+v,w,h,k);
     mark(-3,-1,7,4,1);mark(-2,-2,5,6,2);
     mark(-3,-1,6,3,4);mark(-2,-2,5,3,5);mark(-1,-2,3,1,7);
-    mark(1,-1,1,1,'#302b37');
+    mark(1,-1,2,2,'#f4c0a0');mark(1,-1,1,1,'#302b37');
     mark(3,0,2,3,'#ded0ad');mark(4,0,2,1,'#f6e7c3');
     mark(5,1,2,3,'#242934');mark(6,2,2,3,'#1a232c');mark(6,5,1,1,'#1a232c');
   }
@@ -141,8 +159,11 @@ const FloatTrip=(()=>{
     for(const x of [-4,2])ink(g,x,6,2,4,'#d4c39e');
     ink(g,-5,6,10,1,'#9baea0');ink(g,-1,5,1,6,'#a18a66');
     if(e.release===null){
-      const p=pose(e,t);
-      g.translate(Math.round(p.x),Math.round(p.y+2-p.lift*.72));
+      const p=pose(e,t),k=p.lift/(405-p.lift),m=g.getTransform();
+      // Share the world projection with the airborne sprite right up
+      // to the release tick, including when the camera pans sideways.
+      const x=p.x-Math.round(ox*.5),y=p.y-Math.round(oy*.5);
+      g.translate(Math.round(x+(m.e+x-g.canvas.width*.5)*k),Math.round(y+(m.f+y-g.canvas.height*.6-164)*k));
       bird(g,p,f.dir,false);
     }
     g.restore();
@@ -153,7 +174,7 @@ const FloatTrip=(()=>{
     if(y>g.canvas.height+44 || y< -25)return;
     if(!upper){
       g.save();g.translate(Math.round(x+1+p.lift*.52),Math.round(y+2+p.lift*.56));
-      g.globalAlpha=.48-.017*p.lift;g.fillStyle='#101e24';g.beginPath();
+      g.globalAlpha=(.48-.017*p.lift)*ease((t-e.release)/.16);g.fillStyle='#101e24';g.beginPath();
       bird(g,p,e.float.dir,true);g.fill();g.beginPath();g.restore();
     }
     if((p.lift>1.7)!==upper)return;

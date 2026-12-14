@@ -5,7 +5,7 @@ const Spill=(()=>{
   'use strict';
   const clamp=x=>Math.min(1,Math.max(0,x));
   const ease=x=>{x=clamp(x);return x*x*(3-2*x);};
-  const flight=.365;
+  const flight=.322;
   const tones=['#ba662e','#e6903f','#d67931','#efac4d','#cf8137'];
   const fruit=[[-4,-2],[0,-2],[4,-2],[-4,2],[0,2],[4,2],[-2,0],[2,0]];
   const mix=(a,b,t)=>a+(b-a)*t;
@@ -19,27 +19,34 @@ const Spill=(()=>{
   }
   function orange(g,x,y,k,shine=1){
     const p=tones[k%tones.length];
-    ink(g,x-1,y,3,1,'#8d4d28');ink(g,x,y-1,1,3,'#8d4d28');
-    ink(g,x,y-1,1,2,p);ink(g,x-1,y,2,1,p);
-    if(shine>.46)ink(g,x-1,y-1,1,1,'#efb268');
-    if(k%4===0)ink(g,x,y-2,1,1,'#83904a');
+    ink(g,x-1,y,3,2,'#7e4327');ink(g,x,y-1,1,4,'#864022');
+    ink(g,x,y-1,2,2,p);ink(g,x-1,y,2,1,p);ink(g,x,y+1,1,1,'#c4682d');
+    if(shine>.46)ink(g,x,y-1,1,1,'#f8be69');
+    if(k%4===0)ink(g,x+1,y-2,2,1,'#788a44');
   }
   function start(c,e){
     const dir=Math.sign(e.safeX-e.x)||1;
     e.load={dir,reach:Math.min(27,Math.abs(e.safeX-e.x)*.51)+(e.key%5-2)*.7,
       slipping:0,loose:null,broken:null,bits:[],cracked:false};
   }
-  // The entire box pivots on its trailing corner on the first bounce.
-  // Fall, rebound and settle meet at the same road height.
+  function onBed(load){
+    const u=load.slipping,s=u*u;
+    return {x:load.dir*1.9*s,y:16+8*s,lift:4.15,
+      pitch:.165*s*s,roll:.07*load.dir*s,yaw:load.dir*.13*s};
+  }
+  // The box tips about the tailgate hinge, drops onto one corner, then
+  // rotates away from that corner. Each rebound is shorter than the last.
   function pose(load,time){
     const a=load.loose,t=Math.max(0,time-a.time),side=load.dir;
     const u=clamp(t/flight),v=clamp((t-flight)/.205),w=clamp((t-flight-.205)/.14);
-    const roll=side*(.12+u*u*.71-.96*ease(v)+.13*ease(w));
-    const lift=(1-u)*(5+12*u)+v*(1-v)*10+w*(1-w)*3;
-    const drift=t<flight?t:flight+.215*(1-Math.exp(-(t-flight)/.215));
-    const yaw=side*(.09+.84*drift);
-    return {x:a.x+side*(load.reach-1.5)*drift/(flight+.215),y:a.y+a.vy*drift,
-      lift,roll,yaw,t};
+    const roll=side*(.07+.31*u-.55*ease(v)+.17*ease(w));
+    const pitch=.165+.49*u-.85*ease(v)+.195*ease(w);
+    const lift=4.15*(1-u*u)+v*(1-v)*5+w*(1-w)*1.6;
+    const after=Math.max(0,t-flight),slide=-Math.expm1(-after/.268);
+    const lateral=7.7*u+(load.reach-9.6)*slide;
+    const yaw=side*(.13+.29*u+.23*slide-.07*ease(w));
+    return {x:a.x+side*lateral,y:a.y+a.vy*(flight*u+.205*slide),
+      lift,roll,pitch,yaw,t};
   }
   // A few loose oranges escape the slats on landing. A wheel strike
   // pitches the rest forward and snaps the two ends of the box apart.
@@ -64,11 +71,14 @@ const Spill=(()=>{
     if(!load.loose){
       if(v.wreck || v.laneChange || v.brake || v.swerve)return;
       const ahead=v.y-c.distance;
-      load.slipping=clamp((215-ahead)/31);
-      if(ahead>184)return;
+      // At speed let go a little sooner, but keep the gate in frame.
+      const drop=Math.min(190,Math.max(181,21+c.forwardSpeed*.86));
+      load.slipping=clamp((drop+37-ahead)/37);
+      if(ahead>drop)return;
       // Carry some forward velocity over the tailgate even though the
       // box was already sliding backward across the truck bed.
-      load.loose={time,x:v.x+load.dir*1.5,y:v.y-20,vy:Math.max(12,v.vy-35)};
+      const p=onBed(load);
+      load.loose={time,x:v.x+p.x,y:v.y-p.y,vy:Math.max(12,v.vy-31)};
     }
     const p=pose(load,time);
     if(p.t<flight)return;
@@ -96,8 +106,9 @@ const Spill=(()=>{
       scatter(load,p,time,e.key+301,c.velocity,c.forwardSpeed,true);
       // The loaded side of the cart catches. The free wheels keep going
       // toward clear pavement. A driver already steering out gets less kick.
-      const dir=load.dir;
-      e.kick(c,dir*Math.max(0,62-Math.max(0,c.velocity*dir)*.71));
+      const across=(c.x-p.x)*Math.cos(c.turn)-(c.distance-p.y)*Math.sin(c.turn);
+      const dir=Math.abs(across)>4?Math.sign(across):load.dir;
+      e.kick(c,dir*Math.max(12,62-Math.max(0,c.velocity*dir)*.71));
       return;
     }
     for(const other of [...c.traffic,c.patrol,c.backup,...c.feds]){
@@ -108,12 +119,44 @@ const Spill=(()=>{
       break;
     }
   }
-  // Project the box's wooden slats in local space, then yaw the load as
-  // it skates across the road. Colours are shared by cargo and splinters.
-  function crate(g,roll,cracked,k){
-    const cs=Math.cos(roll),ss=Math.sin(roll);
-    const foot=6.5*Math.abs(ss);
-    const pt=(x,y,z)=>[x*cs+z*ss,y-(foot-x*ss+z*cs)*.52];
+  // The box, fruit and cast shadow use one rotating coordinate frame.
+  function crate(g,p,cracked,k,eye){
+    const cs=Math.cos(p.roll),ss=Math.sin(p.roll);
+    const cp=Math.cos(p.pitch),sp=Math.sin(p.pitch);
+    const co=Math.cos(p.yaw),si=Math.sin(p.yaw);
+    // Keep the contact corner at the actual road level while the box
+    // rocks. Project slats and fruit in the same order as the bed sprite.
+    const foot=6.5*Math.abs(ss)*cp+4.5*Math.abs(sp);
+    const pt=(x,y,z)=>{
+      const rx=x*cs+z*ss,rz=z*cs-x*ss;
+      const ry=y*cp+rz*sp,up=foot+rz*cp-y*sp+p.lift;
+      const u=rx*co-ry*si,v=rx*si+ry*co,d=up/(405-up);
+      if(!eye)return [u+up*.48,v+up*.57];
+      return [u+(eye[0]+u)*d,v+(eye[1]+v)*d];
+    };
+    if(!eye){
+      // Sweep the projected edges row by row to avoid overlapping
+      // transparent faces or a detached, constantly rectangular patch.
+      const rows=new Map();
+      const edge=(a,b)=>{
+        const [x,y]=pt(...a),[u,v]=pt(...b);
+        const steps=Math.ceil(Math.max(Math.abs(x-u),Math.abs(y-v)))||1;
+        for(let i=0;i<=steps;i++){
+          const px=Math.round(mix(x,u,i/steps)),py=Math.round(mix(y,v,i/steps));
+          const row=rows.get(py);
+          if(row){row[0]=Math.min(row[0],px);row[1]=Math.max(row[1],px);}
+          else rows.set(py,[px,px]);
+        }
+      };
+      for(const s of [-1,1]){
+        for(const z of [0,6]){
+          edge([-6,4*s,z],[6,4*s,z]);edge([6*s,-4,z],[6*s,4,z]);
+        }
+        for(const j of [-1,1])edge([6*s,4*j,0],[6*s,4*j,6]);
+      }
+      for(const [y,[x,u]] of rows)ink(g,x,y,u-x+1,1,'#14232a');
+      return;
+    }
     const stick=(a,b,color)=>line(g,...pt(...a),...pt(...b),color);
     const face=(a,b,c,d,color)=>{
       const pts=[a,b,c,d].map(q=>pt(...q));
@@ -131,17 +174,18 @@ const Spill=(()=>{
     const s=ss>0?-6:6;
     face([s,-4,0],[s,-4,6],[s,4,6],[s,4,0],'#825739');
     for(const z of [2,5])stick([s,-4,z],[s,4,z],'#ae7846');
-    face([-6,-4,5],[6,-4,5],[6,4,5],[-6,4,5],'#75452f');
-    stick([-6,-4,6],[6,-4,6],'#d4a469');
+    face([-6,-4,5],[6,-4,5],[6,4,5],[-6,4,5],'#563927');
+    stick([-6,-4,6],[6,-4,6],'#e1b17b');
     for(let j=0;j<fruit.length-(cracked?3:0);j++){
       const [x,y]=fruit[j];
-      orange(g,...pt(x,y,5),k+j);
+      orange(g,...pt(x,y,5.9+(j>5?.7:0)),k+j);
     }
     for(const x of [-6,6])stick([x,-4,6],[x,4,6],x>0?'#ad7548':'#d5b37c');
     face([-6,4,6],[6,4,6],[6,4,0],[-6,4,0],'#6c4a34');
-    for(const z of [2,4])stick([-6,4,z],[6,4,z],z===4?'#b37c4b':'#9b693e');
+    for(const z of [1,4])stick([-6,4,z],[6,4,z],z===4?'#b37c4b':'#9b693e');
     for(const x of [-5,5])stick([x,4,0],[x,4,6],'#c29762');
-    stick([-6,4,6],[6,4,6],'#ddad6b');
+    stick([-6,4,6],[6,4,6],'#dfb580');
+    stick([-2,4,4],[1,4,4],'#f2d9a1');
     if(cracked)stick([1,4,6],[-1,4,1],'#64432e');
   }
   function trim(g,v,ox,oy,time){
@@ -156,20 +200,24 @@ const Spill=(()=>{
     ink(g,-6,5,13,5,'#83583b');ink(g,-6,5,13,1,'#d9b382');
     for(let i=0;i<4;i++)orange(g,-4+i*3,7,e.key+i);
     ink(g,-6,9,13,1,'#c3a174');ink(g,-1,5,2,5,'#817e65');
-    if(slip>0){
-      const fall=Math.round(2*ease(slip*2));
-      ink(g,-7,20,15,fall+1,'#576462');ink(g,-7,20+fall,15,1,'#adb1a2');
-    }
-    if(!load.loose){
-      const shift=slip*slip;
-      g.translate(load.dir*1.5*shift,15+5*shift);
-      g.rotate(load.dir*shift*.09);
-      crate(g,.12*shift*load.dir,false,e.key);
-      if(slip<.27){
-        ink(g,3,-7,1,11,'#84745c');ink(g,4,-7,1,11,'#dfc191');
-      }
-    }
+    const fall=Math.round(5*ease(slip*1.65));
+    ink(g,-7,20,15,fall+1,'#495251');
+    for(let x=-6;x<=6;x+=3)ink(g,x,20,1,fall,'#6f7770');
+    ink(g,-7,20+fall,15,1,'#babcaa');
+    for(const side of [-1,1])line(g,side*8,17,side*7,20+fall,'#848980');
     g.restore();
+    if(!load.loose){
+      const p=onBed(load);
+      g.save();g.translate(p.x,p.y);
+      const m=g.getTransform();
+      crate(g,p,false,e.key,[m.e-g.canvas.width*.5,m.f-g.canvas.height*.6-164]);
+      g.restore();
+    }
+    // The loose end stays attached to its buckle on the left bed rail.
+    const u=ease(slip*2),a=load.dir;
+    const x=a*(7-14*u),y=13+4*u+u*1.1*Math.sin(time*21);
+    line(g,-7*a,13,x,y,'#604838');line(g,-7*a,12,x,y-1,'#b29a69');
+    ink(g,-7*a,12,2,2,'#92958a');
   }
   function fragment(g,b,left,far,time,upper){
     const t=time-b.time;
@@ -201,12 +249,13 @@ const Spill=(()=>{
       const x=p.x-left,y=far-p.y;
       if(y>=-18 && y<g.canvas.height+30){
         if(!upper){
-          g.save();g.translate(Math.round(x+1+p.lift*.39),Math.round(y+2+p.lift*.36));g.rotate(p.yaw);
-          g.globalAlpha=.52-.021*p.lift;ink(g,-6,-4,14,10,'#152329');g.restore();
+          g.save();g.translate(Math.round(x),Math.round(y));
+          g.globalAlpha=(.52-.021*p.lift)*ease(p.t/.085);
+          crate(g,p,false,e.key,null);g.restore();
         }
         if((p.lift>1.7)===upper){
-          g.save();g.translate(Math.round(x),Math.round(y-p.lift*.57));g.rotate(p.yaw);
-          crate(g,p.roll,load.cracked,e.key);g.restore();
+          g.save();g.translate(Math.round(x),Math.round(y));
+          crate(g,p,load.cracked,e.key,[x-g.canvas.width*.5,y-g.canvas.height*.6-164]);g.restore();
         }
       }
     }
