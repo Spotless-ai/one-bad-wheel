@@ -478,7 +478,25 @@ const Course = (() => {
       flock={x,y,count:2+((birds>>>10)&1),at:null,phase:(birds>>>13)%32};
       break;
     }
-    return {parked, marketBays, departures, flock};
+    // A shopper left a second cart in a vacant bay. Only use a gap
+    // between pull-outs, after the first steering lesson. Across the
+    // aisle there must be room for its casters to come to a stop.
+    let loose=null;
+    const drift=parcelHash(seed,8537);
+    if(drift%100<26)for(let i=0;i<34;i++){
+      const cell=((drift>>>8)+i*11)%34,dir=cell%2?1:-1;
+      const row=5+(cell>>1),x=dir>0?27:164,y=row*78+(dir>0?30:26);
+      if(flock && Math.abs(flock.y-y)<55 || parked.some(p=>p.x===x && p.y===y))continue;
+      const at=lotTimeAt(y);
+      if(departures.some(d=>{
+        const closest=d.startY+pullSpeed*Math.max(0,at-d.startTime-.25);
+        return Math.abs(d.startY-y)<42 || Math.abs(closest-y)<109;
+      }))continue;
+      loose={homeX:x,homeY:y,x,y,dir,at,angle:dir*1.44,
+        vx:0,vy:0,spin:0,halfLength:9.8,halfWidth:6.6,delay:((drift>>>20)%27-13)/50};
+      break;
+    }
+    return {parked, marketBays, departures, flock, loose};
   }
 
   function routeX(y) { return 72 - 129 * smooth((y-exitStart)/(roadStart-exitStart)); }
@@ -632,7 +650,7 @@ const Course = (() => {
     resetRoads(null);
     layout=buildParking(game.seed);
     game.parked=layout.parked;
-    game.flock=layout.flock;
+    game.flock=layout.flock;game.loose=layout.loose;
     game.marketBays=layout.marketBays;
     game.lotTraffic=layout.departures.map(d=>({...d,color:parkedPaint(d.startX,d.startY)}));
     for(const car of game.parked) {
@@ -706,7 +724,7 @@ const Course = (() => {
     updateWeather();
     if(typeof Incidents!=='undefined')Incidents.reset(game);
     if(typeof MotorClub!=='undefined')MotorClub.reset(game);
-    moveDepartures(game.elapsed); moveTraffic(game.elapsed);
+    moveDepartures(game.elapsed); moveTraffic(game.elapsed);moveLoose(0);
     if(practice && game.distance<lotEnd && game.distance>0) {
       const desired=game.x;
       const nearby=[...game.parked,...game.lotTraffic].filter(v=>Math.abs(v.y-game.distance)<52);
@@ -1971,6 +1989,47 @@ const Course = (() => {
     return (car.halfWidth??(car.federal?12:11))*Math.abs(x*co-y*si)+
       (car.halfLength??(car.federal?25:21))*Math.abs(x*si+y*co);
   }
+  function moveLoose(dt){
+    const p=game.loose;
+    if(!p || p.homeY-game.distance>600)return;
+    if(p.homeY<game.distance-380){game.loose=null;return;}
+    if(!p.free){
+      const u=Math.min(1,Math.max(0,.556+(game.elapsed-p.at-p.delay)/4.35));
+      const s=smooth(u),ds=6*u*(1-u)/4.35;
+      p.x=p.homeX+p.dir*103*s;
+      p.y=p.homeY+5*Math.sin(s*Math.PI*1.45);
+      p.vx=p.dir*103*ds;p.vy=5*Math.PI*1.45*Math.cos(s*Math.PI*1.45)*ds;
+      p.angle=p.dir*(Math.PI/2-.215*Math.cos(s*Math.PI*1.45)+.044*Math.sin(s*15));
+    }else{
+      p.x+=p.vx*dt;p.y+=p.vy*dt;p.angle+=p.spin*dt;
+      const loss=Math.exp(-2*dt);
+      p.vx*=loss;p.vy*=loss;p.spin*=loss;
+    }
+    // The second basket is lighter than a car. A hit can shove it out
+    // of the way or push it along the aisle without ending the run.
+    const push=(v,player)=>{
+      const hit=contactAxis(v,p);
+      if(!hit)return;
+      const {nx,ny,depth}=hit;
+      p.free=true;
+      p.x+=nx*(depth+.03);p.y+=ny*(depth+.03);
+      const closing=Math.max(0,((v.vx||0)-p.vx)*nx+((v.vy||0)-p.vy)*ny);
+      p.vx+=nx*closing*1.19;p.vy+=ny*closing*1.19;
+      const arm=(p.y-v.y)*nx-(p.x-v.x)*ny;
+      p.spin=Math.max(-7,Math.min(7,p.spin+arm*closing*.006));
+      if(player && !p.hit){
+        p.hit=game.elapsed;
+        const side=Math.abs(nx)>.5?nx:Math.sign(p.x-v.x)||p.dir;
+        const deflect=side*Math.min(43,Math.max(18,closing*.33));
+        game.velocity-=deflect*.66;
+        p.vx+=deflect;p.spin+=deflect*.048;
+      }
+    };
+    if(dt>0 && Math.abs(p.y-game.distance)<30)push({x:game.x,y:game.distance,angle:game.turn,
+      vx:game.velocity,vy:game.forwardSpeed,halfWidth:6.7,halfLength:9.7},true);
+    for(const car of game.lotTraffic)if(Math.abs(car.y-p.y)<52)push(car,false);
+    if(p.free)for(const car of game.parked)if(Math.abs(car.y-p.y)<52)push(car,false);
+  }
   // The score and encounter clock stop on impact. This small, separate world
   // advances the bodies already on screen until their momentum dissipates.
   // The cart has a light, tall basket above a much heavier axle frame.
@@ -2135,6 +2194,10 @@ const Course = (() => {
       if(game.impact && game.distance>=roadStart && (event.kind==='traffic'||event.wall))throwCart(cart,event);
       if(event.kind==='boss'){cart.vy*=.24;cart.vx*=.38;cart.spin=event.side==='left'?1.9:-1.9;}
       bodies.push(cart);
+      if(game.loose && Math.abs(game.loose.y-game.distance)<490){
+        const other={...game.loose,drag:2,inv:12};
+        poses.set(game.loose,other);bodies.push(other);
+      }
       for(const v of [...parked,...game.lotTraffic,...game.traffic,...game.crossings,...game.feds,game.patrol,game.backup]){
         if(!v || Math.abs(v.y-game.distance)>Math.max(780,game.viewHeight||0)+200 || poses.has(v))continue;
         const fixed=parked.has(v)||v.phase==='parked'||v.moving===false;
@@ -2725,6 +2788,7 @@ const Course = (() => {
     if(game.traffic.some(v=>Math.abs(v.y-y)<68 && Math.abs(v.x-x)<32))return false;
     dispatch.layby={at:y,west,x};game.bayAt=y;
     game.patrol=Object.assign(cruiser(1,x,y,west),{phase:'parked',speed:0,vy:0,lights:false});
+    if(!west && typeof Incidents!=='undefined')Incidents.speedTrap(game,timeAtDistance(y));
     return true;
   }
   function sendUnit(unit,fleet){
@@ -3467,6 +3531,7 @@ const Course = (() => {
       if(game.feds.some(inPursuit) || game.traffic.some(inPursuit))game.newsAt=t;
     }
     game.turn=blend(Math.atan2(game.velocity,game.forwardSpeed),game.velocity/250,smooth(t/1.2));
+    if(game.loose)moveLoose(dt);
     if(!game.spilledOrange && t>=.24) {
       const ca=Math.cos(game.turn),sa=Math.sin(game.turn);
       game.spilledOrange={x:game.x+3*ca-11*sa,y:game.distance-3*sa-11*ca,time:t,vx:game.velocity*.32};

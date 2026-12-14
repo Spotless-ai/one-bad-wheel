@@ -370,7 +370,7 @@ const Scene = (() => {
   ];
   const trafficSprites=new Map();
   function vehicleModel(v,index) {
-    if(v.incident?.kind==='spill' || v.incident?.kind==='works' || v.incident?.kind==='skiff')return 5;
+    if(v.incident?.kind==='spill' || v.incident?.kind==='float' || v.incident?.kind==='works' || v.incident?.kind==='skiff')return 5;
     if(v.incident?.kind==='pass' && !v.delivery)return 3;
     if(v.taxi)return 0;
     if(v.delivery)return 4;
@@ -4028,9 +4028,9 @@ const Scene = (() => {
     }
     for(const side of [-1,1])wire([side*7,7.5,14],[side*7.5,10.5,16],'#939f90');
     const handleX=damage?.panel==='rear'?Math.sign(damage.x||1)*Math.round(damage.force*2):0;
-    wire([-8,10.5,16],[handleX,10.5,16],'#e5aa58');
-    wire([handleX,10.5,16],[8,10.5,broken?13:16],'#d99d50');
-    wire([-8,9.8,16],[-3,9.8,16],'#f0ca83');
+    wire([-8,10.5,16],[handleX,10.5,16],c.spare?'#b75d48':'#e5aa58');
+    wire([handleX,10.5,16],[8,10.5,broken?13:16],c.spare?'#a6503e':'#d99d50');
+    wire([-8,9.8,16],[-3,9.8,16],c.spare?'#db8970':'#f0ca83');
     g.restore();
   }
 
@@ -5398,6 +5398,8 @@ const Scene = (() => {
       }
     }else if(cartPose?.roll)skidAndShade(g,c,cartPose,left,far,night);
     else cartGroundShadow(g,c.x-left+dx,anchor+dy,angle,night);
+    const spare=c.loose && (settled?.poses.get(c.loose)||c.loose);
+    if(spare)cartGroundShadow(g,spare.x-left,far-spare.y,spare.angle,night);
     if(c.state==='run')tyreSpray(g,{vy:c.forwardSpeed},c.x-left,anchor,angle,c.weather,c.elapsed,true);
     // Project every vehicle onto the road before painting any sheet metal.
     // A wreck's settled body and contact shadow use the same ground position.
@@ -5512,6 +5514,7 @@ const Scene = (() => {
     for(let i=0;i<patrolStart;i++)actor(vehicles[i]);
     for(const w of c.weeds||[])tumbleweed(g,w,left,far,c.elapsed+crashSeconds);
     for(let i=patrolStart;i<vehicles.length;i++)actor(vehicles[i]);
+    if(spare)cart(g,spare.x-left,far-spare.y,{spare:true,turn:spare.angle,elapsed:c.elapsed});
     if(happening)happening.asset.draw(g,c,happening,left,far,c.elapsed+crashSeconds);
     // The loose orange rolls out on the turn. Its shadow stays on the asphalt.
     saucer(g,c,left,anchor,c.elapsed+crashSeconds,false);

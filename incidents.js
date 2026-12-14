@@ -20,10 +20,12 @@ const Incidents=(()=>{
   const openings=['tread','flat','spill','queue','wind','water','merge','works'];
   // Choose the less common arrivals separately so the old combinations
   // retain their relative weights and are still available on both routes.
-  const special=h=>h%13===4?'pass':h%13===0?'skiff':null;
+  const special=h=>h%17===3 || h%17===13?'float':
+    h%17===7 || h%17===14?'ducks':
+    h%13===4?'pass':h%13===0?'skiff':null;
   const opener=h=>special(h)??(h%9===7?'yield':openings[h%openings.length]);
   const opening=seed=>opener(hash(seed,0xe36ba));
-  const rested=seed=>opener(hash(seed,17));
+  const rested=seed=>hash(seed,0x7977)%15===0?'radar':opener(hash(seed,17));
   const previous=[];
   function freshSeed(){
     let best;
@@ -61,7 +63,8 @@ const Incidents=(()=>{
   }
   function begin(c,kind,key,x,safeX,y,at,car=null){
     const s=c.hazards;
-    const asset=kind==='spill'?Spill:kind==='works'?Works:kind==='flat'?Flat:
+    const asset=kind==='radar'?SpeedTrap:kind==='float'?FloatTrip:kind==='ducks'?CrossingFlock:
+      kind==='spill'?Spill:kind==='works'?Works:kind==='flat'?Flat:
       kind==='tread'?Tread:kind==='yield'?MoveOver:kind==='skiff'||kind==='pass'?Highway:
       kind==='merge'||kind==='queue'?Drivers:Squall;
     const e=c.incident={kind,key,x,safeX,y,at,car,asset,kick,grip:1,wind:0};
@@ -115,7 +118,10 @@ const Incidents=(()=>{
     const limit=Math.max(470,(c.viewHeight||0)*.73+46);
     for(const v of c.traffic){
       const at=v.encounterTime,lead=at-c.elapsed,y=v.encounterY;
-      if(!ordinary(v) || lead<4 || lead>9 || v.y-c.distance<limit ||
+      // A crossing leaves the driver's vehicle exactly as it was.
+      // Only the crossing itself must start beyond the visible road.
+      const hidden=kind==='ducks'?y-49-c.distance>limit && v.y-c.distance>=470:v.y-c.distance>=limit;
+      if(!ordinary(v) || lead<4 || lead>9 || !hidden ||
          !straight(c,y,540) || !soundsClear(c,at) || Math.abs(y-c.bayAt)<750)continue;
       const local=y<c.freewayStart;
       if(local && (v.district!==c.route || v.y<c.forkEnd+30) ||
@@ -127,6 +133,34 @@ const Incidents=(()=>{
       // On Millhaven opposing lanes can be occupied. Never plan a move
       // that would force the cart into an oncoming vehicle.
       const neighbors=c.traffic.filter(b=>b!==v && (local?b.district===c.route:b.speed>0));
+      if(kind==='float'){
+        if(local?c.route!=='river':c.landscape(y,1)<.53)continue;
+        if(c.wanted>1 || neighbors.some(b=>Math.abs(b.encounterTime-at)<1.82))continue;
+        Object.assign(v,{model:2,rack:null,color:['#628085','#6b818f','#b9b397','#708377'][key%4]});
+        begin(c,kind,key,x,safeX,y,at,v);
+        return true;
+      }
+      if(kind==='ducks'){
+        // A slow crossing on the waterfront, never a concrete causeway.
+        // The brood will already be through the passing lane by the time
+        // the cart arrives. Keep the whole approach clear of other drivers.
+        if(!local || c.route!=='river' || v.branchLane!==1 || c.wanted || v.rack ||
+          y<4900 || y>8330 || Math.abs(y-5760)<150 || Math.abs(Pier.locate(c)?.y-(y-49))<86 ||
+          neighbors.some(b=>{
+            const gap=b.encounterTime-at;
+            if(Math.abs(gap)<1.8 || b.laneChange && Math.abs(gap)<3.6)return true;
+            if(b.branchLane===1 && gap<0){
+              const separation=y-b.encounterY+gap*b.speed;
+              return separation<62+2.55*v.speed+Math.max(0,b.speed-v.speed)*4;
+            }
+            if(b.speed<=0)return false;
+            const crossing=gap+(y-49-b.encounterY)/b.speed;
+            return b.branchLane===1?crossing> -2.35 && crossing<.75:
+              crossing> -4.45 && crossing< -1.7;
+          }))continue;
+        begin(c,kind,key,x,safeX,y,at,v);
+        return true;
+      }
       if(kind==='pass'){
         // Borrow an existing pair on the same carriageway. After the
         // first pass there must be time to get back around the slower van.
@@ -260,6 +294,8 @@ const Incidents=(()=>{
     // A quiet stretch opens the selection to the next suitable event.
     // Keep the same checks for sight lines and other drivers either way.
     const lull=Number.isFinite(s.lastTime) && t-s.lastTime>73;
+    if(!s.count && c.route==='river' && c.distance<c.freewayStart &&
+      rested(c.seed)!=='ducks' && (k>>>12)%5===2 && vehicle(c,k,'ducks'))return;
     for(let i=0;i<(lull?choices.length+2:1) && !c.incident;i++){
       const type=!s.count && s.draw===1?opening(c.seed):
         (i===0 && !wet?special(k):lull && i===1?'pass':lull && i===2?'skiff':null)??choices[((k>>>5)+i)%choices.length];
@@ -424,5 +460,110 @@ const Incidents=(()=>{
       }
     }
   };
-  return {reset,step,freshSeed};
+  // The driver notices a real parked cruiser a fraction of a second
+  // before the cart. Never reserve a second car or summon a patrol.
+  function speedTrap(c,passAt){
+    const s=c.hazards,officer=c.patrol;
+    if(!s || !officer || c.legacy || c.incident || s.history.includes('radar') ||
+       passAt-s.lastTime<39 || !s.count && rested(c.seed)==='radar' ||
+       !soundsClear(c,passAt))return;
+    const key=hash(c.seed,Math.round(officer.y));
+    if(key%100>=62)return;
+    const road=c.roads(officer.y).find(r=>r.id==='northbound');
+    if(!road)return;
+    for(const v of c.traffic){
+      const t=v.encounterTime,lead=t-c.elapsed;
+      // This changes an existing driver's reaction, never its sprite,
+      // lane or position. A tall screen can already see that driver.
+      if(!ordinary(v) || ![2,4].includes(v.lane) || Math.abs(t-passAt)>.87 ||
+         lead<3.55 || v.y-c.distance<288 ||
+         !straight(c,v.encounterY,470) || Math.abs(v.x-road.lanes[v.lane===2?0:1].x)>4 ||
+         c.traffic.some(b=>b!==v && b.speed>0 && Math.abs(b.encounterTime-t)<1.46))continue;
+      begin(c,'radar',key,v.x,road.lanes[v.lane===2?1:0].x,v.encounterY,t,v);
+      break;
+    }
+  }
+  const SpeedTrap={
+    start(c,e){
+      e.officer=c.patrol;
+      e.release=e.at-1.42+Math.max(-.23,Math.min(.15,(e.officer.y-e.y)*.003));
+    },
+    move(e,t,v){
+      const age=t-e.release,first=age/.63,go=(age-1.1)/1.37;
+      const loss=v.speed*(.38+(e.key>>>9)%9*.01);
+      v.vy=v.speed-loss*(ease(first)-ease(go));
+      v.y=e.y+v.speed*(t-e.at)-loss*(.63*integral(first)-1.37*integral(go));
+      v.x=e.x;v.vx=0;v.angle=0;
+      if(age>=0 && age<.71 || age>.87 && age<1.09)v.lampsUntil=t+.05;
+    },
+    step(){},draw(){},
+    ground(g,c,e,left,far,t){Drivers.ground(g,c,e,left,far,t);}
+  };
+  // Mallards heading for the inlet. The motorist brakes before the line
+  // of ducklings and waits for the straggler to clear the front bumper.
+  const CrossingFlock={
+    start(c,e){
+      e.release=e.at-2.24;
+      e.row=e.y-49;
+      e.bank=c.bankX(e.row,c.roads(e.row).at(-1).right);
+      e.brood=3+(e.key>>>19)%3;
+    },
+    move(e,t,v){
+      const age=t-e.release,loss=v.speed*.86;
+      const slow=age/1.22,go=(age-2.48)/1.68;
+      v.y=e.y+v.speed*(t-e.at)-loss*(1.22*integral(slow)-1.68*integral(go));
+      v.vy=v.speed-loss*(ease(slow)-ease(go));
+      v.x=e.x;v.vx=0;v.angle=0;
+      if(age>=0 && age<2.4)v.lampsUntil=t+.08;
+    },
+    step(c,e){
+      // If the cart tries to squeeze through on the curb side, the
+      // straggler races after the others and the whole line clears it.
+      const gap=e.row-c.distance;
+      if(!e.hurry && gap<179 && gap>55 &&
+        c.x+Math.max(0,c.velocity)*.3>e.x-13)e.hurry=c.elapsed;
+    },
+    ground(g,c,e,left,far,t){Drivers.ground(g,c,e,left,far,t);},
+    draw(g,c,e,left,far,t){
+      const time=t-e.at,py=far-e.row;
+      if(time< -5 || py< -15 || py>g.canvas.height+15)return;
+      for(let i=0;i<=e.brood;i++){
+        const late=i===e.brood;
+        // Little one briefly falls behind, then runs to catch the tail.
+        const finish=late?12*(ease((time+2.12)/.42)-ease((time+1.32)/.51)):0;
+        const rush=e.hurry?ease((t-e.hurry+.018*i)/.74):0;
+        const walk=e.x+31*(time+1.85)-i*8-finish*(1-rush)+rush*58;
+        const water=walk>e.bank;
+        const step=t*(late?24:18)+i*2.7+rush*5;
+        const x=Math.round(walk-left-Math.max(0,walk-e.bank-(e.brood-i)*5)*.64);
+        const y=Math.round(py+Math.sin(i*4.1+time*3)*2+i%2*2-(water?0:Math.sin(step)*.68));
+        if(x< -10 || x>g.canvas.width+10)continue;
+        const paint=(dx,dy,w,h,color)=>{g.fillStyle=color;g.fillRect(x+dx,y+dy,w,h);};
+        if(!water){
+          paint(i?-2:-4,0,i?6:12,i?4:5,'#101c2369');
+          paint(Math.sign(Math.cos(step)),i?2:3,2,1,'#bc7942');
+        }else{
+          for(const side of [-1,1]){
+            paint(-7,side*(i?2:3),4,1,'#99b1a69e');
+            paint(-10,side*(i?3:4),2,1,'#91a69c87');
+          }
+        }
+        if(i){
+          paint(-3,-1,5,3,'#493933');paint(-2,-2,4,4,'#755336');
+          paint(-2,-2,3,2,'#cca657');paint(0,-2,3,3,'#e4bf70');
+          paint(1,-2,2,1,'#775435');paint(3,-1,1,1,'#c58b4c');
+        }else{
+          // Long low back, buff eye stripe and the iridescent wing panel.
+          paint(-6,-1,3,2,'#403634');paint(-4,-3,7,6,'#433a31');
+          paint(-5,-2,10,4,'#836348');paint(-3,-3,6,2,'#bf9c70');
+          paint(-2,-2,5,3,'#a98252');paint(-3,0,4,1,'#414f60');
+          paint(-3,1,3,1,'#d8ccb0');paint(2,-3,4,5,'#694b36');
+          paint(3,-4,4,4,'#bf995d');paint(4,-4,2,1,'#704c34');
+          paint(3,-2,4,1,'#614737');paint(5,-2,1,1,'#171c1e');
+          paint(7,-2,2,2,'#c68842');
+        }
+      }
+    }
+  };
+  return {reset,step,freshSeed,speedTrap};
 })();

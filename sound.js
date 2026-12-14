@@ -326,6 +326,10 @@ const WheelSound = (() => {
     if(!enabled || !ctx || ctx.state!=='running')return;
     // Track each contact on the render frame, ahead of the slower road mix.
     handMotion(c.creature);
+    if(c.loose?.hit && !c.loose.rattled){
+      c.loose.rattled=true;
+      play(strikes.tap,.24,1.16);
+    }
     const hazard=c.incident;
     if(hazard?.load?.cracked && !hazard.sounded){
       hazard.sounded=true;

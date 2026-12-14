@@ -8,7 +8,9 @@ const Visitors=(()=>{
     camper:['#5e9087','#b68251','#70909c','#985946'],
     fishing:['#7b969c','#c2b896','#54778b','#719284'],
     fastback:['#536f77','#a76044','#7d8351','#804646'],
-    beachPatrol:['#ae4e40','#ad523c','#9e483e','#ab5546']
+    beachPatrol:['#ae4e40','#ad523c','#9e483e','#ab5546'],
+    dog:['#547978','#755954','#586f84','#788377'],
+    wedding:['#dbd3bb','#637175','#c3c0b2','#50646a']
   };
   function hash(n){
     n=Math.imul(n^(n>>>16),0x7feb352d);
@@ -22,6 +24,13 @@ const Visitors=(()=>{
   }
   function book(c){
     const s=c.visitors,now=c.elapsed,d=c.distance;
+    if(s?.wagon){
+      const v=s.wagon;
+      // The passenger pulls back inside before a tight pass on its side.
+      if(v.y<d-160 || v.wreck)s.wagon=null;
+      else if(v.visitor.duck==null && v.y>d-15 && c.x>v.x-7 && c.x<v.x+34 &&
+          v.y-d<39+Math.max(0,c.forwardSpeed-v.vy)*.22)v.visitor.duck=now;
+    }
     if(!s || c.legacy || c.dryLake || now<s.next || d<s.first || c.onService || c.wanted>=3 ||
        d>c.cityStart-2600 && d<c.desertStart+980)return;
     s.next=now+.61;
@@ -51,17 +60,20 @@ const Visitors=(()=>{
       const coast=local?c.route==='river':c.landscape(v.encounterY,1)>.96;
       // A service truck only visits the coastal stretch. Rare trim
       // variants use the same appointment, lane and body as their donor.
-      const type=v.model===0?((k>>>20)%100<27?'fastback':'convertible'):v.model===1?'camper':
+      const front=c.weather.front;
+      const wet=front?.rain && front.start<t+5 && front.stop>now;
+      const outing=v.speed>0 && !wet && k%5===0;
+      const type=outing && v.model===2?'dog':outing && v.model===0?'wedding':
+        v.model===0?((k>>>20)%100<27?'fastback':'convertible'):v.model===1?'camper':
         coast && (k>>>17)%100>=64?'beachPatrol':
         coast && v.speed>0 && (k&8 || s.last==='nursery')?'fishing':'nursery';
-      const front=c.weather.front;
-      if(type===s.last || type===s.previous || type==='convertible' && front?.rain &&
-          front.start<t+5 && front.stop>now)continue;
+      if(type===s.last || type===s.previous || type==='convertible' && wet)continue;
       available.push({type,v});
     }
     if(!available.length)return;
     const {type,v}=available[(k>>>9)%available.length];
-    v.visitor={type,shell:[3,4,5][v.model],k};
+    v.visitor={type,shell:type==='dog'||type==='wedding'?v.model:v.model+3,k};
+    if(type==='dog')s.wagon=v;
     v.color=colors[type][(k>>>14)%4];
     s.previous=s.last;s.last=type;s.lastTime=v.encounterTime;s.serial++;
     s.next=v.encounterTime+51+(k>>>16)%39;
@@ -302,11 +314,116 @@ const Visitors=(()=>{
     ink(g,2,-4,2,1,'#d79355');ink(g,5,-4,2,1,'#d79355');
     g.restore();
   }
+  // The estate's passenger is seated behind the B-pillar. The sill moves
+  // with the doors while the higher head follows the parallax of the roof.
+  function wagon(g,v,x,y,time,{ink,trace,bevel,mix}){
+    const bx=Math.sign(x)*Math.round(Math.abs(x)*.54),by=Math.sign(y)*Math.round(Math.abs(y)*.54);
+    const seed=v.visitor.k%47;
+    const dark='#26383f',sun=mix(v.color,'#f4e1b6',.58);
+    for(const side of [-1,1]){
+      // Polished side rails and the small chrome door handles.
+      ink(g,x+side*5,-1+y,1,11,side<0?'#abb4a7':'#65706a');
+      for(const row of [-2,10])ink(g,x+side*5,row+y,1,2,dark);
+      for(const row of [0,8])ink(g,bx+side*9,row+by,1,2,sun);
+    }
+    const door=bx+9,base=by+5;
+    ink(g,door-2,base-3,3,7,dark);
+    ink(g,door+1,base-3,1,7,sun);
+    ink(g,door,base-3,1,6,'#4f5751');
+    const retreat=v.wreck?1:Math.min(1,Math.max(0,(time-(v.visitor.duck??Infinity))/.22));
+    if(retreat>=1)return;
+    const wind=time*12+seed,look=Math.sin(time*2.4+seed)+.37*Math.cos(time*4.8-seed);
+    const headX=12+bx-Math.round(9*retreat*retreat),headY=5+by+Math.round(.69*look);
+    g.save();
+    if(retreat>0){
+      g.beginPath();g.rect(7+x,base-7,13,16);g.clip();
+    }
+    // Chest, collar and ruff, then the bridge of the muzzle. Only the
+    // nose and the nearer cheek clear the silhouette of the mirror.
+    const amber='#c99150',cream='#ecd09a',ear='#99603c',shade='#765036';
+    if(retreat<.65){
+      ink(g,door-1,base-1,4,4,'#966a46');
+      trace(g,door-1,base+1,headX,headY+1,'#e3b87a');
+      ink(g,door-1,base+2,2,2,'#d4ab72');ink(g,door,base+2,2,1,cream);
+      ink(g,door,base-1,1,3,'#9e4c41');
+    }
+    bevel(g,headX-2,headY-2,6,6,2,'#543d30');
+    bevel(g,headX-2,headY-2,5,5,1,amber);
+    ink(g,headX-1,headY-2,3,2,'#dab172');
+    ink(g,headX,headY-2,2,1,cream);
+    const turn=look>.68?1:0;
+    ink(g,headX,headY-3+turn,4,2,'#cb965f');
+    ink(g,headX+1,headY-4+turn,2,3,cream);
+    ink(g,headX+2,headY-4+turn,2,1,'#202a2b');
+    ink(g,headX,headY-2+turn,1,1,'#42352c');
+    ink(g,headX+2,headY-1+turn,1,1,'#42352c');
+    if(!turn)ink(g,headX+3,headY-2,2,1,'#d28578');
+    // Each ear trails from the same root. Offset the two wave fronts so
+    // the loose tips catch different gusts as the car moves past.
+    for(const side of [-1,1]){
+      const u=side*2+headX,phase=wind+side*1.2;
+      const flick=Math.sin(phase)+Math.sin(phase*1.79)*.34;
+      const tip=u+side*Math.round(.85*flick+.68);
+      const end=headY+3+Math.round(Math.cos(phase)*.8);
+      trace(g,u,headY,tip,end,shade);
+      trace(g,u-side,headY,tip-side,end-1,ear);
+      ink(g,u-side,headY,1,2,'#b97542');
+      ink(g,tip-side,end-1,1,1,'#c48852');
+    }
+    g.restore();
+  }
+
+  function wedding(g,v,x,y,time,{ink,trace,bevel,mix}){
+    const bx=Math.sign(x)*Math.round(Math.abs(x)*.54),by=Math.sign(y)*Math.round(Math.abs(y)*.54);
+    const seed=v.visitor.k%59;
+    const silk='#e6ceb0',glint='#f3e7d7',fold='#ae7267',rose='#964e52';
+    // Two ribbons from the mirrors meet under a sprig above the grille.
+    g.save();g.translate(bx,by);
+    for(const side of [-1,1]){
+      trace(g,side*9,-9,0,-17,mix(v.color,fold,.7));
+      trace(g,side*9,-10,0,-18,glint);
+      trace(g,side*3,-17,side,-18,'#4d6656');
+      ink(g,side*2,-19,1,2,'#7e916e');ink(g,side*3,-19,1,1,'#a5ab85');
+      ink(g,side*2,-16,1,1,'#c67d70');
+      ink(g,side*8,-7,2,1,silk);
+    }
+    bevel(g,-1,-20,3,4,1,rose);ink(g,-1,-19,2,1,'#df9a88');ink(g,0,-18,1,1,'#bc6965');
+    // An ivory bow on the boot lid with a pair of short folded tails.
+    for(const side of [-1,1]){
+      const edge=side<0?-5:1;
+      bevel(g,edge,13,5,4,1,'#765f57');
+      ink(g,edge,13,5,2,silk);ink(g,edge+1,13,3,1,glint);
+      ink(g,side*3,15,2,1,fold);
+      trace(g,side,15,side*3,18,silk);
+      ink(g,side*4,18,1,1,glint);
+    }
+    ink(g,-1,14,3,2,rose);ink(g,0,14,1,1,'#eab7a3');
+    g.restore();
+    // Short cords share the hitch under the bumper. The outer cans swing
+    // wider, each one briefly clearing its shadow when it skips.
+    const now=v.wreck?.time??time,rate=now*9.6+seed;
+    for(const side of [-1,0,1]){
+      const a=rate*(1+side*.13)+side*2.6;
+      const h=Math.max(0,Math.sin(a*1.8)-.24);
+      const dx=Math.round(side*5+Math.sin(a)+.85*Math.sin(rate*.6));
+      const dy=side===0?28:26+Math.round(.72*Math.sin(a*1.7));
+      const tip=dx+Math.round(.65*Math.cos(a)),lift=Math.round(1.65*h);
+      const right=Math.sin(1.3*a)>.1;
+      ink(g,dx,dy,3,2,'#1722267a');
+      trace(g,bx+side*2,21+by,dx,dy-lift-1,'#998e78');
+      ink(g,tip-1,dy-lift-1,3,3,'#4a5150');
+      ink(g,tip-1,dy-lift-1,2,2,right?'#c7c5ad':'#939e99');
+      ink(g,tip,dy-lift-1,1,1,right?'#eee2c7':'#d8d4c1');
+      ink(g,tip-1,dy-lift,2,1,side===0?'#b56653':'#82918b');
+    }
+  }
   function trim(g,v,x,y,t,brush){
     if(v.visitor.type==='convertible')convertible(g,v,x,y,t,brush);
     else if(v.visitor.type==='camper')camper(g,v,x,y,t,brush);
     else if(v.visitor.type==='fastback')fastback(g,v,x,y,t,brush);
     else if(v.visitor.type==='beachPatrol')beachPatrol(g,v,x,y,t,brush);
+    else if(v.visitor.type==='dog')wagon(g,v,x,y,t,brush);
+    else if(v.visitor.type==='wedding')wedding(g,v,x,y,t,brush);
     else pickup(g,v,x,y,t,brush);
   }
 

@@ -1,0 +1,168 @@
+// The slipstream peels a pool float up over a pickup's tailgate. The
+// steering snag only comes from the ring lying in the path of a wheel.
+const FloatTrip=(()=>{
+  'use strict';
+  const clamp=x=>Math.max(0,Math.min(1,x));
+  const ease=x=>{x=clamp(x);return x*x*(3-2*x);};
+  const drag=(t,k)=>-Math.expm1(-k*t)/k;
+  function start(c,e){
+    e.release=null;
+    e.float={dir:Math.sign(e.safeX-e.x)||1,phase:e.key%537*.01,
+      reach:8+(e.key>>>13)%4,slip:0,kicked:null};
+  }
+  function pose(e,t){
+    const f=e.float,s=f.dir,wind=t*8+f.phase;
+    const p={yaw:s*.055*Math.sin(wind),flex:.8*Math.sin(wind-.4),lift:0,roll:0,fold:0};
+    if(e.release===null){
+      const slip=f.slip;
+      p.x=s*slip;p.y=12.5+7.5*slip;
+      p.lift=4+slip*2;p.roll=slip*.27;
+      return p;
+    }
+    const a=Math.max(0,t-e.release),u=clamp(a/.64),v=clamp((a-.64)/.32),w=clamp((a-.96)/.17);
+    const turn=drag(a,2.15);
+    p.x=f.x+s*f.reach*turn*2.15;
+    p.y=f.y+f.vy*drag(a,2.8);
+    p.lift=(1-u)*(6+41*u)+12*v*(1-v)+3*w*(1-w);
+    p.roll=.27*Math.cos(7*a)*Math.exp(-2*a)+.86*Math.sin(9*a)*u*(1-v);
+    p.yaw+=s*(turn*1.5+.21*Math.sin(10*a)*Math.exp(-2*a));
+    p.flex+=s*Math.sin(11*a)*(1.95-w)+1.25*Math.sin(20*a)*Math.exp(-1.8*a);
+    if(f.kicked){
+      const k=f.kicked,h=Math.max(0,t-k.time),push=drag(h,4.1);
+      p.x+=k.vx*push;p.y+=k.vy*push;
+      p.yaw+=k.spin*push;
+      p.fold=ease(h/.12)*(.66+.34*Math.exp(-5*h));
+      p.roll*=1-p.fold;p.lift*=1-p.fold;
+      p.flex+=2.2*Math.sin(27*h)*Math.exp(-4*h);
+    }
+    return p;
+  }
+  function touch(c,e,p,v,cart){
+    const f=e.float,dx=p.x-v.x,dy=p.y-(cart?c.distance:v.y);
+    if(Math.abs(dx)>30 || Math.abs(dy)>42)return false;
+    const a=(cart?c.turn:v.angle)||0,ca=Math.cos(a),sa=Math.sin(a);
+    const side=dx*ca-dy*sa,along=dx*sa+dy*ca;
+    // Closest point on the moving frame to the soft vinyl rim. A
+    // glancing brush on a corner kicks the float away from that corner.
+    const x=Math.max(0,Math.abs(side)-(cart?6.2:v.halfWidth??11));
+    const y=Math.max(0,Math.abs(along)-(cart?8.6:v.halfLength??21));
+    if(x*x+y*y>=8.9**2)return false;
+    const sign=Math.abs(side)>1?Math.sign(side):-f.dir;
+    const push=clamp(Math.abs(side)/13);
+    f.kicked={time:c.elapsed,spin:sign*(2+4*push),vx:sign*(20+24*push),
+      vy:(cart?c.forwardSpeed:v.vy||0)*(.67-.28*push)};
+    if(cart){
+      e.hit=c.elapsed;
+      e.kick(c,-sign*(20-8*push)*(1-.6*clamp(-sign*c.velocity/80)));
+    }
+    return true;
+  }
+  function step(c,e,dt){
+    const f=e.float,v=e.car;
+    if(f.kicked)return;
+    if(e.release===null){
+      if(v.wreck || v.brake || v.laneChange || v.swerve)return;
+      const gap=v.y-c.distance;
+      f.slip=ease((206-gap)/46);
+      if(gap>160)return;
+      e.release=c.elapsed;
+      f.x=v.x+f.dir;f.y=v.y-20;f.vy=Math.max(15,v.vy-28);
+    }
+    if(c.elapsed-e.release<.55 || c.distance-f.y>176)return;
+    const p=pose(e,c.elapsed);
+    if(touch(c,e,p,c,true))return;
+    for(const b of [...c.traffic,c.patrol,c.backup,...c.feds]){
+      if(!b || b===v || b.disabled)continue;
+      if(touch(c,e,p,b,false))return;
+    }
+  }
+  const vinyl=['#613f4a','#8f4851','#ad5159','#c06365','#d67a77','#e99488','#f2b49d','#f3cfac'];
+  function ink(g,x,y,w,h,color){
+    g.fillStyle=color;g.fillRect(Math.round(x),Math.round(y),w,h);
+  }
+  function bird(g,p,s,shadow){
+    const co=Math.cos(p.yaw),si=Math.sin(p.yaw);
+    const wide=10.5+.5*p.fold,deep=9.8-3.1*p.fold-3.5*Math.abs(p.roll);
+    // Use a single shadow mask where neck, beak and ring overlap.
+    const seam=shadow?(x,y,w,h)=>g.rect(Math.round(x),Math.round(y),w,h):
+      (x,y,w,h,tone)=>ink(g,x,y,w,h,vinyl[tone]||tone);
+    // Shade the tube across both radii. The inner rim gets its own dark
+    // seam, and the lit strip runs around the top of the inflated skin.
+    for(let y=-13;y<=13;y++)for(let x=-13;x<=13;x++){
+      const u=(x*co+y*si)/wide,v=(y*co-x*si)/deep;
+      const radius=Math.sqrt(u*u+v*v);
+      if(radius>1 || radius<.46-p.fold*.21)continue;
+      const d=(radius-.73)*3.7,side=(x*.46+y*.81)/9;
+      const shine=4.25-2.9*d*d-2.65*d*side+.46*Math.cos(12*u)*p.fold;
+      let k=Math.max(0,Math.min(6,Math.round(shine)));
+      if(radius>.93 || radius<.49-p.fold*.21)k=Math.max(0,k-1);
+      if(p.fold>.34 && Math.floor((u+v*.7)*6)%3===0)k=Math.max(1,k-2);
+      seam(x,y,1,1,k);
+    }
+    const xy=(u,v)=>[u*co-v*si,u*si+v*co];
+    // Pressed seams on the wings and a raised, swept tail.
+    for(const side of [-1,1]){
+      for(let j=-3;j<=3;j++){
+        const [x,y]=xy(side*(7.7-j*j*.12),j*(1-.4*p.fold));
+        seam(x,y,2,1,j<2?5:2);
+        if(j<2)seam(x-side,y,1,1,3);
+      }
+    }
+    const [tail,b]=xy(0,deep*.72);
+    seam(tail-2,b-1,5,5,1);seam(tail-2,b-1,4,4,4);
+    seam(tail-1,b,2,4,5);seam(tail-2,b,1,2,6);
+    // The head lags behind the ring. Project the curved neck toward
+    // the light on the ground and up toward the camera on the sprite.
+    const [base,rim]=xy(-s*3.7,-deep*.58);
+    const up=shadow?7:-10,reach=1-.83*p.fold;
+    const point=u=>[base+(p.flex*u-s*(2.8*Math.sin(u*4)+1.25*u))*reach+
+      (shadow?8*u*reach:-s*5*u*p.fold),rim+up*u*reach];
+    for(let layer=0;layer<3;layer++)for(let j=0;j<14;j++){
+      const [x,y]=point(j/13);
+      if(!layer)seam(x-2,y-2,5,5,1);
+      if(layer===1)seam(x-2,y-2,4,4,4);
+      if(layer===2)seam(x-1,y-1,1,2,6);
+    }
+    let [hx,hy]=point(1);hx=Math.round(hx);hy=Math.round(hy);
+    const mark=(u,v,w,h,k)=>seam(hx+(s>0?u:1-u-w),hy+v,w,h,k);
+    mark(-3,-1,7,4,1);mark(-2,-2,5,6,2);
+    mark(-3,-1,6,3,4);mark(-2,-2,5,3,5);mark(-1,-2,3,1,7);
+    mark(1,-1,1,1,'#302b37');
+    mark(3,0,2,3,'#ded0ad');mark(4,0,2,1,'#f6e7c3');
+    mark(5,1,2,3,'#242934');mark(6,2,2,3,'#1a232c');mark(6,5,1,1,'#1a232c');
+  }
+  function trim(g,v,ox,oy,t){
+    const e=v.incident,f=e.float;
+    g.save();g.translate(Math.round(ox*.5),Math.round(oy*.5));
+    ink(g,-7,6,15,14,'#374444');
+    for(let x=-6;x<=6;x+=3)ink(g,x,7,1,12,'#53615c');
+    // A rolled striped beach towel strapped against the front of the bed.
+    ink(g,-6,6,12,5,'#253b3d');ink(g,-6,6,12,4,'#547e82');
+    for(const x of [-4,2])ink(g,x,6,2,4,'#d4c39e');
+    ink(g,-5,6,10,1,'#9baea0');ink(g,-1,5,1,6,'#a18a66');
+    if(e.release===null){
+      const p=pose(e,t);
+      g.translate(Math.round(p.x),Math.round(p.y+2-p.lift*.72));
+      bird(g,p,f.dir,false);
+    }
+    g.restore();
+  }
+  function layer(g,e,left,far,t,upper){
+    if(e.release===null)return;
+    const p=pose(e,t),x=p.x-left,y=far-p.y;
+    if(y>g.canvas.height+44 || y< -25)return;
+    if(!upper){
+      g.save();g.translate(Math.round(x+1+p.lift*.52),Math.round(y+2+p.lift*.56));
+      g.globalAlpha=.48-.017*p.lift;g.fillStyle='#101e24';g.beginPath();
+      bird(g,p,e.float.dir,true);g.fill();g.beginPath();g.restore();
+    }
+    if((p.lift>1.7)!==upper)return;
+    const k=p.lift/(405-p.lift);
+    g.save();
+    g.translate(Math.round(x+(x-g.canvas.width*.5)*k),Math.round(y+(y-g.canvas.height*.6-164)*k));
+    bird(g,p,e.float.dir,false);g.restore();
+  }
+  function ground(g,c,e,left,far,t){layer(g,e,left,far,t,false);}
+  function draw(g,c,e,left,far,t){layer(g,e,left,far,t,true);}
+  return {start,step,trim,ground,draw};
+})();
