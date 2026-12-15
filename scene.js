@@ -368,10 +368,12 @@ const Scene = (() => {
     {name:'van',   profile:[[-22,6],[-19,9],[-14,10],[-8,10],[15,10],[18,9],[20,7]],glass:-16,roof:-10,rear:13,deck:17},
     {name:'pickup',profile:[[-22,7],[-20,10],[-9,10],[-6,9],[1,9],[4,10],[19,10],[23,8]],glass:-12,roof:-6,rear:2,deck:5}
   ];
+  const tallLenses=model=>model===1 || model===2 || model===4;
   const trafficSprites=new Map();
   function vehicleModel(v,index) {
-    if(v.incident?.kind==='spill' || v.incident?.kind==='float' || v.incident?.kind==='works' || v.incident?.kind==='skiff')return 5;
+    if(v.incident?.kind==='lunch' || v.incident?.kind==='spill' || v.incident?.kind==='float' || v.incident?.kind==='works' || v.incident?.kind==='skiff')return 5;
     if(v.incident?.kind==='pass' && !v.delivery)return 3;
+    if(v.incident?.kind==='wrongExit')return 2;
     if(v.taxi)return 0;
     if(v.delivery)return 4;
     if(v.visitor)return v.visitor.shell;
@@ -463,7 +465,7 @@ const Scene = (() => {
         ink(g,-4,deck+2,9,1,paintLight);
       }
     }
-    const tallLights=name==='van'||name==='estate'||name==='hatch';
+    const tallLights=tallLenses(model);
     const lampW=tallLights?2:4,lampH=tallLights?4:2;
     for(const side of [-1,1]){
       const x=side<0?-8:9-lampW;
@@ -588,11 +590,9 @@ const Scene = (() => {
       // stays behind the tyres even while the car is changing lanes.
       const sx=side*spread;
       if(!bike && !cart){
-        const brake=v.brake || v.bikeBrakeUntil>time;
         for(let j=0;j<8;j++){
           const shimmer=Math.sin(.42*y+j*3.1+time*4);
           g.globalAlpha=strength*(1-j/8)*(.15+.05*shimmer);
-          ink(g,sx-2,21+j*2,4-j*.33,2,brake?'#ff7b4a':'#c85e4c');
           ink(g,sx-3,-23-j*2,6-j*.5,1,'#ffefbc');
         }
       }
@@ -602,6 +602,31 @@ const Scene = (() => {
         const px=sx+side*u*((i*7)%11-2);
         g.globalAlpha=strength*(1-u)*(.21+i%3*.045);
         ink(g,px,rear+u*mist,1+(i%3===1?1:0),i%3?1:2,'#cae1df');
+      }
+    }
+    g.restore();
+  }
+  // A wet road picks up two broken, narrow streaks. Keep them on the
+  // pavement, aligned with the actual bumper even on turns and at a stop.
+  function wetTailLights(g,v,x,y,angle,model,wet,night,braking,time){
+    if(!(wet>.04) || v.wreck || v.disabled || v.boat || v.club==='bike' || v.phase==='parked' ||
+       !braking && !v.vy && !v.speed)return;
+    const distance=v.federal?26:shells[model].profile.at(-1)[0];
+    const span=v.federal?9:tallLenses(model)?7:6;
+    const strength=wet*(braking?.39:.075)*(1+.38*night);
+    const length=braking?8+Math.round(wet*6):7;
+    g.save();g.translate(Math.round(x),Math.round(y));g.rotate(angle+(v.facing==='down'?Math.PI:0));
+    for(const s of [-1,1]){
+      const phase=s*3.7+time*4;
+      for(let i=0;i<length;i++){
+        const ripple=Math.sin(phase+i*2.35);
+        const power=strength*(1-i/length)**1.45*(.76+.24*ripple);
+        if(power<.025 || i>2 && ripple<-.66)continue;
+        const sx=s*span+Math.round(.58*Math.cos(i*1.9+phase)),sy=distance+i;
+        g.globalAlpha=power*.48;
+        ink(g,sx-2,sy,5,1,'#ba3830');
+        g.globalAlpha=power;
+        ink(g,sx-1,sy,i<4?3:2,1,i<3?'#ff6441':'#db4530');
       }
     }
     g.restore();
@@ -792,6 +817,18 @@ const Scene = (() => {
     g.restore();
   }
   let wreckSkin,foldedSkin;
+  function stopLenses(g,bx,y,tall,federal=false){
+    // Match each housing on the sprite. The hot filament sits inside
+    // the red lens, with a single darker row of reflected colour below.
+    const w=tall?2:4,h=tall?4:2;
+    for(const side of [-1,1]){
+      const x=bx+(federal?(side<0?-10:8):(side<0?-8:9-w));
+      ink(g,x,y,w,h,'#cc382b');
+      ink(g,x,y,w,tall?3:1,'#ff5136');
+      ink(g,x+(tall?(side<0?1:0):1),y,tall?1:2,tall?2:1,'#ffba84');
+      ink(g,x,y+h,w,1,'#d3443048');
+    }
+  }
   function vehicleSkin(g,color,model,patrol,beacons,signal,braking,light,offsetX,offsetY,rack,time){
     const night=(light?.night??0)>.48;
     const sprite=patrol?.federal?
@@ -841,8 +878,8 @@ const Scene = (() => {
         }
       }
       if(braking){
-        for(const x of [-10,8])ink(g,x+bx,21+by,3,2,'#f0785e');
-        ink(g,bx-3,17+by,7,1,'#df6553');
+        stopLenses(g,bx,21+by,true,true);
+        ink(g,offsetX-3,17+offsetY,7,1,'#fa5940');
       }
       if(signal){
         const edge=signal<0?-11:8;
@@ -854,10 +891,12 @@ const Scene = (() => {
       return;
     }
     const tail=shells[model].profile.at(-1)[0]-5;
-    if(braking||patrol?.phase==='brake'){
-      for(const x of [-8,6])ink(g,x+bx,tail+by,3,2,'#f38a71');
-      const high=model===1||model===2;
-      ink(g,-2+(high?offsetX:bx),high?shells[model].rear-1+offsetY:shells[model].deck-1+by,5,1,'#cf6658');
+    if(braking){
+      const high=tallLenses(model);
+      stopLenses(g,bx,tail+by,high);
+      const sx=high?offsetX:bx;
+      const sy=high?shells[model].rear-1+offsetY:shells[model].deck-1+by;
+      ink(g,sx-2,sy,5,1,'#ec4130');ink(g,sx-1,sy,3,1,'#ff7952');
     }
     for(const direction of signal===2?[-1,1]:signal?[signal]:[]){
       const x=bx+(direction<0?-9:7);
@@ -5286,7 +5325,7 @@ const Scene = (() => {
     }
     wetRoad(g,c,left,far,width,height,c.weather,c.elapsed+crashSeconds);
     const happening=c.incident;
-    if(happening)happening.asset.ground(g,c,happening,left,far,c.elapsed+crashSeconds);
+    happening?.asset.ground?.(g,c,happening,left,far,c.elapsed+crashSeconds);
     if(typeof Flyovers!=='undefined')Flyovers.ground(g,c,left,far,width,height,c.elapsed+crashSeconds);
     const flyby=typeof Seaplane!=='undefined' && !c.lake && Seaplane.shadow(g,c,left,far,width,height,c.elapsed+crashSeconds,quietMotion);
     c.flyby=flyby?{dx:flyby.x+left-c.x,t:flyby.t,opacity:flyby.opacity}:null;
@@ -5429,7 +5468,12 @@ const Scene = (() => {
       tyreSpray(g,pose,x,y,angle,c.weather,c.elapsed+crashSeconds);
       if(v.club)MotorClub.shadow(g,v,x,y,angle,light,rider);
       else carShadow(g,x,y,angle,model,v.federal,light);
-      vehicles.push({v,pose,x,y,angle,model,light,rider});
+      const time=c.elapsed+crashSeconds;
+      const braking=!!(!v.wreck && !(impact?.vehicle===v && crashSeconds>.12) &&
+        (pose.braking || v.phase==='brake' || v.bikeBrakeUntil>time || v.brake || v.lampsUntil>time ||
+         startleAge>=0 && startleAge<.14 || v.swerve && time-v.swerve.start<v.swerve.out));
+      wetTailLights(g,v,x,y,angle,model,c.weather?.wet,night,braking,time);
+      vehicles.push({v,pose,x,y,angle,model,light,rider,braking});
     }
     if(c.distance<c.lotEnd+height){
       for(const {x,y,row,color} of c.marketBays){
@@ -5463,7 +5507,7 @@ const Scene = (() => {
       if(b.y>far+165 || b.y<far-height-165 || Math.abs(b.x-cameraX)>width/2+96) continue;
       cyclist(g,b.x-left,far-b.y,b,c.elapsed+crashSeconds,settled?.cyclists.get(b));
     }
-    function actor({v,pose,x,y,angle,model,light,rider}) {
+    function actor({v,pose,x,y,angle,model,light,rider,braking}) {
       const face=v.facing||'up';
       const struck=impact&&v===impact.vehicle;
       const w=v.wreck,age=w?c.elapsed+crashSeconds-w.time:0;
@@ -5488,14 +5532,12 @@ const Scene = (() => {
       const blinkTime=c.elapsed+crashSeconds-(v.signalSince??0);
       const blinking=v.turnSignal && !struck && !w && blinkTime>=0 && Math.floor(blinkTime*3)%2===0;
       const signal=blinking?(v.turnSignal==='hazards'?2:v.turnSignal==='left'?-1:1):0;
-      const flinchAge=c.elapsed+crashSeconds-(v.flinchAt??-Infinity);
       if(v.boat){
         towBoat(g,v,x,y,angle,damage,left,far,settled);
         return;
       }
       if(v.club)MotorClub.draw(g,v,x,y,angle,light,c.elapsed+crashSeconds,damage,compressedSkin,rider);
-      else car(g,x,y,v.color,face,model,angle,damage,signal,v.unit?v:null,c.elapsed+crashSeconds,
-        !!(pose.braking || v.bikeBrakeUntil>c.elapsed || v.brake || v.lampsUntil>c.elapsed || flinchAge>=0&&flinchAge<.14 || v.swerve&&c.elapsed-v.swerve.start<v.swerve.out),light,null,v);
+      else car(g,x,y,v.color,face,model,angle,damage,signal,v.unit?v:null,c.elapsed+crashSeconds,braking,light,null,v);
       if(v.club==='bike')return;
       if(v.disabled && !v.rescue && !v.incident && !w && !struck){
         const front=v.facing==='down'?1:-1;

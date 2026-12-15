@@ -327,6 +327,10 @@ const WheelSound = (() => {
     // Track each contact on the render frame, ahead of the slower road mix.
     handMotion(c.creature);
     const hazard=c.incident;
+    if(hazard?.splashed!=null && !hazard.heard){
+      hazard.heard=true;
+      if(c.elapsed-hazard.splashed<.12)play(strikes.splash,.18,1.25);
+    }
     if(hazard?.load?.cracked && !hazard.sounded){
       hazard.sounded=true;
       play(strikes.crate,.21);

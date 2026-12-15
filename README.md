@@ -18,3 +18,9 @@ On your first run, the title opens a short steering guide. Tap either half of th
 | Retry after a crash | Space, Enter or R | Tap again |
 
 Your best score is saved in this browser. After a crash, **Challenge a friend** shares a link with the traffic seed and your score. Anyone can open it and try the same run. Steering and route choices still affect the chase.
+
+## Run and publish
+
+Open `index.html` in a browser with the project files beside it. To test over a local network, run `python -m http.server 8000` from the project folder and open `http://localhost:8000/` on the host computer.
+
+For GitHub Pages, put the files at the root of the repository. Under **Settings → Pages**, choose **Deploy from a branch**, select **main** and **/ (root)**, then save. Future pushes to that branch update the site.
