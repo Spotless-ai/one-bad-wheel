@@ -1016,26 +1016,37 @@ const Scene = (() => {
   function canopy(seed,dusk) {
     const n=hash(seed),rows=crowns[n%crowns.length];
     const warm=(n>>>8)%3===0;
-    const key=[n%crowns.length,warm,dusk].join(',');
+    const variant=(n>>>12)&3;
+    const key=[n%crowns.length,warm,variant,dusk].join(',');
     if(foliage.has(key))return foliage.get(key);
-    const colors=warm?{d:'#303f38',g:'#485a3d',m:'#6b7950',l:'#969655',h:'#b4ac73'}:
-      {d:'#2a413b',g:'#3d5c4a',m:'#5e7954',l:'#84975f',h:'#a1ad72'};
-    const layers=[];
-    for(let layer=0;layer<3;layer++){
-      const cv=document.createElement('canvas');cv.width=rows[0].length*2;cv.height=rows.length*2;
-      const ctx=cv.getContext('2d');layers.push(cv);
-      for(let r=0;r<rows.length;r++)for(let i=0;i<rows[r].length;i++){
-        const tone=rows[r][i];
-        if(tone==='.' || (layer===2 && tone!=='l' && tone!=='h'))continue;
-        const shade=layer===0?'#394b40':colors[tone];
-        ink(ctx,i*2,r*2,2,2,dusk?mix(shade,'#253647',dusk*.07):shade);
-        if(layer===1 && (hash(i,r)&3)===1){
-          const fleck=colors[tone==='g'?'m':tone==='m'?'l':'g'];
-          ink(ctx,i*2+1,r*2,1,1,dusk?mix(fleck,'#253647',dusk*.07):fleck);
-        }
+    const colors=(warm?['#435440','#566744','#738153','#949958','#b4ac73']:
+      ['#385447','#49694d','#638157','#889b62','#a1ad72']).map(s=>dusk?mix(s,'#253647',dusk*.07):s);
+    // Fold the shaded leaf tips into the same crown as the sunlit leaves.
+    // Only the shadow pass uses a solid silhouette, on the ground.
+    const leaves=document.createElement('canvas');
+    leaves.width=rows[0].length*2;leaves.height=rows.length*2;
+    const ctx=leaves.getContext('2d');
+    for(let r=0;r<rows.length;r++)for(let i=0;i<rows[r].length;i++){
+      const tone='dgmlh'.indexOf(rows[r][i]);
+      if(tone<0)continue;
+      const k=hash(i+variant*37,r+18),x=i*2,y=r*2;
+      ink(ctx,x,y,2,2,colors[tone]);
+      if((k&3)===1 || (tone===0 || tone===1) && (k&1)){
+        ink(ctx,x+(k>>>5&1),y,1,1,colors[Math.min(4,tone+1)]);
+      }else if(((k&7)===2 || tone===4 && (k&2)) && tone>0){
+        ink(ctx,x+1,y+1,1,1,colors[tone-1]);
       }
+      // Small breaks where individual sprays of leaves meet the sky.
+      if((k&4) && (rows[r+1]?.[i]??'.')==='.')ctx.clearRect(x+(k>>>6&1),y+1,1,1);
+      if((k&8) && (rows[r-1]?.[i]??'.')==='.')ctx.clearRect(x+(k>>>7&1),y,1,1);
     }
-    foliage.set(key,layers);return layers;
+    const shadow=document.createElement('canvas');
+    shadow.width=leaves.width;shadow.height=leaves.height;
+    const cast=shadow.getContext('2d');cast.drawImage(leaves,0,0);
+    cast.globalCompositeOperation='source-in';
+    ink(cast,0,0,shadow.width,shadow.height,'#394b40');
+    const crown={leaves,shadow};
+    foliage.set(key,crown);return crown;
   }
 
   function vergeTrees(c,left,far,width,height){
@@ -1074,9 +1085,11 @@ const Scene = (() => {
   function drawTrees(g,trees,ground,night,sunset=0,hit=null,crashSeconds=0){
     const cx=g.canvas.width*.5,cy=cameraFoot(g.canvas.height);
     for(const {x,y,z,seed,mature} of trees){
-      const layers=canopy(seed,Math.round(night*4)),sizeFactor=mature?1.65:1;
-      const w=layers[0].width*sizeFactor,h=layers[0].height*sizeFactor;
+      const {leaves,shadow}=canopy(seed,Math.round(night*4)),sizeFactor=mature?1.65:1;
+      const w=leaves.width*sizeFactor,h=leaves.height*sizeFactor;
       const lean=hash(seed,5)%5-2,fork=z*.43;
+      const age=hit&&hit.seed===seed?crashSeconds:Infinity;
+      const sway=age>=0 && age<1.05?(Math.sin(age*24)*Math.exp(-age*3.25)*.25+.11*Math.exp(-age*7)):0;
       if(ground){
         // The bole, forks and leaf silhouette interrupt the same light.
         // Compose them once so intersecting shadow shapes share a density.
@@ -1086,33 +1099,36 @@ const Scene = (() => {
         const sg=treeCast.getContext('2d'),sx=mature?1.23:.69+.60*sunset,sy=mature?.78:.46+.25*sunset;
         sg.clearRect(0,0,100,76);sg.imageSmoothingEnabled=false;
         const ox=4,oy=4,fx=ox+sx*fork+lean*.4,fy=oy+sy*fork;
-        const crownX=ox+sx*z+lean,crownY=oy+sy*z;
+        const crownX=ox+sx*z+lean+sway*z*.61,crownY=oy+sy*z-sway*z*.21;
         trace(sg,ox,oy,fx,fy,'#34443f');trace(sg,ox+1,oy,fx+1,fy,'#34443f');
         for(const side of [-1,1]){
           const ax=ox+sx*z*.74+lean+side*3,ay=oy+sy*z*.74-side*2;
           trace(sg,fx,fy,ax,ay,'#34443f');
           trace(sg,ax,ay,crownX+side*6,crownY-side*3,'#34443f');
         }
-        sg.drawImage(layers[0],Math.round(crownX-w*.47),Math.round(crownY-h*.44),Math.round(w*.94),Math.round(h*.88));
+        sg.drawImage(shadow,Math.round(crownX-w*.47),Math.round(crownY-h*.44),Math.round(w*.94),Math.round(h*.88));
         g.save();g.globalAlpha=(mature?.65:.53)*(1-night*.72);
         g.drawImage(treeCast,Math.round(x)-ox,Math.round(y)-oy);g.restore();continue;
       }
-      const age=hit&&hit.seed===seed?crashSeconds:Infinity;
-      const sway=age>=0 && age<1.05?(Math.sin(age*24)*Math.exp(-age*3.25)*.25+.11*Math.exp(-age*7)):0;
       const project=(rise,dx=0,dy=0)=>{const k=lensHeight/(lensHeight-rise);return [cx+(x+dx-cx)*k,cy+(y+dy-cy)*k];};
       const [baseX,baseY]=project(0);
       g.save();g.translate(baseX,baseY);if(sway)g.rotate(sway);
       const [forkX,forkY]=project(fork,lean*.4);
-      trace(g,x+1-baseX,y-baseY,forkX+1-baseX,forkY-baseY,'#514e40');trace(g,x-baseX,y-baseY,forkX-baseX,forkY-baseY,'#81795f');
+      // Show the trunk up to the first fork. It narrows from the same
+      // three-pixel footprint the cart can hit, even near the camera.
+      const fx=forkX-baseX,fy=forkY-baseY;
+      trace(g,1,0,fx+1,fy,'#46483d');
+      trace(g,0,0,fx,fy,'#75674e');
+      trace(g,-1,0,fx-1,fy*.74,'#958161');
+      ink(g,-1,0,3,1,'#504f3e');
       for(const side of [-1,1]){
-        const [ax,ay]=project(z*.74,lean+side*3,-side*2),[tx,ty]=project(z,lean+side*6,-side*3);
-        trace(g,forkX-baseX,forkY-baseY,ax-baseX,ay-baseY,'#625e4c');trace(g,ax-baseX,ay-baseY,tx-baseX,ty-baseY,'#665f4e');
+        const [ax,ay]=project(z*.72,lean+side*4,-side*2),[tx,ty]=project(z,lean+side*6,-side*3);
+        trace(g,fx,fy,ax-baseX,ay-baseY,side<0?'#776a50':'#4b4a3c');
+        trace(g,ax-baseX,ay-baseY,tx-baseX,ty-baseY,'#665f4e');
       }
-      for(const [layer,rise,size] of [[0,z*.62,.91],[1,z,.99],[2,z+3,.88]]){
-        const [px,py]=project(rise,lean),k=size*lensHeight/(lensHeight-rise);
-        const sw=Math.round(w*k),sh=Math.round(h*k);
-        g.drawImage(layers[layer],Math.round(px-baseX-sw/2),Math.round(py-baseY-sh/2),sw,sh);
-      }
+      const [px,py]=project(z,lean),k=lensHeight/(lensHeight-z);
+      const sw=Math.round(w*k),sh=Math.round(h*k);
+      g.drawImage(leaves,Math.round(px-baseX-sw/2),Math.round(py-baseY-sh/2),sw,sh);
       g.restore();
     }
   }
