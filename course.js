@@ -759,7 +759,7 @@ const Course = (() => {
       game.phase=d<exitStart?'lot':d<roadStart?'exit':'road';
       game.route=d>=forkStart?(practice.route||'market'):null;game.travelled=d;
       resetRoads(practice);
-      if(practice.reckoning)game.damage.wrecks=6;
+      if(practice.reckoning)game.damage.wrecks=damageLimit;
       if(d<exitStart)game.x=95;
       else if(d<roadStart)game.x=routeX(d);
       else if(d<forkStart)game.x=-99;
@@ -852,6 +852,9 @@ const Course = (() => {
         // Reserve that curb until the open lid and the bin clear it.
         if(!west && e?.kind==='bin' && e.at>game.elapsed &&
             Math.abs(nextRider+speed*(e.release-game.elapsed)-e.y)<115)continue;
+        // Keep a cyclist from spawning on the sweeper's brush line.
+        if(!west && road && e?.kind==='sweeper' && e.at>game.elapsed &&
+            Math.abs(nextRider+speed*(e.at-game.elapsed)-e.y)<100)continue;
         game.riders.push({id:'bike-'+n+'-'+Number(west),west,road,y:nextRider,x:0,
           speed,paint:(bits>>>12)%4,phase:(bits%91)*.1});
       }
@@ -1115,7 +1118,7 @@ const Course = (() => {
         continue;
       }
       if(car.disabled){if(car.y<game.distance-650)game.traffic.splice(i,1);continue;}
-      if(car.incident?.asset.move && car.incident.kind!=='flat'){
+      if(car.incident?.asset.move && car.incident.kind!=='flat' && !car.incident.broken){
         car.incident.asset.move(car.incident,time,car);
         if(car.y<game.distance-600)game.traffic.splice(i,1);
         continue;
@@ -1323,11 +1326,11 @@ const Course = (() => {
   }
   // One ball joint for both live collisions and the cart's crash camera.
   // Split the correction by mass. The lighter trailer moves farther.
-  function hitch(truck,boat){
-    const dx=truck.x-23*Math.sin(truck.angle)-boat.x-29*Math.sin(boat.angle);
-    const dy=truck.y-23*Math.cos(truck.angle)-boat.y-29*Math.cos(boat.angle);
-    boat.x+=dx*.65;boat.y+=dy*.65;truck.x-=dx*.35;truck.y-=dy*.35;
-    boat.vx+=dx*7;boat.vy+=dy*7;truck.vx-=dx*4;truck.vy-=dy*4;
+  function hitch(truck,load,sign=1,arm=29){
+    const dx=truck.x-load.x-sign*(23*Math.sin(truck.angle)+arm*Math.sin(load.angle));
+    const dy=truck.y-load.y-sign*(23*Math.cos(truck.angle)+arm*Math.cos(load.angle));
+    load.x+=dx*.65;load.y+=dy*.65;truck.x-=dx*.35;truck.y-=dy*.35;
+    load.vx+=dx*7;load.vy+=dy*7;truck.vx-=dx*4;truck.vy-=dy*4;
   }
   function streetContacts(){
     // Check encounters even when neither driver is performing a scripted
@@ -2389,8 +2392,13 @@ const Course = (() => {
         }
       }
       const tow=[];
-      for(const v of game.traffic)if(v.boat && poses.has(v) && poses.has(v.incident.car))
-        tow.push([poses.get(v.incident.car),poses.get(v)]);
+      for(const v of game.traffic){
+        if(!(v.boat || v.towed) || !v.incident || v.incident.broken ||
+            !poses.has(v) || !poses.has(v.incident.car))continue;
+        const e=v.incident;
+        if(v.towed && (e.car.wreck || v.wreck))continue;
+        tow.push([poses.get(e.car),poses.get(v),v.towed?e.sign:1,v.towed?32:29]);
+      }
       crashWorld={event,cart,bodies,poses,posts,cyclists,tow,camera,spare:poses.get(game.loose),tick:0};
     }
     const w=crashWorld,dt=1/120;
@@ -2414,7 +2422,7 @@ const Course = (() => {
       }
       w.bodies.sort((a,b)=>a.y-b.y);
       for(let pass=0;pass<4;pass++){
-        for(const [truck,boat] of w.tow)hitch(truck,boat);
+        for(const [truck,load,sign,arm] of w.tow)hitch(truck,load,sign,arm);
         for(let i=0;i<w.bodies.length;i++){
           const a=w.bodies[i];
           for(let j=i+1;j<w.bodies.length;j++){
@@ -3464,17 +3472,16 @@ const Course = (() => {
     if(point.age<0 || point.age>a.hold || a.blocked)return [];
     return [{...point,angle:0,halfWidth:7.4,halfLength:7}];
   }
-  const damageLimit=6;
+  const damageLimit=40;
   function updateHand(dt){
     const h=game.damage;
     if(!game.creature){
       if(game.handPractice){
         if(game.distance<creatureStart-330)return;
       }else{
-        if(h.wrecks+2*h.people<damageLimit || game.ufo || underpass(game.distance,220))return;
-        // Consume only one threshold. A pileup may cross it by one vehicle.
-        const riders=Math.min(3,h.people);
-        h.people-=riders;h.wrecks-=damageLimit-2*riders;
+        // Keep the run totals intact. Every distinct wreck or person counts
+        // once. Surplus from a pileup carries into the next visit.
+        if(h.wrecks+h.people<damageLimit*(1+h.visits) || game.ufo || underpass(game.distance,220))return;
         h.visits++;
       }
     }

@@ -361,7 +361,7 @@ const WheelSound = (() => {
   function passingTraffic(c){
     const now=ctx.currentTime,nearby=new Map(),motors=[],sirens=[];
     function listen(car,lot=false,across=false){
-      if(!car||car.wreck||car.disabled||car.boat||nearby.has(car))return;
+      if(!car||car.wreck||car.disabled||car.boat||car.towed||nearby.has(car))return;
       const dx=car.x-c.x,dy=car.y-c.distance;
       if(Math.abs(dy)>510||Math.abs(dx)>510)return;
       const u=car.vx||0,v=car.vy??car.speed??0;

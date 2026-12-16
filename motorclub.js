@@ -67,7 +67,7 @@ const MotorClub=(()=>{
          c.interchanges.some(j=>Math.abs(v.encounterY-j.bridge)<510) || (bike && v.speed<0))continue;
       // Ambulances are booked farther up the road than visitors. Preserve
       // their approach and give a roadside stop time to leave the frame.
-      if(Math.abs(v.encounterTime-c.hazards?.lastTime)<12 ||
+      if(Math.abs(v.encounterTime-c.hazards?.lastTime)<9 ||
          Math.abs(v.encounterTime-c.visitors?.lastTime)<12 ||
          Math.abs(v.encounterTime-c.lastMedicTime)<14 ||
          Math.abs(v.encounterTime-c.assistance?.time)<12)continue;

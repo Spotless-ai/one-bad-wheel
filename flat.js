@@ -32,17 +32,19 @@ const Flat=(()=>{
     e.failure={x:v.x,y:v.y,vy:v.vy,t:c.elapsed};
     v.signalSince=c.elapsed+.48;
   }
-  // The hazard lamps already follow the body and reflect off wet asphalt
-  // in the vehicle pass. The escaping coolant is drawn over the paint.
-  const width=96,height=116,field=new Float32Array(width*height);
+
+  // Accumulate steam density on one small pixel grid. Draw each contour
+  // once so overlapping wisps blend without stacks of solid sprite edges.
+  const width=88,height=114,field=new Float32Array(width*height);
   let paper,pixels;
-  function wisp(x,y,rx,ry,shear,weight){
-    const top=Math.max(1,Math.ceil(y-ry)),bottom=Math.min(height-2,Math.floor(y+ry));
+  function puff(x,y,r,weight){
+    const left=Math.max(1,Math.ceil(x-r)),right=Math.min(width-2,Math.floor(x+r));
+    const top=Math.max(1,Math.ceil(y-r)),bottom=Math.min(height-2,Math.floor(y+r));
+    const inv=1/(r*r);
     for(let j=top;j<=bottom;j++){
-      const center=x+shear*(j-y),section=1-((j-y)/ry)**2;
-      const left=Math.max(1,Math.ceil(center-rx)),right=Math.min(width-2,Math.floor(center+rx));
+      const rise=1-(j-y)*(j-y)*inv;
       for(let i=left;i<=right;i++){
-        const w=section-((i-center)/rx)**2;
+        const w=rise-(i-x)*(i-x)*inv;
         if(w>0)field[j*width+i]+=w*w*weight;
       }
     }
@@ -50,10 +52,10 @@ const Flat=(()=>{
   function draw(g,c,e,left,far,t){
     if(!e.failure)return;
     const age=t-e.failure.t,stop=Math.min(c.elapsed,e.car.wreck?.time??Infinity)-e.failure.t;
-    if(age<0 || age-stop>.96)return;
-    const at={},latest=Math.min(age,stop);
-    pose(e,latest,at);
-    const x0=Math.round(at.x-left)-48,y0=Math.round(far-at.y)-35;
+    if(age<0 || age-stop>1.1)return;
+    const at={};
+    pose(e,Math.min(age,stop),at);
+    const x0=Math.round(at.x-left)-44,y0=Math.round(far-at.y)-35;
     if(x0+width<0 || x0>g.canvas.width || y0+height<0 || y0>g.canvas.height)return;
     if(!paper){
       const canvas=document.createElement('canvas');
@@ -62,63 +64,35 @@ const Flat=(()=>{
     }
     field.fill(0);
     const side=e.dir,seed=(e.key>>>8)%127;
-    const wind=(c.weather?.wind||0)*5.5;
+    const wind=(c.weather?.wind||0)*3.2;
     const p={};
-    // Follow one narrow vent at the hood seam, sampled in world space.
-    // Droplets retain some forward motion for an instant. A slower vehicle
-    // leaves a shorter wake which lifts and drifts out past the fender.
-    // Integrate backwards from the last emission so fractional frame times
-    // never leave a one-frame gap between the vent and the plume.
-    for(let k=0;;k++){
-      const born=latest-k/60,d=age-born;
-      if(born<0 || d>.96)break;
+    for(let k=Math.max(0,Math.ceil((age-1.1)*40));k<=stop*40;k++){
+      const born=k/40,d=age-born;
+      if(d<0)break;
       pose(e,born,p);
-      const cycle=born*15+seed+.72*Math.sin(6.8*born+seed)+.5*Math.sin(born*8.1);
-      const pulse=.5+.5*Math.sin(cycle);
-      const spread=1-Math.exp(-d*11),drift=1-Math.exp(-d*3.35);
-      const eddy=cycle+6.7*d,spin=Math.cos(eddy);
-      const reach=5.1+(4.7+1.45*pulse)*spread+drift*(5.8+1.7*spin+1.3*Math.sin(6.1*born+seed));
-      const x=p.x-left-x0+side*reach+16*p.angle+wind*d*drift;
-      const y=far-p.y-y0-15.7+5.1*side*p.angle-p.vy*.077*spread
-        +drift*(1+1.4*Math.sin(eddy));
-      const jet=.5+.5*Math.sin(cycle*1.6+1.05),pressure=ease(born/.13)*(.24+.67*pulse)*(.33+.69*jet);
-      const strength=pressure*(1-ease((d-.06)/.9))*(1.03-.71*drift);
-      const r=1.37+drift*(2.05+1.92*pulse)+2.2*d;
-      wisp(x,y,r*.91,r*1.17,side*(.15+.28*spin),strength);
-      // The outside edge rolls up faster. Secondary curls separate and
-      // unravel as they move into the low pressure region behind the car.
-      const orbit=(1.8+4.5*drift)*spread;
-      const split=spin*.5+.5;
-      const curl=Math.sin(born*25+seed)+.64*Math.cos(born*12.6+d*5.6);
-      const edge=x+side*spread*(2.4+1.92*curl+1.5*spin);
-      wisp(edge,y+4.8*drift,r*.56,r*.77,-side*.4*curl,strength*spread);
-      wisp(x-side*spread*3.1,y+2*drift,r*.55,r,side*.34*spin,strength*.32*(1-d));
-      if(d<.49){
-        // A second, fine mist seeps across the top of the hood, stripping
-        // away in the air over the glass well before reaching the roof.
-        const lift=.5+.5*Math.sin(cycle*1.4+1.4*d);
-        const u=p.x-left-x0+16*p.angle+side*(3.75-spread*(2.8+1.8*curl));
-        const size=1.27+drift*3.55;
-        const mist=ease(born/.13)*(1-ease(d/.49))*(.04+.19*lift);
-        wisp(u,y+.7+1.5*spin,size,size*1.43,side*.17*spin,mist);
-        wisp(u-side*spread*4,y+drift*4,size*.68,size*1.01,side*.42*curl,mist*.52);
-      }
-      wisp(x+side*orbit*(.93+.53*spin),y+orbit*Math.sin(eddy),r*.63,r*1.16,
-        -side*.48*Math.sin(eddy),strength*spread*(.33+.51*split));
-      wisp(x-side*orbit*(.78+.58*split),y+orbit*spin,r*.55,r*1.29,
-        side*.28*spin,strength*drift*(.82-.38*split));
+      // As each parcel loses forward momentum it is swept along the
+      // edge of the windshield. Pressure pulses feed a curling outer wake.
+      const beat=seed+born*11.7,wave=beat+2*Math.sin(born*4.3);
+      const emit=.54+.24*Math.sin(beat)+.14*Math.cos(beat*2.29);
+      const lift=-Math.expm1(-d*5),bend=wave+d*7;
+      const swirl=Math.cos(bend)*(1.6+4*d)*lift;
+      const rx=side*(5.5+8*lift+swirl+3*d*Math.sin(wave*.62));
+      const x=p.x-left+rx+16*p.angle+d*wind;
+      const y=far-p.y-16+rx*p.angle-p.vy*.062*lift+2*lift*Math.sin(bend);
+      const strength=emit*ease(born/.25)*(1-ease((d-.08)/.97));
+      const radius=2.5+lift*(3+emit)+d*5.5;
+      puff(x-x0,y-y0,radius,strength*.78);
+      if(d>.06)puff(x-x0+side*(3+swirl)*lift,y-y0-3*lift,radius*.73,strength*.46);
     }
-    // Resolve a handful of lit contours together. This keeps all the fine
-    // folds in one palette without stacking translucent circles on the car.
     const data=pixels.data;
     data.fill(0);
     for(let i=width;i<field.length-width;i++){
       const density=field[i];
-      if(density<.075)continue;
-      const light=field[i+width]+field[i+1]-field[i-width]-field[i-1];
-      const tint=Math.round(clamp(.24+.32*density+.72*light)*4);
-      data[4*i]=152+22*tint;data[4*i+1]=166+19*tint;data[4*i+2]=164+18*tint;
-      data[4*i+3]=Math.round(6*density/(.67+density))*36;
+      if(density<.045)continue;
+      const edge=field[i+width]+field[i+1]-field[i-width]-field[i-1];
+      const tint=Math.floor(clamp(.22+.24*density+.36*edge)*5);
+      data[4*i]=166+15*tint;data[4*i+1]=183+12*tint;data[4*i+2]=186+10*tint;
+      data[4*i+3]=Math.round(11*density/(1+density))*19;
     }
     paper.putImageData(pixels,0,0);
     g.drawImage(paper.canvas,x0,y0);

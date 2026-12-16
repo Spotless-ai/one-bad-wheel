@@ -11,8 +11,8 @@ const Incidents=(()=>{
   function reset(c){
     const k=hash(c.seed,0x1a66c7);
     c.incident=null;
-    c.hazards={lastTime:-Infinity,draw:0,history:[],count:0,
-      next:c.elapsed+.15+k%220*.01,first:k%100<78?4130+(k>>>13)%2060:11400+(k>>>13)%1660};
+    c.hazards={started:c.elapsed,lastTime:-Infinity,draw:0,history:[],count:0,
+      next:c.elapsed+.15+k%220*.01,first:k%100<91?4110+(k>>>13)%1410:11000+(k>>>13)%1170};
   }
   // Each seed rules out one opener. Choose that seed on an ordinary retry
   // so the last opening hazard can't lead twice, even if the preferred
@@ -25,7 +25,7 @@ const Incidents=(()=>{
     h%13===4?'pass':h%13===0?'skiff':null;
   const opener=h=>special(h)??(h%9===7?'yield':openings[h%openings.length]);
   const opening=seed=>opener(hash(seed,0xe36ba));
-  const rare=['lunch','soak','wrongExit','hat','mattress','bin'];
+  const rare=['lunch','soak','wrongExit','hat','mattress','bin','sweeper','cooler','recovery','diner'];
   const rested=seed=>rare[hash(seed,0x5c4b)%25]??(hash(seed,0x7977)%15===0?'radar':opener(hash(seed,17)));
   const previous=[];
   function freshSeed(){
@@ -73,8 +73,8 @@ const Incidents=(()=>{
   }
   function soundsClear(c,time){
     return ![c.motorClub?.lastPass,c.visitors?.lastTime,c.assistance?.time,
-      c.lastMedicTime,c.ambulance?.encounterTime].some(t=>Math.abs(t-time)<12) &&
-      !c.traffic.some(v=>(v.medic||v.club||v.visitor||v.disabled) && Math.abs(time-v.encounterTime)<12);
+      c.lastMedicTime,c.ambulance?.encounterTime].some(t=>Math.abs(t-time)<9) &&
+      !c.traffic.some(v=>(v.medic||v.club||v.visitor||v.disabled) && Math.abs(time-v.encounterTime)<9);
   }
   function straight(c,y,pad){
     const local=y<c.freewayStart;
@@ -87,7 +87,8 @@ const Incidents=(()=>{
   }
   function begin(c,kind,key,x,safeX,y,at,car=null){
     const s=c.hazards;
-    const asset=kind==='hat'?Sunhat:kind==='mattress'?MovingDay:kind==='bin'?Curbside:
+    const asset=kind==='diner'?Diner:kind==='recovery'?Recovery:kind==='cooler'?Cooler:kind==='sweeper'?Sweeper:
+      kind==='hat'?Sunhat:kind==='mattress'?MovingDay:kind==='bin'?Curbside:
       kind==='lunch'?LunchRun:kind==='soak'?Soak:kind==='wrongExit'?WrongExit:
       kind==='radar'?SpeedTrap:kind==='float'?FloatTrip:kind==='ducks'?CrossingFlock:
       kind==='spill'?Spill:kind==='works'?Works:kind==='flat'?Flat:
@@ -100,11 +101,13 @@ const Incidents=(()=>{
       car.mergeCandidate=false;
     }
     s.lastTime=at;
-    s.history.unshift(kind);s.history.length=Math.min(3,s.history.length);
+    s.history.unshift(kind);s.history.length=Math.min(5,s.history.length);
     if(!s.count && !c.practice){previous.unshift(kind);previous.length=Math.min(3,previous.length);}
     s.count++;
     const gap=hash(key,0xc9db)/4294967296;
-    s.next=at+31+gap*21+gap**5*12;
+    // Reservations need another four to nine seconds of road ahead. Keep
+    // a few long breathers while letting another opening arrive earlier.
+    s.next=at+19+gap*15+gap**5*9;
     asset.start(c,e);
   }
   function maintenance(c,key){
@@ -159,6 +162,34 @@ const Incidents=(()=>{
     }
     return false;
   }
+  // The recovery truck needs a second body length behind its hitch. Keep
+  // the second vehicle on a straight until both ends have left the screen.
+  function recovery(c,key){
+    const limit=Math.max(500,(c.viewHeight||0)*.73+110);
+    for(const v of c.traffic){
+      const at=v.encounterTime,y=v.encounterY,lead=at-c.elapsed,local=y<c.freewayStart;
+      if(v.incident||v.unit||v.disabled||v.medic||v.rack||v.wreck||v.visitor||v.club||
+        v.brake||v.laneChange||v.ramp||v.passWorks||v.evasion||v.swerve||lead<4.1||lead>7.6||
+        v.y-c.distance<limit||!straight(c,y,710)||!soundsClear(c,at)||Math.abs(y-c.bayAt)<790)continue;
+      const down=v.speed<0;
+      if(local?(v.district!==c.route||(c.route==='market'?!down||v.lane!==0:down||v.branchLane!==1)):
+        (down?v.lane!==0:v.lane!==4))continue;
+      const road=c.roads(y).find(r=>r.id===(local?c.route:down?'southbound':'northbound'));
+      if(!road || Math.abs(road.lanes[down?0:1].x+v.offset-v.x)>2)continue;
+      const gap=down?1.18:1.95;
+      if(c.traffic.some(b=>{
+        if(v===b || local && b.district!==c.route)return false;
+        if(Math.abs(b.encounterTime-at)<gap)return true;
+        if((b.speed<0)!==down || b.lane!==v.lane && !b.laneChange && !b.mergeCandidate)return false;
+        const a=(down?-1:1)*(b.y-v.y);
+        const z=a+(down?-1:1)*((b.vy??b.speed)-v.speed)*(lead+2);
+        return Math.min(a,z)<60 && Math.max(a,z)>-122;
+      }))continue;
+      begin(c,'recovery',key,v.x,road.lanes[down?1:0].x,y,at,v);
+      return true;
+    }
+    return false;
+  }
   function vehicle(c,key,kind){
     const limit=Math.max(470,(c.viewHeight||0)*.73+46);
     for(const v of c.traffic){
@@ -178,6 +209,25 @@ const Incidents=(()=>{
       // On Millhaven opposing lanes can be occupied. Never plan a move
       // that would force the cart into an oncoming vehicle.
       const neighbors=c.traffic.filter(b=>b!==v && (local?b.district===c.route:b.speed>0));
+      if(kind==='sweeper' || kind==='cooler'){
+        const sweep=kind==='sweeper',rain=c.weather.front;
+        if(c.wanted>1 || v.rack || (local?c.route!=='river'||v.branchLane!==1:v.lane!==4) ||
+           Math.abs(x-v.x)>4 || rain?.rain && at>rain.start-2 && at<rain.stop+3 ||
+           neighbors.some(b=>Math.abs(b.encounterTime-at)<1.86))continue;
+        if(sweep){
+          if(c.riders.some(r=>!r.west && r.road && !r.fall &&
+              Math.abs(r.y+r.speed*lead-y)<100))continue;
+          if(!straight(c,y,680) || !local && c.landscape(y,1)>.43 ||
+            y-lead*30-c.distance<limit || neighbors.some(b=>{
+              if(b.speed<=0 || !(b.laneChange || b.mergeCandidate || b.lane===v.lane &&
+                 (!local || b.branchLane===v.branchLane)))return false;
+              const from=b.y-(y-30*lead),to=from+((b.vy??b.speed)-30)*(lead+2.4);
+              return Math.min(from,to)<72 && Math.max(from,to)>-72;
+            }))continue;
+        }else Object.assign(v,{model:2,color:['#477881','#b7b198','#6c826a','#505e79'][key%4]});
+        begin(c,kind,key,x,safeX,y,at,v);
+        return true;
+      }
       if(kind==='hat'||kind==='mattress'){
         const hat=kind==='hat',rain=c.weather.front;
         if(c.wanted || local && c.route!=='river' || v.rack ||
@@ -384,6 +434,53 @@ const Incidents=(()=>{
     begin(c,kind,key,x,safeX,y,at);
     return true;
   }
+  // A southbound driver brakes and turns right into the lunch counter.
+  // Follow the curved curb cut to the aisle behind the parked cars.
+  function diner(c,key,distanceAt){
+    if(c.route!=='market'||c.distance<4200||c.distance>5080||c.wanted)return false;
+    let lo=c.elapsed,hi=lo+14;
+    for(let i=0;i<18;i++){
+      const mid=(lo+hi)*.5;
+      if(distanceAt(mid)<5710)lo=mid;else hi=mid;
+    }
+    const at=(lo+hi)*.5,limit=Math.max(460,(c.viewHeight||0)*.73+55);
+    if(5710-c.distance<limit||!soundsClear(c,at))return false;
+    // Reuse one approaching driver. Keep the through lane clear and
+    // leave enough space behind the turning car for it to brake.
+    const front=5754+47*(at-1.76-c.elapsed);
+    const car=c.traffic.find(v=>v.speed<0 && !v.medic && !v.visitor && !v.incident && !v.wreck &&
+      !v.disabled && !v.unit && !v.ramp && v.y-c.distance>limit && Math.abs(v.encounterTime-at)<1.28);
+    if(!car||c.traffic.some(b=>b!==car && b.district==='market' &&
+        (Math.abs(b.encounterTime-at)<1.02 || b.lane===0 &&
+          (Math.abs(b.y-front)<76 || Math.abs(b.y+b.speed*(at-c.elapsed)-5710)<84))))return false;
+    Object.assign(car,{x:-232,y:front,angle:0,model:0,lane:0,rack:null,offset:0,
+      speed:-47,vx:0,vy:-47,facing:'down',encounterTime:at,encounterY:5710});
+    begin(c,'diner',key,car.x,-128,5710,at,car);
+    return true;
+  }
+  const Diner={
+    // Time, position and tangent velocity at each bend. The last section
+    // lets the car coast to a stop before the end of the forecourt.
+    path:[[-1.76,-232,5754,0,-47],[-.48,-242,5717,-19,-15],
+      [.18,-260,5711,-31,3],[1.54,-305,5730,-32,0],[3.68,-351,5730,0,0]],
+    start(c,e){e.car.signalSince=e.at-2.5;this.move(e,c.elapsed,e.car);},
+    move(e,t,v){
+      const a=t-e.at;
+      v.turnSignal=a>=-2.5&&a<.42?'right':null;
+      if(a>=-1.92&&a<-.46||a>=2.26&&a<3.88)v.lampsUntil=t+.055;
+      if(a< -1.76){v.y=5754-47*(a+1.76);return;}
+      let i=1;
+      while(i<this.path.length-1 && a>this.path[i][0])i++;
+      const p=this.path[i-1],q=this.path[i],len=q[0]-p[0],u=clamp((a-p[0])/len);
+      for(const j of [1,2]){
+        const b=p[j+2],d=q[j+2],gap=q[j]-p[j];
+        v[j===1?'x':'y']=p[j]+ease(u)*gap+len*u*(1-u)*((1-u)*b-u*d);
+        v[j===1?'vx':'vy']=6*u*(1-u)*gap/len+(1-4*u+3*u*u)*b+(3*u*u-2*u)*d;
+      }
+      v.angle=a>1.54?Math.PI/2:Math.atan2(-v.vx,-v.vy);
+    },
+    step(){},draw(){}
+  };
   function step(c,dt,distanceAt){
     const t=c.elapsed,s=c.hazards;
     if(!s || c.legacy)return;
@@ -397,14 +494,14 @@ const Incidents=(()=>{
     if(t<s.next || c.distance<s.first || !c.route || c.onService ||
        c.distance>c.cityStart-1350 && (c.dryLake || c.distance<c.desertStart+1000))return;
     const k=hash(c.seed,0x25337+s.draw++);
-    s.next=t+.92+(k>>>16)%166*.01;
-    if(c.wanted>=3 || c.patrol?.plan || c.backup?.plan)return;
+    s.next=t+.72+(k>>>16)%133*.01;
+    if(c.wanted>=3 || c.patrol?.plan || c.backup?.plan || c.creature || c.ufo)return;
     const wet=c.weather.front?.rain && c.weather.front.start<t+3 && c.weather.front.stop>t-3;
     const choices=wet?['water','water','wind','spill','flat','queue','merge','tread','works','yield']:
       ['works','flat','wind','spill','merge','tread','queue','yield'];
     // A quiet stretch opens the selection to the next suitable event.
     // Keep the same checks for sight lines and other drivers either way.
-    const lull=Number.isFinite(s.lastTime) && t-s.lastTime>73;
+    const lull=t-Math.max(s.lastTime,s.started)>48;
     const allowed=kind=>!s.history.includes(kind) && (s.count || rested(c.seed)!==kind);
     if((k>>>18)%3!==0 && allowed('wrongExit') && wrongTurn(c,k))return;
     if(!wet && (k>>>8)%8===4 && allowed('lunch') && vehicle(c,k,'lunch'))return;
@@ -417,7 +514,15 @@ const Incidents=(()=>{
       if(roll>=5 && roll<8 && allowed('hat') && vehicle(c,k,'hat'))return;
       if(roll>=8 && roll<10 && allowed('mattress') && vehicle(c,k,'mattress'))return;
     }
-    for(let i=0;i<(lull?choices.length+2:1) && !c.incident;i++){
+    const extra=hash(k,0x84fa);
+    if((extra%3===0||lull) && allowed('diner') && diner(c,k,distanceAt))return;
+    if((extra%7===2||lull||c.route==='market'&&c.distance<c.freewayStart&&extra%3===1) &&
+       allowed('recovery') && recovery(c,k))return;
+    if(!wet && ((extra>>>6)%3===0||lull)){
+      const kind=extra&8?'cooler':'sweeper';
+      if(allowed(kind)&&vehicle(c,k,kind))return;
+    }
+    for(let i=0;i<(lull?choices.length+2:2) && !c.incident;i++){
       const type=!s.count && s.draw===1?opening(c.seed):
         (i===0 && !wet?special(k):lull && i===1?'pass':lull && i===2?'skiff':null)??choices[((k>>>5)+i)%choices.length];
       if(s.history.includes(type) || !s.count && type===rested(c.seed))continue;
@@ -614,7 +719,7 @@ const Incidents=(()=>{
   function speedTrap(c,passAt){
     const s=c.hazards,officer=c.patrol;
     if(!s || !officer || c.legacy || c.incident || s.history.includes('radar') ||
-       passAt-s.lastTime<39 || !s.count && rested(c.seed)==='radar' ||
+       passAt-s.lastTime<28 || !s.count && rested(c.seed)==='radar' ||
        !soundsClear(c,passAt))return;
     const key=hash(c.seed,Math.round(officer.y));
     if(key%100>=62)return;

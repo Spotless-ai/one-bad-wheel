@@ -43,7 +43,7 @@ const Visitors=(()=>{
     for(const v of c.traffic){
       const t=v.encounterTime;
       if(v.club || v.visitor || v.incident || v.passWorks || v.wreck || v.rack || v.medic || v.unit || v.disabled ||
-         Math.abs(t-c.hazards?.lastTime)<12 ||
+         Math.abs(t-c.hazards?.lastTime)<9 ||
          v.brake || v.ramp || v.laneChange || v.swerve || v.y<d+ahead ||
          t-now>11 || t-now<4 || !Number.isFinite(t) || Math.abs(t-c.lastMedicTime)<11 ||
          Math.abs(t-c.assistance?.time)<10 || Math.abs(t-club?.lastPass)<12)continue;
@@ -76,7 +76,7 @@ const Visitors=(()=>{
     if(type==='dog')s.wagon=v;
     v.color=colors[type][(k>>>14)%4];
     s.previous=s.last;s.last=type;s.lastTime=v.encounterTime;s.serial++;
-    s.next=v.encounterTime+51+(k>>>16)%39;
+    s.next=v.encounterTime+43+(k>>>16)%34;
     if(type==='fishing')s.birds={x:v.x,y:v.y,v:v.speed,start:now,at:v.encounterTime};
   }
 

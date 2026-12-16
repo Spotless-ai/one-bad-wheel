@@ -371,6 +371,10 @@ const Scene = (() => {
   const tallLenses=model=>model===1 || model===2 || model===4;
   const trafficSprites=new Map();
   function vehicleModel(v,index) {
+    if(v.incident?.kind==='diner')return 0;
+    if(v.incident?.kind==='recovery')return v.towed?0:5;
+    if(v.incident?.kind==='cooler')return 5;
+    if(v.incident?.kind==='sweeper')return 4;
     if(v.incident?.kind==='lunch' || v.incident?.kind==='spill' || v.incident?.kind==='float' || v.incident?.kind==='works' || v.incident?.kind==='skiff')return 5;
     if(v.incident?.kind==='pass' && !v.delivery)return 3;
     if(v.incident?.kind==='wrongExit' || v.incident?.kind==='mattress')return 2;
@@ -4978,6 +4982,7 @@ const Scene = (() => {
     g.save();g.globalAlpha=strength;g.drawImage(lightSpills.get(color),Math.round(x)-32,Math.round(y)-18);g.restore();
   }
   function headlights(g,v,x,y,strength) {
+    if(v.towed)return;
     if(!headlightPool) {
       headlightPool=document.createElement('canvas');
       headlightPool.width=46;headlightPool.height=32;
@@ -5692,7 +5697,7 @@ const Scene = (() => {
     }
     wetRoad(g,c,left,far,width,height,c.weather,c.elapsed+crashSeconds);
     const happening=c.incident;
-    happening?.asset.ground?.(g,c,happening,left,far,c.elapsed+crashSeconds);
+    happening?.asset.ground?.(g,c,happening,left,far,c.elapsed+crashSeconds,settled);
     if(typeof Flyovers!=='undefined')Flyovers.ground(g,c,left,far,width,height,c.elapsed+crashSeconds);
     const flyby=typeof Seaplane!=='undefined' && !c.lake && Seaplane.shadow(g,c,left,far,width,height,c.elapsed+crashSeconds,quietMotion);
     c.flyby=flyby?{dx:flyby.x+left-c.x,vx:flyby.vx,altitude:flyby.altitude,opacity:flyby.opacity}:null;
