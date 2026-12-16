@@ -19,6 +19,8 @@ On your first run, the title opens a short steering guide. Tap either half of th
 | Pause | P or Esc | Tap the pause icon |
 | Retry after a crash | Space, Enter or R | Tap again |
 
+In the pause menu, turn **Music** off to hear just the cart and the road. **Mute all** silences both. This browser remembers each setting.
+
 Your best score is saved in this browser. After a crash, **Challenge a friend** shares a link with the traffic seed and your score. Anyone can open it and try the same run. Steering and route choices still affect the chase.
 
 ## Run and publish

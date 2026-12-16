@@ -178,7 +178,11 @@ const Flyovers = (() => {
     }
   }
   function ground(g,c,left,far,width,height){
+    c.deckCover=0;
     for(const r of visible(c,left,far,width,height)){
+      // Measure shelter at the cart, including the upper ramp on a stacked crossing.
+      const u=c.x-r.x,offset=Math.abs(c.distance-r.y-r.rise(u))/r.normal(u);
+      c.deckCover=Math.max(c.deckCover,Math.min(1,(r.half+16-offset)/30));
       const p=camera(r,left,far,width,height,0);
       shade(g,r,p,r.z);
       piers(g,c,r,p,camera(r,left,far,width,height,r.z-5));

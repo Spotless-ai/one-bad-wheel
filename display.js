@@ -254,11 +254,14 @@ const PixelDisplay = (() => {
     centeredTarget('share',actionY+pitch,132,pitch);
   }
   function pause() {
-    const h=screen.height, y=Math.max(safe.top+13,Math.round(h*.5)-51);
-    centered('PAUSED',y,bone,2,true,.26);
-    const items=[['start','RESUME'],['retry','RESTART'],['sound',buttons.sound.getAttribute('aria-pressed')==='true'?'SOUND ON':'SOUND OFF']];
+    const audible=buttons.sound.getAttribute('aria-pressed')==='true';
+    const items=[['start','RESUME'],['retry','RESTART'],['sound',audible?'MUTE ALL':'UNMUTE'],
+      ['music',buttons.music.getAttribute('aria-pressed')==='true'?'MUSIC ON':'MUSIC OFF']];
     if (!buttons.fullscreen.hidden) items.push(['fullscreen',deniedFull?'USE BROWSER MENU':document.fullscreenElement?'EXIT FULL SCREEN':'FULL SCREEN']);
-    const pitch=Math.max(17,Math.ceil(44/scaleY));
+    const room=screen.height-safe.top-safe.bottom;
+    const pitch=Math.min(Math.floor((room-30)/items.length),Math.max(17,Math.ceil(44/scaleY)));
+    const y=safe.top+Math.round((room-24-pitch*items.length)/2);
+    centered('PAUSED',y,bone,2,true,.26);
     items.forEach(([id,lbl],i) => {
       const top=y+24+i*pitch;
       centered(lbl,top+Math.floor((pitch-7)/2),active(id)?red:bone,1);
@@ -280,7 +283,7 @@ const PixelDisplay = (() => {
     const newsFrame=newsAge>=0 && newsAge<PursuitNews.duration ? Math.floor(newsAge*12) : -1;
     const key=[mode,course.score,course.wanted,course.cooling,areaName,best,fade,guideTouch,recordGain,shareLabel,challenge?.target,newsFrame,
       hover,document.activeElement?.id,
-      buttons.sound.getAttribute('aria-pressed'),deniedFull,document.fullscreenElement!==null,touch.matches].join('|');
+      buttons.sound.getAttribute('aria-pressed'),buttons.music.getAttribute('aria-pressed'),deniedFull,document.fullscreenElement!==null,touch.matches].join('|');
     if(key===lastKey) return;
     lastKey=key;
     g.clearRect(0,0,screen.width,screen.height);

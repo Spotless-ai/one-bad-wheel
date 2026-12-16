@@ -5557,7 +5557,7 @@ const Scene = (() => {
     happening?.asset.ground?.(g,c,happening,left,far,c.elapsed+crashSeconds);
     if(typeof Flyovers!=='undefined')Flyovers.ground(g,c,left,far,width,height,c.elapsed+crashSeconds);
     const flyby=typeof Seaplane!=='undefined' && !c.lake && Seaplane.shadow(g,c,left,far,width,height,c.elapsed+crashSeconds,quietMotion);
-    c.flyby=flyby?{dx:flyby.x+left-c.x,t:flyby.t,opacity:flyby.opacity}:null;
+    c.flyby=flyby?{dx:flyby.x+left-c.x,vx:flyby.vx,altitude:flyby.altitude,opacity:flyby.opacity}:null;
     if(!c.lake && !quietMotion && far>c.cityStart-43 && far-height<c.cityStart+28){
       const now=c.elapsed+crashSeconds;
       g.save();

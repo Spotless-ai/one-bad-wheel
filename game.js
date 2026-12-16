@@ -5,7 +5,7 @@
   const canvas = byId('world');
   const context = canvas.getContext('2d', {alpha:false});
   const overlay = byId('overlay'), start = byId('start');
-  const full = byId('fullscreen'), sound = byId('sound');
+  const full = byId('fullscreen'), sound = byId('sound'), music = byId('music');
   const keys = new Set(), fingers = new Map();
   const minHold = {left:0, right:0};
   const bestKey = 'one-bad-wheel.best-distance.v1';
@@ -98,7 +98,7 @@
       if (Course.state === 'run') byId('announce').textContent = name;
     }
     if(Course.lastBikeHit && Course.lastBikeHit!==lastBikeHit) {
-      lastBikeHit=Course.lastBikeHit;WheelSound.bikeHit();
+      lastBikeHit=Course.lastBikeHit;WheelSound.bikeHit(lastBikeHit,Course);
     }
     if(Course.lastPileup && Course.lastPileup!==lastPileup) {
       lastPileup=Course.lastPileup;
@@ -108,6 +108,8 @@
   function setSoundLabel() {
     sound.textContent = WheelSound.enabled ? 'Sound on' : 'Sound off';
     sound.setAttribute('aria-pressed',String(WheelSound.enabled));
+    music.textContent = WheelSound.music ? 'Music on' : 'Music off';
+    music.setAttribute('aria-pressed',String(WheelSound.music));
   }
   function menu(mode) {
     overlay.hidden = false;
@@ -116,7 +118,7 @@
     byId('help').hidden=mode!=='ready';
     byId('share').textContent=Course.practice?'Change practice start':'Challenge a friend';
     byId('show-guide').hidden=mode!=='help';
-    sound.hidden = mode !== 'pause';
+    music.hidden = sound.hidden = mode !== 'pause';
     full.hidden = mode !== 'pause' || !document.fullscreenEnabled;
     byId('results').hidden = mode !== 'crash';
     byId('share').hidden = mode !== 'crash';
@@ -361,6 +363,7 @@
   });
   byId('pause').addEventListener('click', pause);
   sound.addEventListener('click', () => { WheelSound.toggle(); setSoundLabel(); display(); });
+  music.addEventListener('click', () => { WheelSound.toggleMusic(); setSoundLabel(); display(); });
   full.addEventListener('click', async () => {
     try {
       if (document.fullscreenElement) await document.exitFullscreen();

@@ -57,7 +57,7 @@ const Seaplane=(()=>{
     const room=clamp((height-296)/124);
     const y=far-Math.round(d)+18+34*fit+room*20-drift*t-.5*bend*t*t;
     const scale=(.81+room*.105+altitude*.001)*fit;
-    return {x,y,bank,yaw,altitude,opacity,clock,t,tilt:.81+.19*room,
+    return {x,y,vx,bank,yaw,altitude,opacity,clock,t,tilt:.81+.19*room,
       sun:1-.7*(c.weather?.cloud||0),scale};
   }
 

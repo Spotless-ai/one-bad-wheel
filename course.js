@@ -682,7 +682,7 @@ const Course = (() => {
     game.sunhat=null;
     game.lastMedicTime=-Infinity;
     if(typeof Visitors!=='undefined')Visitors.reset(game);
-    game.flyby=null;game.railSound=null;
+    game.flyby=null;game.railSound=null;game.deckCover=0;
     Object.assign(game,{x:133,velocity:-116,turn:-.84,distance:0,distanceMetres:0,score:0,
       riders:[],pedestrians:[],pedestrianHit:null,debris:[],lastBikeHit:null,lastPileup:null,impact:null,elapsed:0,forwardSpeed:initialSpeed,state,phase:'lot',route:null,
       wanted:0,heat:0,cooling:false,checkedMarker:null,assistance:null,ambulance:null,lastMedic:-Infinity,travelled:0,crashReason:'',runoff:null,runoffTree:null,cameraX:132,onService:false,spilledOrange:null,patrol:null,backup:null,air:null,attackingUnit:1,
@@ -862,7 +862,7 @@ const Course = (() => {
           const sideKick=style===1?.72:style===2?1.28:1;
           const forwardKick=style===1?1.42:style===2?.78:1.05;
           const spin=style===1?-side*(3+force*4):style===3?side*(2+force*3):side*(2.8+force*5+Math.abs(hit.ny)*1.4);
-          b.fall={time:game.elapsed,side,force,style,source:v.id||'cart',
+          b.fall={time:game.elapsed,x:b.x,y:b.y,side,force,style,source:v.id||'cart',
             vx:vx*.38+side*(13+force*26)*sideKick,vy:b.speed*.28+vy*.59*forwardKick,spin};
           if(v!==cart)v.bikeBrakeUntil=game.elapsed+.55;
           else game.damage.people++;

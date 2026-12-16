@@ -3,18 +3,19 @@ const WheelSound = (() => {
   const setting = 'one-bad-wheel.audio.v1';
   const effectsLevel = .69;
   const theme=document.getElementById('theme');
-  let rolling=false;
+  let rolling=false,music=true;
   function playTheme() {
-    if(enabled && rolling && theme.paused)theme.play().catch(()=>{ /* A later gesture can authorize playback. */ });
+    if(enabled && music && rolling && theme.paused)theme.play().catch(()=>{ /* A later gesture can authorize playback. */ });
   }
   // Some media engines pause while seeking back to the first beat of a loop.
   theme.addEventListener('seeked',playTheme);
   let enabled = true;
   try { enabled = localStorage.getItem(setting) !== 'off'; } catch { /* Use the default. */ }
+  try { music = localStorage.getItem('one-bad-wheel.music') !== 'off'; } catch { /* Use the default. */ }
   let ctx,master,reflections,hand,wind,lastContact,lastTakeover,landing;
-  let nextMix=0,nextJoint=0,nextPileup=0,nextBike=0,lastPass=-1,lastMetal=0;
-  let samples={},loops={},passes=[],heard=new WeakSet();
-  const effects=new Set();
+  let mixFrame=0,nextMix=0,nextJoint=0,nextPileup=0,nextBike=0,lastPass=-1,lastMetal=0;
+  let samples={},passes=[],heard=new WeakSet(),strikes=[];
+  const effects=new Set(),loops=new Map(),sirenKeys=new WeakMap();
   const clamp=x=>Math.max(0,Math.min(1,x));
   const range=(a,b)=>a+Math.random()*(b-a);
   const stereoX=(dx,span=68)=>Math.tanh(dx/span)*.78;
@@ -38,23 +39,28 @@ const WheelSound = (() => {
       samples[name]=buffer;
     }
   }
-  function voice(name,pan=0){
+  function voice(name,pan=0,hz=0){
     const src=ctx.createBufferSource(),gain=ctx.createGain();
     const stereo=ctx.createStereoPanner?.();
     src.buffer=typeof name==='string'?samples[name]:name;
-    src.connect(gain);
+    const filter=hz?ctx.createBiquadFilter():null;
+    if(filter){
+      filter.type='lowpass';filter.Q.value=-3;
+      filter.frequency.value=hz;
+      src.connect(filter).connect(gain);
+    }else src.connect(gain);
     if(stereo){
       stereo.pan.value=pan;
       gain.connect(stereo).connect(master);
     }else gain.connect(master);
-    return {src,gain:gain.gain,pan:stereo?.pan,dispose(){
-      src.disconnect();gain.disconnect();stereo?.disconnect();
+    return {src,gain:gain.gain,pan:stereo?.pan,tone:filter?.frequency,dispose(){
+      src.disconnect();filter?.disconnect();gain.disconnect();stereo?.disconnect();
     }};
   }
-  function play(name,level,rate=1,pan=0,delay=0,skip=0){
-    const v=voice(name,pan),start=ctx.currentTime+delay;
+  function play(name,level,rate=1,pan=0,delay=0,skip=0,hz=0){
+    const v=voice(name,pan,hz),start=ctx.currentTime+delay;
     v.src.playbackRate.value=rate;
-    if(skip>0){
+    if(skip>0 && level>0){
       v.gain.setValueAtTime(0,start);
       v.gain.setTargetAtTime(level,start,.015);
     }else v.gain.value=level;
@@ -63,32 +69,49 @@ const WheelSound = (() => {
     v.src.start(start,skip);
     return v;
   }
-  function fade(v,now){
+  function fade(v,now,release=.008){
     v.gain.cancelScheduledValues(now);
-    v.gain.setTargetAtTime(0,now,.008);
-    v.src.stop(now+.05);
-    effects.delete(v);
+    v.gain.setTargetAtTime(0,now,release);
+    v.src.stop(now+6*release);
+    if(release<=.008)effects.delete(v);
+    else effects.add(v); // A restart or mute can still silence the tail.
   }
-  // Keep the rolling layers independent. Their recorded variations drift
-  // past each other, without a click or an audible beat at the loop point.
-  function bed(name,level,rate,pan=0,smooth=.083){
-    let v=loops[name];
+  function releaseLoop(key,v,now,release){
+    loops.delete(key);
+    v.src.onended=()=>{effects.delete(v);v.dispose();};
+    fade(v,now,release);
+  }
+  function position(v,level,pan,hz,smooth){
     const now=ctx.currentTime;
+    v.gain.setTargetAtTime(level,now,smooth);
+    v.pan?.setTargetAtTime(pan,now,Math.min(.048,smooth));
+    v.tone?.setTargetAtTime(hz,now,Math.min(.06,smooth));
+  }
+  // A looping recording belongs to one actual source for its lifetime.
+  // Several cars using the same take start at different points in the take.
+  function bed(name,level,rate,pan=0,smooth=.083,hz=0,key=name){
+    let v=loops.get(key);
+    const now=ctx.currentTime;
+    if(v&&v.name!==name){
+      releaseLoop(key,v,now,.078);
+      v=null;
+    }
     if(!v){
       if(level<.001)return;
-      v=loops[name]=voice(name,pan);
+      v=voice(name,pan,hz);
+      v.name=name;
+      loops.set(key,v);
       v.gain.value=0;
-      v.src.loop=true;v.src.playbackRate.value=rate;
-      v.src.start(now,['wail','yelp','aircraft'].includes(name)?0:Math.random()*v.src.buffer.duration);
+      v.detune=typeof key==='string'?1:range(.965,1.035);
+      v.src.loop=true;v.src.playbackRate.value=rate*v.detune;
+      v.src.start(now,Math.random()*v.src.buffer.duration);
     }
-    v.gain.setTargetAtTime(level,now,smooth);
-    v.src.playbackRate.setTargetAtTime(rate,now,.13);
-    v.pan?.setTargetAtTime(pan,now,.085);
-    if(level>.001)v.last=now;
-    else if(now-v.last>1.15){
-      v.src.onended=v.dispose;
-      fade(v,now);delete loops[name];
-    }
+    v.updated=mixFrame;
+    if(level>=.001)v.last=now;
+    if(now-v.last>1.15){releaseLoop(key,v,now);return;}
+    if(level<=0){v.gain.setTargetAtTime(0,now,smooth);return;}
+    position(v,level,pan,hz,smooth);
+    v.src.playbackRate.setTargetAtTime(rate*v.detune,now,Math.max(smooth,.058));
   }
   function clip(seconds, sample) {
     const buffer = ctx.createBuffer(1,Math.ceil(seconds*ctx.sampleRate),ctx.sampleRate);
@@ -209,21 +232,21 @@ const WheelSound = (() => {
       if(!master)init();
     } catch {
       if(ctx)ctx.close().catch(()=>{});
-      ctx=null;master=null;loops={};playTheme();
+      ctx=null;master=null;loops.clear();playTheme();
     }
   }
-  function silence(){
+  function silence(impact=false){
     if(!master)return;
     const now=ctx.currentTime;
     landing=null;stopWind();
-    reflections.setTargetAtTime(0,now,.02);
-    for(const v of effects)fade(v,now);
-    passes=[];
-    for(const v of Object.values(loops)){
-      v.src.onended=v.dispose;
-      fade(v,now);
+    reflections.setTargetAtTime(0,now,impact?.3:.02);
+    for(const v of effects)fade(v,now,impact?.11:.008);
+    passes=[];strikes=[];
+    for(const [key,v] of loops){
+      const tail=typeof key!=='string'||key==='rail'||key==='rotor'||key==='aircraft';
+      releaseLoop(key,v,now,impact&&tail?.195:.008);
     }
-    loops={};nextMix=0;
+    nextMix=0;
   }
   function start(fresh=true){
     if(fresh){
@@ -241,99 +264,146 @@ const WheelSound = (() => {
     if(master)master.gain.setTargetAtTime(enabled?effectsLevel:0,ctx.currentTime,.012);
     try{localStorage.setItem(setting,enabled?'on':'off');}catch{ /* Session-only sound setting. */ }
   }
+  function toggleMusic(){
+    music=!music;
+    if(!music)theme.pause();
+    else playTheme();
+    try{localStorage.setItem('one-bad-wheel.music',music?'on':'off');}catch{ /* Session-only music setting. */ }
+  }
   function pause(){
     rolling=false;theme.pause();silence();sessionType('auto');
+  }
+  // The listener travels with the basket. One lane is about 52 world units.
+  // In mono, the changing spectrum and radial speed still carry distance.
+  function space(dx,dy,vx=0,vy=0,height=0){
+    const distance=Math.hypot(dx,dy,height);
+    const behind=clamp(-dy/(distance+12));
+    const pan=.94*dx/Math.hypot(dx,dy*.72,height,17);
+    const hz=540+10100*(1-.69*behind)/(1+(distance/91)**2);
+    const closing=-(dx*vx+dy*vy)/Math.max(distance,24);
+    return {distance,pan,hz,pitch:1+.115*Math.tanh(closing/230),behind};
+  }
+  function falloff(s,near,limit){
+    return (1-.22*s.behind)*clamp((limit-s.distance)/(.34*limit))/(1+(s.distance/near)**2);
   }
   function wheels(c){
     const speed=clamp((c.forwardSpeed-94)/158),corner=clamp(Math.abs(c.velocity)/122);
     const load=clamp((12-c.velocity)/113),lot=c.phase==='lot',wet=c.weather?.wet||0;
-    const rough=lot?1:.71,rate=.83+speed*.39;
-    bed('rubber',.21+speed*.15,rate,0);
-    bed('basket',rough*(.21+.115*corner),rate*.98,-.12);
-    bed('caster',rough*(.12+.22*load),rate+.06*load,.27,.05);
-    bed('wires',rough*(.034+.092*corner),rate*.79,.06);
-    bed('wash',.28*wet+.15*(c.weather?.rain||0)+.001*Math.abs(c.incident?.wind||0),.78+.26*speed);
+    const rough=lot?1:.71,rate=.82+speed*.37;
+    bed('rubber',.125+speed*.075,rate);
+    bed('basket',rough*(.076+.078*corner),rate*.97,-.065,.082,2550+1300*corner);
+    bed('caster',rough*(.034+.141*load),rate+.052*load,.22,.064,2900+1250*load);
+    bed('wires',rough*.061*corner,rate*.84,.04,.085,3450);
+    bed('wash',.18*wet+.114*(c.weather?.rain||0)+.0008*Math.abs(c.incident?.wind||0),.78+.26*speed,0,.17,3850);
     if(c.distance>=nextJoint){
       if(nextJoint){
         const hit='joint'+(1+Math.floor(Math.random()*3));
-        play(hit,(.074+load*.092+corner*.025)*rough,range(.76,1.02),.21);
+        play(hit,(.051+load*.08+corner*.025)*rough,range(.76,1.02),.16,0,0,4000);
       }
-      nextJoint=c.distance+range(67,172)*(lot?.67:1.27);
+      nextJoint=c.distance+range(106,232)*(lot?.7:1.36);
     }
   }
   function surroundings(c){
-    const city=clamp(Math.min(c.distance-c.cityStart,c.desertStart-c.distance)/950);
-    const bridge=c.interchanges?.find(j=>Math.abs(c.distance-j.bridge)<205);
-    const covered=bridge?clamp((205-Math.abs(c.distance-bridge.bridge))/95):0;
-    reflections.setTargetAtTime(.09*(city||0)+.17*covered,ctx.currentTime,.093);
+    const city=clamp(Math.min(c.distance-c.cityStart,c.desertStart-c.distance)/950)||0;
+    const covered=c.deckCover||0;
+    reflections.setTargetAtTime(.078*city+.205*covered,ctx.currentTime,.061);
     const f=c.flyby,r=c.railSound,a=c.air;
-    const rotor=a?clamp(1-Math.hypot(a.x-c.x,a.lead)/420):0;
-    bed('rotor',.234*rotor,.97,a?stereoX(a.x-c.x,154):0,.21);
-    const fly=f?f.opacity/(1+(f.dx/118)**2):0;
-    bed('aircraft',.47*fly,f?1-.105*Math.tanh(f.t*3):1,f?stereoX(f.dx,102):0,.075);
-    const axles=r?.85+.15*Math.cos(r.axles*Math.PI*2)**2:0;
-    bed('rail',.42*(r?.level||0)*axles,.91,r?stereoX(r.dx,126):0,.085);
-
-    let driver=null,best=475;
-    for(const v of [c.patrol,c.backup,c.ambulance,...c.feds]){
-      if(!v||v.wreck||!(v.lights||v.medic))continue;
-      const d=Math.hypot(v.x-c.x,v.y-c.distance);
-      if(d<best){driver=v;best=d;}
-    }
-    const pan=driver?stereoX(driver.x-c.x,109):0;
-    const urgent=driver && (driver.medic||['intercept','brake','flank','pit'].includes(driver.phase));
-    const weight=(1-best/475)**1.35;
-    // One closest unit carries the siren. Cut between its actual long
-    // wail and short yelp, with distance and direction following the car.
-    bed('wail',weight*(urgent?.012:.248),.96,pan,.17);
-    bed('yelp',weight*(urgent?.233:0),driver?.medic?1.06:.966,pan,.115);
+    const sky=1-.76*covered;
+    if(a){
+      const s=space(a.x-c.x,a.lead,0,0,112);
+      bed('rotor',.315*falloff(s,188,510)*(a.fade??1)*sky,.97,s.pan,.157,650+s.hz*sky);
+    }else bed('rotor',0,1,0,.33);
+    if(f){
+      const s=space(f.dx,-54,(f.vx||0)-c.velocity,0,f.altitude||75);
+      bed('aircraft',.53*falloff(s,136,465)*sky*f.opacity,s.pitch,s.pan,.076,580+s.hz*sky);
+    }else bed('aircraft',0,1,0,.21);
+    if(r){
+      const axles=.86+.14*Math.cos(r.axles*Math.PI*2)**2;
+      bed('rail',.36*r.level*axles*(1-.29*covered),.91,stereoX(r.dx,111),.091,730+5900*r.level**2);
+    }else bed('rail',0,1,0,.27);
+  }
+  // Match the peak of each recorded tire rush to the closest point of the
+  // two trajectories. The recordings already contain their own pitch sweep.
+  const peaks={pass1:.77,pass2:.84,pass3:.86,pass4:.91,rev:.79,coupe:.94,bike:1.27};
+  function rush(c,p){
+    const {car,s,dx,dy,vx,vy}=p;
+    if(heard.has(car)||passes.length>=4||p.speed<16||car.moving===true)return;
+    // Steering toward a car that is keeping pace is not an overtake.
+    if(Math.hypot(car.vx||0,vy)<56)return;
+    const relative=Math.hypot(vx,vy);
+    if(relative<55)return;
+    const eta=-(dx*vx+dy*vy)/(relative*relative);
+    if(eta<-.035||eta>1.45||Math.hypot(dx+vx*eta,dy+vy*eta)>104)return;
+    const bike=car.club==='bike',sport=car.club==='coupe',fast=clamp(relative/260);
+    const rate=bike?.96:.83+.22*fast;
+    if(eta>(bike?peaks.bike:sport?peaks.coupe:.76)/rate)return;
+    heard.add(car);
+    if(!bike&&!sport)lastPass=(lastPass+1+Math.floor(Math.random()*3))%4;
+    const name=bike?'bike':sport?'coupe':car.vy>0&&Math.random()<.24?'rev':'pass'+(lastPass+1);
+    const pitch=rate*range(.965,1.035),skip=Math.max(0,peaks[name]-eta*pitch);
+    const strength=(bike?.43:sport?.54:.16+.295*fast)*(1+.32*(c.weather?.wet||0));
+    const voice=play(name,0,pitch,s.pan,0,skip,s.hz);
+    passes.push({car,voice,strength,end:ctx.currentTime+(samples[name].duration-skip)/pitch});
   }
   function passingTraffic(c){
-    const now=ctx.currentTime;
-    function level(p){
-      const dx=p.car.x-c.x,dy=p.car.y-c.distance;
-      const side=p.across?dy:dx;
-      return p.strength/(1+(side/67)**2);
-    }
-    for(let i=passes.length-1;i>=0;i--){
-      const p=passes[i];
-      if(p.end<=now){passes.splice(i,1);continue;}
-      if(p.car.wreck){
-        fade(p.voice,now);passes.splice(i,1);continue;
-      }
-      p.voice.gain.setTargetAtTime(level(p),now,.052);
-      p.voice.pan?.setTargetAtTime(stereoX(p.car.x-c.x,48),now,.047);
-    }
-    // Match the natural pitch change in each take to the moment the car
-    // passes the cart. A car can sound once, even if it changes lanes.
-    function listen(car,across=false){
-      if(car.wreck || car.disabled || car.brake && car.vy===0 || heard.has(car))return;
+    const now=ctx.currentTime,nearby=new Map(),motors=[],sirens=[];
+    function listen(car){
+      if(!car||car.wreck||car.disabled||car.boat||nearby.has(car))return;
       const dx=car.x-c.x,dy=car.y-c.distance;
-      const relative=across?-(car.vx||0):c.forwardSpeed-(car.vy??car.speed??0);
-      if(Math.abs(relative)<35)return;
-      const eta=(across?dx:dy)/relative;
-      if(eta<-.05 || eta>1.37)return;
-      const gap=across?dy-c.forwardSpeed*eta:dx+(car.vx||0)*eta;
-      if(Math.abs(gap)>140)return;
-      const bike=car.club==='bike',sport=car.club==='coupe';
-      const speed=clamp(Math.abs(relative)/245);
-      const peak=bike?1.08:.78;
-      const rate=bike?.94:.83+.22*speed;
-      if(eta>peak/rate)return;
-      if(passes.filter(p=>now<p.peak+.21).length>=3)return;
-      heard.add(car);
-      const take=lastPass=(lastPass+1+Math.floor(Math.random()*2))%3;
-      const name=bike?'bike':sport?'coupe':car.vy>0 && Math.random()<.27?'rev':'pass'+(take+1);
-      const pitch=rate*range(.966,1.034);
-      const skip=Math.max(0,peak-Math.max(0,eta)*pitch);
-      const p={car,across,peak:now+eta,end:now+(samples[name].duration-skip)/pitch,
-        strength:(bike?.62:sport?.68:.22+.28*speed)*(passes.length>1?.77:1)};
-      p.voice=play(name,level(p),pitch,stereoX(dx,48),0,skip);
-      passes.push(p);
+      if(Math.abs(dy)>510||Math.abs(dx)>510)return;
+      const u=car.vx||0,v=car.vy??car.speed??0;
+      const vx=u-c.velocity,vy=v-c.forwardSpeed;
+      const s=space(dx,dy,vx,vy),speed=Math.hypot(u,v);
+      if(s.distance>165&&s.pitch<1)heard.delete(car);
+      const p={car,s,dx,dy,vx,vy,speed};
+      nearby.set(car,p);
+      if(car.lights||car.medic){
+        if(!sirenKeys.has(car))sirenKeys.set(car,{});
+        p.key=sirenKeys.get(car);
+        sirens.push(p);
+      }
+      if(s.distance>365)return;
+      p.rank=s.distance*(loops.has(car)?.79:1);
+      motors.push(p);
     }
     for(const v of c.traffic)listen(v);
     for(const v of c.lotTraffic)if(v.moving)listen(v);
-    for(const v of c.crossings||[])listen(v,true);
+    for(const v of c.crossings||[])listen(v);
+    for(const v of [c.patrol,c.backup,c.ambulance,...c.feds])listen(v);
+    // Keep the same engines playing across lane changes. A small priority
+    // advantage prevents swapping voices repeatedly in dense traffic.
+    motors.sort((a,b)=>a.rank-b.rank);
+    for(const p of motors.slice(0,5)){
+      const {s,car,speed}=p;
+      const heavy=car.model===2||car.federal||car.medic;
+      const bike=car.club==='bike',sport=car.club==='coupe';
+      const rpm=clamp(speed/178);
+      const name=speed<9?'idle':heavy?'diesel':'motor';
+      const rate=(heavy?.69:bike?1.13:sport?.97:.79)+.33*rpm;
+      const weight=(.168+.116*rpm)*(heavy?1.19:1);
+      bed(name,weight*falloff(s,67,332),rate*s.pitch,s.pan,.045,s.hz,car);
+      rush(c,p);
+    }
+    for(let i=passes.length-1;i>=0;i--){
+      const p=passes[i],source=nearby.get(p.car);
+      if(!source||now>=p.end){
+        if(!source&&p.end>now)fade(p.voice,now,.04);
+        passes.splice(i,1);continue;
+      }
+      const s=source.s;
+      position(p.voice,p.strength*falloff(s,63,250),s.pan,s.hz,.032);
+    }
+    // A second unit enters with its own siren at a different bearing. Never
+    // relocate the first siren just because the two vehicles traded places.
+    sirens.sort((a,b)=>a.s.distance*(loops.has(a.key)?.77:1)-b.s.distance*(loops.has(b.key)?.77:1));
+    for(const {s,car,key} of sirens.slice(0,2)){
+      const short=car.medic||car===c.backup;
+      const level=(short?.155:.192)*falloff(s,92,488);
+      bed(short?'yelp':'wail',level,(car.medic?1.045:.955)*s.pitch,s.pan,.082,Math.min(4600,s.hz*.72),key);
+    }
+    for(const [key,v] of loops){
+      if(typeof key!=='string'&&v.updated!==mixFrame)releaseLoop(key,v,now,.093);
+    }
   }
   function move(c){
     if(!enabled || !rolling || ctx?.state!=='running')return;
@@ -356,8 +426,17 @@ const WheelSound = (() => {
       }
     }
     if(ctx.currentTime<nextMix)return;
-    nextMix=ctx.currentTime+.041;
+    mixFrame++;
+    nextMix=ctx.currentTime+.026;
     wheels(c);passingTraffic(c);surroundings(c);
+    // Other collisions stay at their point of contact as we roll past.
+    for(let i=strikes.length-1;i>=0;i--){
+      const p=strikes[i],now=ctx.currentTime;
+      if(now>=p.end){strikes.splice(i,1);continue;}
+      if(now<p.start)continue;
+      const s=space(p.x-c.x,p.y-c.distance);
+      position(p.voice,p.level*falloff(s,75,390),s.pan,s.hz,.046);
+    }
   }
   function aftermath(c){
     const hit=c.impact,body=hit?.tumble;
@@ -394,7 +473,7 @@ const WheelSound = (() => {
     }
   }
   function crash(c){
-    rolling=false;theme.pause();silence();
+    rolling=false;theme.pause();silence(true);
     if(!enabled || ctx?.state!=='running')return;
     if(c.crashReason==='erased'){
       handContact(c.creature?.attack);play('metal4',.51,.72);return;
@@ -429,21 +508,27 @@ const WheelSound = (() => {
     }
     if(pan)play('slide',.28+.22*power,range(.89,1.17),pan,.048);
   }
-  function bikeHit(){
+  function debris(hit,c,name,level,rate,delay=0){
+    const x=hit?.x??c.x,y=hit?.y??c.distance,s=space(x-c.x,y-c.distance);
+    const start=ctx.currentTime+delay;
+    const voice=play(name,level*falloff(s,75,390),rate,s.pan,delay,0,s.hz);
+    strikes.push({voice,x,y,level,start,end:start+samples[name].duration/rate});
+  }
+  function bikeHit(hit,c){
     if(!enabled || !rolling || ctx?.state!=='running')return;
     nextBike=ctx.currentTime+.12;
-    play(smallDent(),.62,1.07);play('metal4',.51,range(.87,1.04),.16,.042);
-    play('slide',.31,1.16,.2,.119);
+    debris(hit,c,smallDent(),.62,1.07);
+    debris(hit,c,'metal4',.51,range(.87,1.04),.042);
+    debris(hit,c,'slide',.31,1.16,.119);
   }
   function pileup(hit,c){
     if(!enabled || !rolling || ctx?.state!=='running' || ctx.currentTime<Math.max(nextBike,nextPileup))return;
-    const dx=c?hit.x-c.x:0,dy=c?hit.y-c.distance:0;
-    const gain=clamp(1-Math.hypot(dx,dy)/350);
-    if(gain<.05 || hit.force<8)return;
-    const force=clamp(hit.force/145),pan=stereoX(dx);
+    if(Math.hypot(hit.x-c.x,hit.y-c.distance)>390 || hit.force<8)return;
+    const force=clamp(hit.force/145);
     nextPileup=ctx.currentTime+.18;
-    play(force<.29?smallDent():'slam1',gain*(.39+.41*force),range(.84,1.07),pan);
-    if(force>.3)play(force>.69?'wreck':'fold',.58*gain*force,range(.9,1.11),pan,.047);
+    debris(hit,c,force<.29?smallDent():'slam1',.39+.41*force,range(.84,1.07));
+    if(force>.3)debris(hit,c,force>.69?'wreck':'fold',.58*force,range(.9,1.11),.047);
   }
-  return {start,unlock,pause,move,crash,aftermath,bikeHit,pileup,toggle,get enabled(){return enabled;}};
+  return {start,unlock,pause,move,crash,aftermath,bikeHit,pileup,toggle,toggleMusic,
+    get enabled(){return enabled;},get music(){return music;}};
 })();
