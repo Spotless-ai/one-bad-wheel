@@ -384,8 +384,9 @@ const MotorClub=(()=>{
       side(9,-6,3,2,ink);side(10,-6,2,1,signal===s?'#ffcb59':edge);
       side(8,3,2,3,ink);side(8,6,1,2,ink);
       side(8,8,1,6,dark);side(9,9,1,4,edge);
-      side(6,18,3,2,brake?'#ff5941':'#a4322a');
-      side(4,18,4,1,brake?'#ffc38d':'#bd6953');
+      side(6,18,3,2,brake?'#a62e30':'#793e40');
+      side(4,18,4,1,brake?'#d64235':'#a65348');
+      if(brake)side(6,18,1,1,'#ed6852');
       if(signal===s)side(8,18,2,2,'#ffbc52');
       side(5,20,2,1,'#a7afb0');
     }
@@ -473,11 +474,10 @@ const MotorClub=(()=>{
     band(fork,-10,1,2,hub);band(fork,-10,1,1,loose?chrome:'#dfd5ac');
     ink(fork,-9,1,1,sun);band(hip,-8,1,1,edge);
     band(tail,4,2,5,'#3b3331');band(tail,6,1,5,enamel);
-    ink(tail-1,7,1,2,'#927b69');band(tail,9,1,1,brake?'#ffbc77':'#c35c45');
+    ink(tail-1,7,1,2,'#927b69');band(tail,9,1,1,'#a44d3f');
     ink(tail-1,10,2,1,'#aca996');
     if(brake && !loose){
-      band(tail,8,3,4,'#d94a383d');
-      band(tail,9,2,2,'#fa5841');band(tail,9,1,1,'#ffc190');
+      band(tail,9,2,1,'#c4332b');ink(tail,9,1,1,'#ed6852');
     }
     for(const a of [-1,1]){
       const x=tail+(a<0?-5:3);

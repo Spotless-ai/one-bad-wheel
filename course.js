@@ -283,6 +283,7 @@ const Course = (() => {
     dinerCar:{id:'diner-stall',x:-330,y:5691,angle:.23,color:'#8c6c5b',model:0},
     lotTraffic: [], traffic: [], roads, interchangeAt, highwayX, landscape, landAt, laybyWidth, roadsideTrees, spans, edges, routeX, driveway, crossoverClearance,apronEdge,apronMouth,
     reset, start, idle, step, walkWidth, shoulderWidth, terrainAt, riverWall, bankX, medianContact, dividerAt,
+    deckAt, jointLine, wheelSurface,
     dinerLot,dinerEntry,parkPathY,trackX,canalY,lotLip,
     cityStart,oldQuarterStart,freightStart,coreStart,desertStart,ufoStart,creatureStart,strikePoint,playbackShapes,junctions,cityJunction,streetFixtures,signalColor,cityParcels,staticContact,aftermath,nextLandmark
   };
@@ -343,6 +344,23 @@ const Course = (() => {
     return Math.max(outer,laybyWidth(y,west));
   }
   function riverWall(y) {return y>=15040 && landscape(y,1)>.99 && y<cityStart-650;}
+  // The two carriageways meet their bridge panels two pixels apart.
+  function deckAt(y,coast=landscape(y,1)){
+    return coast>.98 && smooth((y-14400)/640)>.45;
+  }
+  function jointLine(y,side){return Math.floor((y-side*2)/173);}
+  function wheelSurface(){
+    const y=game.distance+7;
+    if(y<freewayEnd || y>=cityStart-620 && !(game.lake && y>game.lake.out+620))return null;
+    const sections=roads(y),west=Math.round(sections[0].left),east=Math.round(sections.at(-1).right);
+    const x=game.x;
+    // A caster rides the ridged outer stripe just outside the edge line.
+    const strip=Math.min(Math.abs(x-6-(west-5)),Math.abs(x-6-(east+5)))<3?-1:
+      Math.min(Math.abs(x+6-(west-5)),Math.abs(x+6-(east+5)))<3?1:0;
+    if(!deckAt(y))return strip?{strip}:null;
+    const side=sections.findIndex(r=>x>=r.left+3 && x<r.right-3);
+    return {strip,joint:side===0||side===1?jointLine(y,side):null};
+  }
   // Freight runs behind the workshops and curves back alongside the
   // outer lane before the old district drops out of the rolling map.
   function trackX(y){

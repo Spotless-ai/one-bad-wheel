@@ -13,7 +13,7 @@ const WheelSound = (() => {
   try { enabled = localStorage.getItem(setting) !== 'off'; } catch { /* Use the default. */ }
   try { music = localStorage.getItem('one-bad-wheel.music') !== 'off'; } catch { /* Use the default. */ }
   let ctx,master,reflections,hand,wind,lastContact,lastTakeover,landing;
-  let mixFrame=0,nextMix=0,nextJoint=0,nextPileup=0,nextBike=0,lastPass=-1,lastMetal=0;
+  let mixFrame=0,nextMix=0,lastJoint=null,nextPileup=0,nextBike=0,lastPass=-1,lastMetal=0;
   let samples={},passes=[],heard=new WeakSet(),strikes=[];
   const effects=new Set(),loops=new Map(),sirenKeys=new WeakMap();
   const clamp=x=>Math.max(0,Math.min(1,x));
@@ -251,7 +251,7 @@ const WheelSound = (() => {
   function start(fresh=true){
     if(fresh){
       silence();heard=new WeakSet();lastContact=lastTakeover=null;
-      nextJoint=nextBike=nextPileup=0;
+      lastJoint=null;nextBike=nextPileup=0;
     }
     rolling=true;nextMix=0;
     unlock();
@@ -278,10 +278,10 @@ const WheelSound = (() => {
   function space(dx,dy,vx=0,vy=0,height=0){
     const distance=Math.hypot(dx,dy,height);
     const behind=clamp(-dy/(distance+12));
-    const pan=.94*dx/Math.hypot(dx,dy*.72,height,17);
-    const hz=540+10100*(1-.69*behind)/(1+(distance/91)**2);
+    const pan=.76*dx/Math.hypot(dx,dy*.69,height,24);
+    const hz=610+8200*(1-.57*behind)/(1+(distance/100)**2);
     const closing=-(dx*vx+dy*vy)/Math.max(distance,24);
-    return {distance,pan,hz,pitch:1+.115*Math.tanh(closing/230),behind};
+    return {distance,pan,hz,pitch:1+.067*Math.tanh(closing/284),behind};
   }
   function falloff(s,near,limit){
     return (1-.22*s.behind)*clamp((limit-s.distance)/(.34*limit))/(1+(s.distance/near)**2);
@@ -289,37 +289,40 @@ const WheelSound = (() => {
   function wheels(c){
     const speed=clamp((c.forwardSpeed-94)/158),corner=clamp(Math.abs(c.velocity)/122);
     const load=clamp((12-c.velocity)/113),lot=c.phase==='lot',wet=c.weather?.wet||0;
-    const rough=lot?1:.71,rate=.82+speed*.37;
-    bed('rubber',.125+speed*.075,rate);
-    bed('basket',rough*(.076+.078*corner),rate*.97,-.065,.082,2550+1300*corner);
-    bed('caster',rough*(.034+.141*load),rate+.052*load,.22,.064,2900+1250*load);
-    bed('wires',rough*.061*corner,rate*.84,.04,.085,3450);
-    bed('wash',.18*wet+.114*(c.weather?.rain||0)+.0008*Math.abs(c.incident?.wind||0),.78+.26*speed,0,.17,3850);
-    if(c.distance>=nextJoint){
-      if(nextJoint){
-        const hit='joint'+(1+Math.floor(Math.random()*3));
-        play(hit,(.051+load*.08+corner*.025)*rough,range(.76,1.02),.16,0,0,4000);
-      }
-      nextJoint=c.distance+range(106,232)*(lot?.7:1.36);
+    const rough=lot?1:.61,rate=.87+speed*.29;
+    const surface=c.wheelSurface?.()||c.surface;
+    const strip=surface?.strip||0,joint=surface?.joint;
+    // The wire basket only chatters under load. On the open road leave
+    // some space between wheel ticks for the traffic to come through.
+    bed('rubber',.083+speed*.041,rate,0,.14,320+speed*175);
+    bed('basket',rough*(.022+.055*corner),rate*.96,-.065,.118,2200+810*corner);
+    bed('caster',rough*(.019+.076*load)+(strip?.106:0),rate+.044*load+(strip?.17:0),
+      strip?strip*.32:.18,.063,2450+760*load);
+    bed('wires',rough*(.027+.026*speed+.02*corner),rate*.84,.04,.11,2480);
+    bed('wash',.13*wet+.089*(c.weather?.rain||0)+.0007*Math.abs(c.incident?.wind||0),.78+.26*speed,0,.17,2950);
+    if(joint!=null && lastJoint!=null && joint>lastJoint){
+      // Each axle meets the same visible seam, fourteen units apart.
+      play(joint%2?'joint1':'joint2',.062+.033*speed,range(.94,1.03),.12,0,0,3300);
+      play('joint3',.034,1.05,-.08,14/c.forwardSpeed,0,2380);
     }
+    lastJoint=joint;
   }
   function surroundings(c){
     const city=clamp(Math.min(c.distance-c.cityStart,c.desertStart-c.distance)/950)||0;
     const covered=c.deckCover||0;
-    reflections.setTargetAtTime(.078*city+.205*covered,ctx.currentTime,.061);
+    reflections.setTargetAtTime(.058*city+.145*covered,ctx.currentTime,.061);
     const f=c.flyby,r=c.railSound,a=c.air;
     const sky=1-.76*covered;
     if(a){
       const s=space(a.x-c.x,a.lead,0,0,112);
-      bed('rotor',.315*falloff(s,188,510)*(a.fade??1)*sky,.97,s.pan,.157,650+s.hz*sky);
+      bed('rotor',.15*falloff(s,211,570)*(a.fade??1)*sky,1,s.pan,.245,420+s.hz*.48*sky);
     }else bed('rotor',0,1,0,.33);
     if(f){
       const s=space(f.dx,-54,(f.vx||0)-c.velocity,0,f.altitude||75);
-      bed('aircraft',.53*falloff(s,136,465)*sky*f.opacity,s.pitch,s.pan,.076,580+s.hz*sky);
+      bed('aircraft',.39*falloff(s,152,480)*sky*f.opacity,s.pitch,s.pan,.099,580+s.hz*.74*sky);
     }else bed('aircraft',0,1,0,.21);
     if(r){
-      const axles=.86+.14*Math.cos(r.axles*Math.PI*2)**2;
-      bed('rail',.36*r.level*axles*(1-.29*covered),.91,stereoX(r.dx,111),.091,730+5900*r.level**2);
+      bed('rail',.245*r.level*(1-.35*covered),.95,stereoX(r.dx,128),.148,650+4200*r.level**2);
     }else bed('rail',0,1,0,.27);
   }
   // Match the peak of each recorded tire rush to the closest point of the
@@ -327,27 +330,37 @@ const WheelSound = (() => {
   const peaks={pass1:.77,pass2:.84,pass3:.86,pass4:.91,rev:.79,coupe:.94,bike:1.27};
   function rush(c,p){
     const {car,s,dx,dy,vx,vy}=p;
-    if(heard.has(car)||passes.length>=4||p.speed<16||car.moving===true)return;
-    // Steering toward a car that is keeping pace is not an overtake.
-    if(Math.hypot(car.vx||0,vy)<56)return;
-    const relative=Math.hypot(vx,vy);
-    if(relative<55)return;
-    const eta=-(dx*vx+dy*vy)/(relative*relative);
-    if(eta<-.035||eta>1.45||Math.hypot(dx+vx*eta,dy+vy*eta)>104)return;
-    const bike=car.club==='bike',sport=car.club==='coupe',fast=clamp(relative/260);
-    const rate=bike?.96:.83+.22*fast;
+    if(heard.has(car)||passes.length>=3||p.speed<16||p.lot)return;
+    // A lane change behind the cart never counts as an overtake. Only
+    // vehicles on cross streets pass by on the transverse axis.
+    const across=p.across&&Math.abs(car.vx)>Math.abs(car.vy||0);
+    const relative=across?Math.hypot(vx,vy):Math.abs(vy);
+    if(relative<66)return;
+    const eta=across?-(dx*vx+dy*vy)/(relative*relative):-dy/vy;
+    if(eta<-.024||eta>1.45||Math.hypot(dx+vx*eta,dy+vy*eta)>86)return;
+    const bike=car.club==='bike',sport=car.club==='coupe',wet=c.weather?.wet||0;
+    const oncoming=car.vy< -12||across;
+    const fast=clamp((relative-66)/208);
+    const rate=bike?.98:.9+.14*fast;
     if(eta>(bike?peaks.bike:sport?peaks.coupe:.76)/rate)return;
     heard.add(car);
-    if(!bike&&!sport)lastPass=(lastPass+1+Math.floor(Math.random()*3))%4;
-    const name=bike?'bike':sport?'coupe':car.vy>0&&Math.random()<.24?'rev':'pass'+(lastPass+1);
+    let name;
+    if(bike||sport)name=bike?'bike':'coupe';
+    else if(vy>90&&!across)name='rev';
+    else if(!oncoming&&wet<.36)return; // The engine and rolling tires carry routine passes.
+    else{
+      const takes=wet>.36?['pass3','pass4','pass1']:['pass1','pass2','pass4'];
+      lastPass=(lastPass+1+Math.floor(Math.random()*2))%3;
+      name=takes[lastPass];
+    }
     const pitch=rate*range(.965,1.035),skip=Math.max(0,peaks[name]-eta*pitch);
-    const strength=(bike?.43:sport?.54:.16+.295*fast)*(1+.32*(c.weather?.wet||0));
+    const strength=(bike?.22:sport?.29:oncoming?.12+.18*fast:.074+.08*fast)*(1+.24*wet);
     const voice=play(name,0,pitch,s.pan,0,skip,s.hz);
     passes.push({car,voice,strength,end:ctx.currentTime+(samples[name].duration-skip)/pitch});
   }
   function passingTraffic(c){
     const now=ctx.currentTime,nearby=new Map(),motors=[],sirens=[];
-    function listen(car){
+    function listen(car,lot=false,across=false){
       if(!car||car.wreck||car.disabled||car.boat||nearby.has(car))return;
       const dx=car.x-c.x,dy=car.y-c.distance;
       if(Math.abs(dy)>510||Math.abs(dx)>510)return;
@@ -355,7 +368,7 @@ const WheelSound = (() => {
       const vx=u-c.velocity,vy=v-c.forwardSpeed;
       const s=space(dx,dy,vx,vy),speed=Math.hypot(u,v);
       if(s.distance>165&&s.pitch<1)heard.delete(car);
-      const p={car,s,dx,dy,vx,vy,speed};
+      const p={car,s,dx,dy,vx,vy,speed,lot,across};
       nearby.set(car,p);
       if(car.lights||car.medic){
         if(!sirenKeys.has(car))sirenKeys.set(car,{});
@@ -367,8 +380,8 @@ const WheelSound = (() => {
       motors.push(p);
     }
     for(const v of c.traffic)listen(v);
-    for(const v of c.lotTraffic)if(v.moving)listen(v);
-    for(const v of c.crossings||[])listen(v);
+    for(const v of c.lotTraffic)if(v.moving)listen(v,true);
+    for(const v of c.crossings||[])listen(v,false,true);
     for(const v of [c.patrol,c.backup,c.ambulance,...c.feds])listen(v);
     // Keep the same engines playing across lane changes. A small priority
     // advantage prevents swapping voices repeatedly in dense traffic.
@@ -380,8 +393,8 @@ const WheelSound = (() => {
       const rpm=clamp(speed/178);
       const name=speed<9?'idle':heavy?'diesel':'motor';
       const rate=(heavy?.69:bike?1.13:sport?.97:.79)+.33*rpm;
-      const weight=(.168+.116*rpm)*(heavy?1.19:1);
-      bed(name,weight*falloff(s,67,332),rate*s.pitch,s.pan,.045,s.hz,car);
+      const weight=(.143+.091*rpm)*(heavy?1.13:1);
+      bed(name,weight*falloff(s,65,330),rate*s.pitch,s.pan,.065,s.hz,car);
       rush(c,p);
     }
     for(let i=passes.length-1;i>=0;i--){
@@ -391,14 +404,14 @@ const WheelSound = (() => {
         passes.splice(i,1);continue;
       }
       const s=source.s;
-      position(p.voice,p.strength*falloff(s,63,250),s.pan,s.hz,.032);
+      position(p.voice,p.strength*falloff(s,61,250),s.pan,s.hz*.79,.045);
     }
     // A second unit enters with its own siren at a different bearing. Never
     // relocate the first siren just because the two vehicles traded places.
     sirens.sort((a,b)=>a.s.distance*(loops.has(a.key)?.77:1)-b.s.distance*(loops.has(b.key)?.77:1));
     for(const {s,car,key} of sirens.slice(0,2)){
       const short=car.medic||car===c.backup;
-      const level=(short?.155:.192)*falloff(s,92,488);
+      const level=(short?.119:.151)*falloff(s,98,488);
       bed(short?'yelp':'wail',level,(car.medic?1.045:.955)*s.pitch,s.pan,.082,Math.min(4600,s.hz*.72),key);
     }
     for(const [key,v] of loops){

@@ -470,8 +470,9 @@ const Scene = (() => {
     const lampW=tallLights?2:4,lampH=tallLights?4:2;
     for(const side of [-1,1]){
       const x=side<0?-8:9-lampW;
-      ink(g,x,end-5,lampW,lampH,'#974d46');
-      ink(g,x,end-5,lampW,1,'#cc7961');ink(g,x,end-4,1,1,'#d8ae81');
+      ink(g,x,end-5,lampW,lampH,'#793e40');
+      ink(g,x,end-5,lampW,1,'#aa5c51');
+      ink(g,x+(side<0?lampW-1:0),end-4,1,1,'#b69271');
     }
     ink(g,-2,end-3,5,1,'#b5b5a2');ink(g,-5,end-1,11,1,trim);
     if(unit===1){
@@ -614,8 +615,8 @@ const Scene = (() => {
        !braking && !v.vy && !v.speed)return;
     const distance=v.federal?26:shells[model].profile.at(-1)[0];
     const span=v.federal?9:tallLenses(model)?7:6;
-    const strength=wet*(braking?.39:.075)*(1+.38*night);
-    const length=braking?8+Math.round(wet*6):7;
+    const strength=wet*(braking?.245:.048)*(1+.32*night);
+    const length=braking?6+Math.round(wet*5):6;
     g.save();g.translate(Math.round(x),Math.round(y));g.rotate(angle+(v.facing==='down'?Math.PI:0));
     for(const s of [-1,1]){
       const phase=s*3.7+time*4;
@@ -624,10 +625,10 @@ const Scene = (() => {
         const power=strength*(1-i/length)**1.45*(.76+.24*ripple);
         if(power<.025 || i>2 && ripple<-.66)continue;
         const sx=s*span+Math.round(.58*Math.cos(i*1.9+phase)),sy=distance+i;
-        g.globalAlpha=power*.48;
-        ink(g,sx-2,sy,5,1,'#ba3830');
+        g.globalAlpha=power*.32;
+        ink(g,sx-2,sy,5,1,'#9a3938');
         g.globalAlpha=power;
-        ink(g,sx-1,sy,i<4?3:2,1,i<3?'#ff6441':'#db4530');
+        ink(g,sx-1,sy,i<3?3:2,1,i<3?'#de4e3e':'#b03e36');
       }
     }
     g.restore();
@@ -819,15 +820,13 @@ const Scene = (() => {
   }
   let wreckSkin,foldedSkin;
   function stopLenses(g,bx,y,tall,federal=false){
-    // Match each housing on the sprite. The hot filament sits inside
-    // the red lens, with a single darker row of reflected colour below.
+    // The red diffuser and a single brighter facet fit inside the housing.
     const w=tall?2:4,h=tall?4:2;
     for(const side of [-1,1]){
       const x=bx+(federal?(side<0?-10:8):(side<0?-8:9-w));
-      ink(g,x,y,w,h,'#cc382b');
-      ink(g,x,y,w,tall?3:1,'#ff5136');
-      ink(g,x+(tall?(side<0?1:0):1),y,tall?1:2,tall?2:1,'#ffba84');
-      ink(g,x,y+h,w,1,'#d3443048');
+      ink(g,x,y,w,h,'#a62e30');
+      ink(g,x,y,w,tall?3:1,'#db4135');
+      ink(g,x+(side<0?w-1:0),y+(tall?1:0),1,1,'#ed6852');
     }
   }
   function vehicleSkin(g,color,model,patrol,beacons,signal,braking,light,offsetX,offsetY,rack,time){
@@ -880,7 +879,7 @@ const Scene = (() => {
       }
       if(braking){
         stopLenses(g,bx,21+by,true,true);
-        ink(g,offsetX-3,17+offsetY,7,1,'#fa5940');
+        ink(g,offsetX-2,17+offsetY,5,1,'#c74137');
       }
       if(signal){
         const edge=signal<0?-11:8;
@@ -897,7 +896,7 @@ const Scene = (() => {
       stopLenses(g,bx,tail+by,high);
       const sx=high?offsetX:bx;
       const sy=high?shells[model].rear-1+offsetY:shells[model].deck-1+by;
-      ink(g,sx-2,sy,5,1,'#ec4130');ink(g,sx-1,sy,3,1,'#ff7952');
+      ink(g,sx-1,sy,3,1,'#ce4236');
     }
     for(const direction of signal===2?[-1,1]:signal?[signal]:[]){
       const x=bx+(direction<0?-9:7);
@@ -1000,52 +999,139 @@ const Scene = (() => {
     }else vehicleSkin(g,color,model,patrol,beacons,signal,braking,light,offsetX,offsetY,rack,time);
     g.restore();
   }
-  // Native two-pixel foliage clusters. Keep the outer contour, branch gaps
-  // and sunlit crown together when the tree casts its shadow across a verge.
+  // Each bough has its own stepped sprays and an unlit lower edge. Lay the
+  // outer branches in first and overlap them toward the sunlit crown.
+  const boughs=[
+    [
+      '......44..33',
+      '...44444444333',
+      '..455444444333',
+      '445554444333333',
+      '.444444333333332',
+      '4444444333333332',
+      '333344333333222',
+      '.33333333322222',
+      '.2233332222221',
+      '...22222222111',
+      '....11..111'
+    ],[
+      '....4',
+      '...444.44',
+      '.455544443',
+      '4455444443',
+      '.44444433333',
+      '444443333332',
+      '33344333332',
+      '.3333333322',
+      '.2233332222',
+      '..22222211',
+      '...11..11'
+    ],[
+      '...44....44',
+      '.444444444433',
+      '4555444444433',
+      '..44444433333333',
+      '.3444433333333332',
+      '33333333333322222',
+      '.333333222222211',
+      '..22221111.211',
+      '...11......11'
+    ],[
+      '.....44',
+      '..444443',
+      '.45554443',
+      '4554444443',
+      '.4444443333',
+      '444443333332',
+      '333333333332',
+      '.33333332222',
+      '...222222211',
+      '...111...11'
+    ],[
+      '...4',
+      '..454',
+      '..5444',
+      '.44443',
+      '4444333',
+      '.344333',
+      '33333332',
+      '.3333332',
+      '33333222',
+      '..22211',
+      '...111'
+    ],[
+      '.....44444',
+      '...455544444.44',
+      '.445555444444443',
+      '.4554444444443333',
+      '444444444443333332',
+      '.44444433333333332',
+      '334443333333333222',
+      '33333333333332222',
+      '.333333333332222',
+      '.22333332222211',
+      '...222222111',
+      '...111.11'
+    ],[
+      '...44.44',
+      '..44444444',
+      '444444444433',
+      '.4444444444333',
+      '444444333333333',
+      '444433333333333',
+      '.333333333333232',
+      '.333333322222222',
+      '33333333222222',
+      '.222222222211',
+      '..222211..11'
+    ]
+  ];
+  // [spray, x, y, shade]. Separate layouts keep the mature trees the
+  // same pixel pitch as the smaller ones. No resampling as they scroll.
   const crowns=[
-    ['.....mm.......','...mhhmm.mm...','..mhhhmmhmmm..','.mhhmmlhhhmm..',
-     'mhhmmlmhhmmmg.','.mmlgmmmmmggg.','mmllmhhmmggmgg','mllmmhhmmgmmgg',
-     '.mmgmmmlgmmmgd','..ggmmllggmggd','..ggggmggggdd.','....dgggddgd..','.....dd..dd...'],
-    ['.....lm....','....mhlm...','...mhhmm...','...mhmlmg..','..lmmlmmg..',
-     '..mmlmmmg..','.mhmmlmmgg.','.lmmmlmmgd.','..mmlmmggd.',
-     '..gmlmggd..','...ggmggd..','...dggdd...','....dd.....'],
-    ['...mm.........','..mhlmm..lm...','.mhhmlmmhhlm..','mhhmlmghhhmmm.',
-     'mmlmmgmmmmlmgg','.mgggmlmmlmmgd','...gmmhlmmmggd','..mhlmmmgmmgd.',
-     '..mmlggmgmgd..','...ggggggdd...','....ddggdd....','......dd......']
+    [31,27,[[2,5,18,2],[1,17,14,1],[3,1,12,1],[4,23,8,2],[6,10,10,1],
+            [3,18,4,1],[1,3,5,0],[6,6,6,0],[1,11,0,0]]],
+    [23,29,[[3,6,19,2],[4,15,13,1],[1,0,12,1],[4,14,6,1],[3,5,10,0],
+            [1,3,5,0],[4,8,0,0]]],
+    [31,24,[[6,9,13,2],[1,19,7,1],[3,3,12,1],[2,12,6,1],[0,0,4,0],
+            [3,17,1,0],[1,9,6,0],[3,5,0,0]]]
+  ];
+  const oaks=[
+    [49,41,[[2,13,32,2],[1,5,25,2],[6,25,27,2],[4,37,21,2],
+            [0,0,17,1],[2,18,22,1],[3,37,14,1],[1,12,22,1],[1,26,15,1],
+            [0,29,7,1],[2,1,10,0],[3,29,18,1],[5,12,15,0],[1,7,5,0],
+            [2,17,6,0],[3,24,4,0],[1,15,0,0]]],
+    [48,42,[[6,18,31,2],[1,8,26,1],[1,33,22,2],[2,10,22,1],[6,20,23,1],
+            [3,36,15,1],[1,1,16,1],[3,20,12,1],[2,29,11,0],[1,13,14,0],
+            [0,0,7,0],[3,30,5,0],[5,11,8,0],[1,7,2,0],[2,17,2,0]]]
   ];
   const foliage=new Map();
-  function canopy(seed,dusk) {
-    const n=hash(seed),rows=crowns[n%crowns.length];
-    const warm=(n>>>8)%3===0;
-    const variant=(n>>>12)&3;
-    const key=[n%crowns.length,warm,variant,dusk].join(',');
+  function canopy(seed,dusk,mature) {
+    const n=hash(seed),layouts=mature?oaks:crowns;
+    const shape=n%layouts.length,variant=(n>>>8)%3;
+    const key=[mature,shape,variant,dusk].join(',');
     if(foliage.has(key))return foliage.get(key);
-    const colors=(warm?['#435440','#566744','#738153','#949958','#b4ac73']:
-      ['#385447','#49694d','#638157','#889b62','#a1ad72']).map(s=>dusk?mix(s,'#253647',dusk*.07):s);
-    // Fold the shaded leaf tips into the same crown as the sunlit leaves.
-    // Only the shadow pass uses a solid silhouette, on the ground.
+    const colors=[
+      ['#334938','#405a3f','#546d45','#69804b','#819453','#a3a760'],
+      ['#304b40','#3d5b48','#4e6f51','#607e55','#7d965f','#a1ac71'],
+      ['#2e4940','#39574b','#486a52','#5d805b','#76945f','#98ad72']
+    ][variant].map(s=>dusk?mix(s,'#253647',dusk*.07):s);
     const leaves=document.createElement('canvas');
-    leaves.width=rows[0].length*2;leaves.height=rows.length*2;
+    const [w,h,branches]=layouts[shape];
+    leaves.width=w;leaves.height=h;
     const ctx=leaves.getContext('2d');
-    for(let r=0;r<rows.length;r++)for(let i=0;i<rows[r].length;i++){
-      const tone='dgmlh'.indexOf(rows[r][i]);
-      if(tone<0)continue;
-      const k=hash(i+variant*37,r+18),x=i*2,y=r*2;
-      ink(ctx,x,y,2,2,colors[tone]);
-      if((k&3)===1 || (tone===0 || tone===1) && (k&1)){
-        ink(ctx,x+(k>>>5&1),y,1,1,colors[Math.min(4,tone+1)]);
-      }else if(((k&7)===2 || tone===4 && (k&2)) && tone>0){
-        ink(ctx,x+1,y+1,1,1,colors[tone-1]);
+    for(const [id,x,y,shade] of branches){
+      const rows=boughs[id];
+      for(let j=0;j<rows.length;j++)for(let i=0;i<rows[j].length;i++){
+        const tone=rows[j][i];
+        if(tone!=='.')ink(ctx,x+i,y+j,1,1,colors[Math.max(0,+tone-shade)]);
       }
-      // Small breaks where individual sprays of leaves meet the sky.
-      if((k&4) && (rows[r+1]?.[i]??'.')==='.')ctx.clearRect(x+(k>>>6&1),y+1,1,1);
-      if((k&8) && (rows[r-1]?.[i]??'.')==='.')ctx.clearRect(x+(k>>>7&1),y,1,1);
     }
     const shadow=document.createElement('canvas');
-    shadow.width=leaves.width;shadow.height=leaves.height;
+    shadow.width=w;shadow.height=h;
     const cast=shadow.getContext('2d');cast.drawImage(leaves,0,0);
     cast.globalCompositeOperation='source-in';
-    ink(cast,0,0,shadow.width,shadow.height,'#394b40');
+    ink(cast,0,0,w,h,'#394b40');
     const crown={leaves,shadow};
     foliage.set(key,crown);return crown;
   }
@@ -1053,6 +1139,9 @@ const Scene = (() => {
   function vergeTrees(c,left,far,width,height){
     const trees=[],near=far-height-64,end=far+72;
     trees.palms=[];
+    // The ground camera already snapped to the road grid. Restore the
+    // remainder at height so a moving crown is rounded just once.
+    trees.scroll=c.distance-Math.round(c.distance);
     if(near>=c.cityStart && end<c.desertStart-230)return trees;
     function plant(x,y,seed){
       if(x<left-96 || x>left+width+32 || y<near || y>end || c.terrainAt(x,y)!=='grass')return;
@@ -1086,9 +1175,9 @@ const Scene = (() => {
   function drawTrees(g,trees,ground,night,sunset=0,hit=null,crashSeconds=0){
     const cx=g.canvas.width*.5,cy=cameraFoot(g.canvas.height);
     for(const {x,y,z,seed,mature} of trees){
-      const {leaves,shadow}=canopy(seed,Math.round(night*4)),sizeFactor=mature?1.65:1;
-      const w=leaves.width*sizeFactor,h=leaves.height*sizeFactor;
-      const lean=hash(seed,5)%5-2,fork=z*.43;
+      const {leaves,shadow}=canopy(seed,Math.round(night*4),mature);
+      const w=leaves.width,h=leaves.height;
+      const lean=hash(seed,5)%5-2,fork=z*(mature?.27:.34);
       const age=hit&&hit.seed===seed?crashSeconds:Infinity;
       const sway=age>=0 && age<1.05?(Math.sin(age*24)*Math.exp(-age*3.25)*.25+.11*Math.exp(-age*7)):0;
       if(ground){
@@ -1111,7 +1200,10 @@ const Scene = (() => {
         g.save();g.globalAlpha=(mature?.65:.53)*(1-night*.72);
         g.drawImage(treeCast,Math.round(x)-ox,Math.round(y)-oy);g.restore();continue;
       }
-      const project=(rise,dx=0,dy=0)=>{const k=lensHeight/(lensHeight-rise);return [cx+(x+dx-cx)*k,cy+(y+dy-cy)*k];};
+      const project=(rise,dx=0,dy=0)=>{
+        const k=lensHeight/(lensHeight-rise),scroll=rise?(trees.scroll||0):0;
+        return [cx+(x+dx-cx)*k,cy+(y+dy+scroll-cy)*k];
+      };
       const [baseX,baseY]=project(0);
       g.save();g.translate(baseX,baseY);if(sway)g.rotate(sway);
       const [forkX,forkY]=project(fork,lean*.4);
@@ -1123,13 +1215,13 @@ const Scene = (() => {
       trace(g,-1,0,fx-1,fy*.74,'#958161');
       ink(g,-1,0,3,1,'#504f3e');
       for(const side of [-1,1]){
-        const [ax,ay]=project(z*.72,lean+side*4,-side*2),[tx,ty]=project(z,lean+side*6,-side*3);
-        trace(g,fx,fy,ax-baseX,ay-baseY,side<0?'#776a50':'#4b4a3c');
+        const [ax,ay]=project(z*.67,lean+side*(mature?8:5),-side*2),[tx,ty]=project(z,lean+side*6,-side*3);
+        if(mature)trace(g,fx+1,fy,ax-baseX+1,ay-baseY,'#454839');
+        trace(g,fx,fy,ax-baseX,ay-baseY,side<0?'#806f55':'#595140');
         trace(g,ax-baseX,ay-baseY,tx-baseX,ty-baseY,'#665f4e');
       }
-      const [px,py]=project(z,lean),k=lensHeight/(lensHeight-z);
-      const sw=Math.round(w*k),sh=Math.round(h*k);
-      g.drawImage(leaves,Math.round(px-baseX-sw/2),Math.round(py-baseY-sh/2),sw,sh);
+      const [px,py]=project(z,lean);
+      g.drawImage(leaves,Math.round(px-baseX-w/2),Math.round(py-baseY-h/2));
       g.restore();
     }
   }
@@ -1876,6 +1968,23 @@ const Scene = (() => {
         const groove=Math.round((8+2*Math.sin(y*.048)+3*Math.sin(y*.014))*(1-approach));
         if(!groove)continue;
         const stain=hash(y>>1,side+9),roadside=mix('#55655e','#43534c',woods);
+          // A mown shoulder falls away into taller grass. Follow the verge
+          // through bends and let the cut end at pullouts, water and railings.
+          if(woods<.18 && setting<.65){
+            const reach=side<0?48:Math.min(48,c.bankX(y,right)-verge-6);
+            const lip=groove+2,roll=Math.sin(y/57+side*2)+.6*Math.sin(y/21);
+            const span=Math.min(reach-lip,Math.round(16+roll*5.5+(stain>>>7)%3));
+            const amount=(1-approach)*(1-woods/.18)*(1-setting/.65);
+            if(span>1 && amount>0){
+              const turf=(d,w,col)=>ink(g,verge+side*(lip+d)-(side<0?w:0),py,w,1,col);
+              g.globalAlpha=.32*amount;
+              turf(0,span,'#808666');
+              const edge=span-1-Math.round((2+Math.sin(y/9))*span*.17);
+              turf(edge,span-edge,'#707f5a');
+              if(stain%3===0)turf(edge,Math.min(span-edge,1+(stain>>>9)%4),'#959969');
+              g.globalAlpha=1;
+            }
+          }
         ink(g,verge+(side<0?-groove:0),py,groove,1,mix('#627065','#4f6255',woods));
         ink(g,verge+side*(groove-1),py,1+stain%2,1,roadside);
         if(stain%6===1)ink(g,verge+side*(groove+2),py,2+stain%3,1,mix('#7c856e','#768a69',woods));
@@ -1975,12 +2084,12 @@ const Scene = (() => {
         ink(g,fence,py,1,1,'#69746b');if(y%33<2) ink(g,fence-1,py,3,1,'#8a9182');
       }
     }
-    if(beyond>.45 && setting>.98) {
+    if(c.deckAt(y,setting)) {
       // On the causeway, short expansion joints cross the deck in staggered pairs.
-      if(y%173===0||y%173===2) {
-        const nearEdge=y%173===0?0:1;
-        const road=roads[nearEdge];
-        ink(g,road.left+3,py,road.right-road.left-6,1,nearEdge?'#536265':'#535f64');
+      for(let i=0;i<2;i++){
+        if(c.jointLine(y,i)===c.jointLine(y-1,i))continue;
+        const road=roads[i];
+        ink(g,road.left+3,py,road.right-road.left-6,1,i?'#536265':'#535f64');
       }
       if(c.riverWall(y)) {
         const wall=right+eastWidth-2;
@@ -2309,8 +2418,19 @@ const Scene = (() => {
     ink(g,-327,sy(5750),16,4,'#777c72');ink(g,-326,sy(5749),14,2,'#b2b09c');
   }
 
-  // Patches of wiregrass and low coastal scrub. Anchor each patch in a
-  // world grid so the individual blades line up across cached tiles.
+  // Fan of wiregrass, seed heads, and two low spreading plants. The leaves
+  // share the light direction of the trees and grow from a common root.
+  const vergePlants=[
+    ['..h...l..','..l.sm..l','s..lm..m.','.mlmm.m..','..smms...','...sss...'],
+    ['.....h..','..h..l..','..l.m..h','l.m.m.l.','.mmsmm..','..sss...'],
+    ['....ll....','..lmml..l.','.lmmmsllm.','mmssmmms..','..sssss...'],
+    ['...l...','..lm.ll','lmmsmm.','.ssms..']
+  ];
+  const vergeHues=[
+    {h:'#b7ae79',l:'#989e68',m:'#737f51',s:'#4d634c'},
+    {h:'#9da36a',l:'#83955e',m:'#627b50',s:'#425f4b'},
+    {h:'#a49e6f',l:'#8e965e',m:'#697a52',s:'#50654a'}
+  ];
   function vergeGrass(g,c,t){
     if(t.far<c.forkEnd)return;
     for(let row=Math.floor((t.near-34)/54);row<=Math.ceil((t.far+34)/54);row++){
@@ -2322,22 +2442,40 @@ const Scene = (() => {
         const open=y>c.freewayEnd+640 && (x<roads[0].left-79 ||
           x>last.right+83 && x<c.bankX(y,last.right)-51 && c.landscape(y,0)<.01);
         if(!inner && !open)continue;
-        const sun=(k&128)!==0,py=t.far-y;
+          const py=t.far-y,dry=(k>>>5)%5===0;
         g.save();
-        const r=12+(k>>>9)%20;
-        const lean=((k>>>11)%17-8)*.08;
-        const height=7+((k>>>18)%19);
-        for(let i=0;i<26+(k>>>14)%38;i++){
-          const v=hash(k,i+398),lateral=v%r-r*.5;
-          const u=x+lateral+Math.sin(i%4+col)*4,dy=py+((v>>>11)%height-height*.5)+lean*lateral;
-          g.globalAlpha=.16+(i%7)*.035;
-          ink(g,u,dy,2+(v>>>13)%6,1,sun?'#99a060':'#405d4c');
-          if(i%11===1){
-            g.globalAlpha=.68;
-            ink(g,u-1,dy+1,6,1,'#475e51');
-            ink(g,u,dy-1,1,2,'#52634a');ink(g,u+2,dy-2,1,3,'#52634a');
-            ink(g,u-1,dy-2,1,1,sun?'#b9ac70':'#89915f');
-            ink(g,u+3,dy-3,1,2,sun?'#a9a56c':'#778d60');
+          const reach=10+(k>>>15)%13,depth=3+(k>>>6)%9;
+          const lean=((k>>>19)%11-5)*.17;
+          const hue=vergeHues[dry?0:1+(k>>>9)%2];
+          // Three offset, tapering patches of shorter growth feather into
+          // the ground. Draw in world coordinates across tile boundaries.
+          for(let i=0;i<3;i++){
+            const v=hash(k,43+i),offset=i?(i===1?-1:1)*reach*.5:0;
+            const r=i?reach*.54:reach*.79,h=i?Math.ceil(depth*.64):depth;
+            const cy=py+offset*lean+(i?(v>>>3)%7-3:0);
+            for(let j=-h+1;j<h;j++){
+              const w=r*Math.sqrt(1-(j/h)**2),edge=hash(v,j>>1);
+              const x0=x+offset-w+edge%4-1,dy=cy+j;
+              g.globalAlpha=i?.11:.16;
+              ink(g,x0,dy,w*2-(edge>>>6)%3,1,dry?'#bba168':'#436448');
+              if(edge%3===2 && !(j%2)){
+                g.globalAlpha=.29;
+                ink(g,x0-1,dy,2+(edge>>>14)%5,1,hue.l);
+              }
+            }
+          }
+          const count=(k>>>8)%5;
+          for(let i=0;i<count;i++){
+            const v=hash(k,i+398),offset=i?((v%25)-12)*reach/17:0;
+            const px=Math.round(x+offset),base=Math.round(py+offset*lean+(v>>>8)%7-3);
+            const sprite=vergePlants[(v>>>15)%4],flip=(v&8)?1:-1;
+            g.globalAlpha=.34;
+            ink(g,px-2,base+1,7,1,'#394f44');ink(g,px,base+2,4,1,'#394f44');
+            g.globalAlpha=.83;
+            for(let j=0;j<sprite.length;j++){
+              const line=sprite[j];
+              for(let p=0;p<line.length;p++)if(line[p]!=='.')
+                ink(g,px+flip*(p-(line.length>>1)),base+1-sprite.length+j,1,1,hue[line[p]]);
           }
         }
         g.restore();
@@ -5543,7 +5681,7 @@ const Scene = (() => {
     const trees=vergeTrees(c,left,far,width,height);
     const treeHit=impact?.wall?.tree?impact.wall:c.runoffTree;
     if(typeof Palms!=='undefined')Palms.draw(g,c,left,far,width,height,c.elapsed+crashSeconds,night,sunset,treeHit,crashSeconds-(treeHit?.delay??0),trees.palms);
-    drawTrees(g,trees,true,night,sunset);
+    drawTrees(g,trees,true,night,sunset,treeHit,crashSeconds-(treeHit?.delay??0));
     if(sunset>0 || night>0){
       g.save();
       // Keep the air color subtle; street lamps and lit windows carry the
