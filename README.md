@@ -6,6 +6,8 @@ An endless pixel-art driving game from Spotless057.
 
 [Send playtest feedback](https://github.com/Spotless-ai/one-bad-wheel/issues).
 
+[Sound effect credits and licenses](SOUNDS.md)
+
 ## Controls
 
 On your first run, the title opens a short steering guide. Tap either half of the screen or press a steering key to start moving. Open **? → Steering controls** to see it again.

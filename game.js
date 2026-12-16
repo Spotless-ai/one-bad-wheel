@@ -102,7 +102,7 @@
     }
     if(Course.lastPileup && Course.lastPileup!==lastPileup) {
       lastPileup=Course.lastPileup;
-      WheelSound.pileup(lastPileup);
+      WheelSound.pileup(lastPileup,Course);
     }
   }
   function setSoundLabel() {

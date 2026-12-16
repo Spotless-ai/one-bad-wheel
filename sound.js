@@ -1,8 +1,7 @@
-// Procedural foley. Rolling rubber, a vibrating basket and passing tires use
-// filtered noise and decaying metal resonances rather than pitched game cues.
+// Location recordings follow the moving cart, passing traffic and impact physics.
 const WheelSound = (() => {
   const setting = 'one-bad-wheel.audio.v1';
-  const effectsLevel = .18;
+  const effectsLevel = .69;
   const theme=document.getElementById('theme');
   let rolling=false;
   function playTheme() {
@@ -12,70 +11,90 @@ const WheelSound = (() => {
   theme.addEventListener('seeked',playTheme);
   let enabled = true;
   try { enabled = localStorage.getItem(setting) !== 'off'; } catch { /* Use the default. */ }
-  let ctx, master, tire, air, traffic, engine, engineLevel, pan, siren, sirenLevel, backupSiren, backupLevel;
-  let nextMix = 0, nextSeam = 0;
-  let catches = [], strikes = {};
-  let rotor, passSound, lastTakeover, caster, casterLevel, sirenPan, backupPan;
-  let byway,bywayPan,propeller,propLevel;
-  let hand, lastContact, wind;
-  let landing;
+  let ctx,master,reflections,hand,wind,lastContact,lastTakeover,landing;
+  let nextMix=0,nextJoint=0,nextPileup=0,nextBike=0,lastPass=-1,lastMetal=0;
+  let samples={},loops={},passes=[],heard=new WeakSet();
+  const effects=new Set();
+  const clamp=x=>Math.max(0,Math.min(1,x));
+  const range=(a,b)=>a+Math.random()*(b-a);
+  const stereoX=(dx,span=68)=>Math.tanh(dx/span)*.78;
+  const smallDent=()=>Math.random()<.5?'dent1':'dent2';
+  function metal(){
+    lastMetal=(lastMetal+1+Math.floor(Math.random()*3))%4;
+    return 'metal'+(lastMetal+1);
+  }
 
+  // Short mono takes are embedded as little-endian PCM. They work on file://
+  // and the original sample rate is independent of the phone's output rate.
+  function readSamples(){
+    samples={};
+    for(const [name,[rate,payload]] of Object.entries(RoadRecordings)){
+      const bytes=atob(payload),count=bytes.length/2;
+      const buffer=ctx.createBuffer(1,count,rate),out=buffer.getChannelData(0);
+      for(let i=0;i<count;i++){
+        const word=bytes.charCodeAt(2*i)|(bytes.charCodeAt(2*i+1)<<8);
+        out[i]=(word<<16>>16)/32768;
+      }
+      samples[name]=buffer;
+    }
+  }
+  function voice(name,pan=0){
+    const src=ctx.createBufferSource(),gain=ctx.createGain();
+    const stereo=ctx.createStereoPanner?.();
+    src.buffer=typeof name==='string'?samples[name]:name;
+    src.connect(gain);
+    if(stereo){
+      stereo.pan.value=pan;
+      gain.connect(stereo).connect(master);
+    }else gain.connect(master);
+    return {src,gain:gain.gain,pan:stereo?.pan,dispose(){
+      src.disconnect();gain.disconnect();stereo?.disconnect();
+    }};
+  }
+  function play(name,level,rate=1,pan=0,delay=0,skip=0){
+    const v=voice(name,pan),start=ctx.currentTime+delay;
+    v.src.playbackRate.value=rate;
+    if(skip>0){
+      v.gain.setValueAtTime(0,start);
+      v.gain.setTargetAtTime(level,start,.015);
+    }else v.gain.value=level;
+    effects.add(v);
+    v.src.onended=()=>{effects.delete(v);v.dispose();};
+    v.src.start(start,skip);
+    return v;
+  }
+  function fade(v,now){
+    v.gain.cancelScheduledValues(now);
+    v.gain.setTargetAtTime(0,now,.008);
+    v.src.stop(now+.05);
+    effects.delete(v);
+  }
+  // Keep the rolling layers independent. Their recorded variations drift
+  // past each other, without a click or an audible beat at the loop point.
+  function bed(name,level,rate,pan=0,smooth=.083){
+    let v=loops[name];
+    const now=ctx.currentTime;
+    if(!v){
+      if(level<.001)return;
+      v=loops[name]=voice(name,pan);
+      v.gain.value=0;
+      v.src.loop=true;v.src.playbackRate.value=rate;
+      v.src.start(now,['wail','yelp','aircraft'].includes(name)?0:Math.random()*v.src.buffer.duration);
+    }
+    v.gain.setTargetAtTime(level,now,smooth);
+    v.src.playbackRate.setTargetAtTime(rate,now,.13);
+    v.pan?.setTargetAtTime(pan,now,.085);
+    if(level>.001)v.last=now;
+    else if(now-v.last>1.15){
+      v.src.onended=v.dispose;
+      fade(v,now);delete loops[name];
+    }
+  }
   function clip(seconds, sample) {
     const buffer = ctx.createBuffer(1,Math.ceil(seconds*ctx.sampleRate),ctx.sampleRate);
     const data = buffer.getChannelData(0);
     for (let i=0;i<data.length;i++) data[i] = sample(i/ctx.sampleRate);
     return buffer;
-  }
-  function noiseVoice(noise,type,freq,q,dest) {
-    const src=ctx.createBufferSource(), filter=ctx.createBiquadFilter(), gain=ctx.createGain();
-    src.buffer=noise; src.loop=true;
-    filter.type=type; filter.frequency.value=freq; filter.Q.value=q;
-    gain.gain.value=0;
-    src.connect(filter).connect(gain).connect(dest);
-    src.start(0,Math.random()*noise.duration);
-    return {level:gain.gain,frequency:filter.frequency};
-  }
-  function stereo(dest) {
-    const node=ctx.createStereoPanner?ctx.createStereoPanner():ctx.createGain();
-    node.connect(dest);
-    return node;
-  }
-  function makeCaster() {
-    // Four uneven rotations in one loop. The dry rub is strongest when the
-    // caster trails across the direction of travel during a left correction.
-    const duration=.83;
-    let grain=0;
-    const buffer=clip(duration,t=>{
-      grain+=.23*(Math.random()*2-1-grain);
-      const phase=t/duration*4, lap=Math.floor(phase), u=phase-lap;
-      const rub=Math.sin(Math.PI*u)**4;
-      const knock=Math.max(0,u-.69)*duration/4;
-      return grain*rub*(lap%3===0?.85:.55)
-        + Math.sin(knock*2*Math.PI*217)*Math.exp(-knock*145)*.15;
-    });
-    caster=ctx.createBufferSource();caster.buffer=buffer;caster.loop=true;
-    casterLevel=ctx.createGain();casterLevel.gain.value=0;
-    caster.connect(casterLevel).connect(master);caster.start();
-  }
-  function makeStrike(kind) {
-    let smooth=0, previous=0;
-    const car=kind==='car';
-    return clip(car?.93:.65,t => {
-      const white=Math.random()*2-1;
-      smooth += .15*(white-smooth);
-      const bright=white-previous; previous=white;
-      const attack=Math.min(1,t/.003), knock=Math.exp(-t*(car?18:26));
-      const thud=Math.sin(2*Math.PI*(46*t+.52*(1-Math.exp(-18*t))))*.56*knock;
-      const crunch=smooth*(car?2.2:1.35)*Math.exp(-t*17);
-      const basket=(Math.sin(t*2*Math.PI*319)*.105+Math.sin(t*2*Math.PI*837)*.046)*Math.exp(-t*10);
-      // Two quieter, later transients mark loose parts striking the road.
-      let loose=0;
-      for(const at of [.115,.276,.412]) if(t>at) {
-        const d=t-at;
-        loose+=(bright*.13+Math.sin(d*2*Math.PI*(car?1439:514))*.12)*Math.exp(-d*48)*(1-at);
-      }
-      return Math.tanh((thud+crunch+basket+loose)*1.15)*attack;
-    });
   }
   // Filter one turbulent source into pressure, road texture and fine grit.
   // Cutoffs are in Hz so the balance survives a phone's sample rate.
@@ -112,150 +131,51 @@ const WheelSound = (() => {
         return load+crack+scatter;
       });
     }
-    const drag=roadSound(.24,(t,bass,road,grit)=>{
-      const u=t/.24;
-      const pressure=Math.sin(Math.PI*u)**.86;
-      const catchEdge=.54+.34*Math.cos(2*Math.PI*(36*t-61*t*t))+.12*Math.cos(362*t);
-      return pressure*catchEdge*(3.1*bass+1.7*road+.51*grit);
-    });
-    // A caught basket folds in two stages, with a last kick of grit.
-    const crush=roadSound(.54,(t,bass,road,grit)=>{
-      let value=0;
-      for(const at of [0,.058,.161,.284]){
-        const d=t-at;
-        if(d>=0)value+=(2.5*bass+1.8*road+1.34*grit)*Math.min(1,d/.002)*Math.exp(-33*d-at*4);
-      }
-      const wire=Math.max(0,t-.09);
-      return value+.24*Math.exp(-18*wire)*(Math.sin(wire*2*Math.PI*351)+.37*Math.sin(wire*2*Math.PI*844));
-    });
-    return {rush,press:hit(false),tap:hit(true),drag,crush};
+    return {rush,press:hit(false),tap:hit(true)};
   }
-  function init() {
-    master=ctx.createGain(); master.gain.value=effectsLevel;
+  function streetReflections(compressor){
+    // Two short, muffled reflections from opposite sides of the street.
+    // Feed them forward once. The music and direct sound stay separate.
+    const send=ctx.createGain(),wall=ctx.createBiquadFilter();
+    send.gain.value=0;
+    wall.type='lowpass';wall.frequency.value=2900;wall.Q.value=.32;
+    master.connect(send).connect(wall);
+    for(const side of [-1,1]){
+      const bounce=ctx.createDelay(.1);
+      bounce.delayTime.value=side<0?.034:.057;
+      wall.connect(bounce);
+      if(ctx.createStereoPanner){
+        const pan=ctx.createStereoPanner();pan.pan.value=side*.68;
+        bounce.connect(pan).connect(compressor);
+      }else bounce.connect(compressor);
+    }
+    return send.gain;
+  }
+  function init(){
+    readSamples();
+    master=ctx.createGain();master.gain.value=effectsLevel;
     const compressor=ctx.createDynamicsCompressor();
-    compressor.threshold.value=-15; compressor.ratio.value=2.6;
+    compressor.threshold.value=-13;compressor.knee.value=9;
+    compressor.attack.value=.003;compressor.release.value=.17;compressor.ratio.value=4;
     master.connect(compressor).connect(ctx.destination);
-    const noise=clip(2.5,() => Math.random()*2-1);
-    tire=noiseVoice(noise,'lowpass',430,.58,master);
-    air=noiseVoice(noise,'bandpass',1200,.39,master);
-    const blades=ctx.createGain(),beat=ctx.createOscillator(),depth=ctx.createGain();
-    blades.gain.value=.58;blades.connect(master);beat.frequency.value=13;depth.gain.value=.40;
-    beat.connect(depth).connect(blades.gain);beat.start();
-    rotor=noiseVoice(noise,'lowpass',420,1.1,blades);
-    bywayPan=stereo(master);
-    byway=noiseVoice(noise,'lowpass',320,1.2,bywayPan);
-    propeller=ctx.createOscillator();
-    propeller.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(7),new Float32Array([0,.53,.28,.37,.24,.13,.07])));
-    propLevel=ctx.createGain();propLevel.gain.value=0;
-    propeller.connect(propLevel).connect(bywayPan);propeller.start();
-    makeCaster();
-    pan=stereo(master);
-    traffic=noiseVoice(noise,'lowpass',850,.56,pan);
-    engine=ctx.createOscillator();
-    engine.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(6),new Float32Array([0,.65,.34,.16,.07,.03])));
-    engine.frequency.value=71;
-    engineLevel=ctx.createGain(); engineLevel.gain.value=0;
-    engine.connect(engineLevel).connect(pan); engine.start();
-    siren=ctx.createOscillator(); siren.type='triangle';sirenLevel=ctx.createGain();
-    sirenPan=stereo(master);backupPan=stereo(master);
-    sirenLevel.gain.value=0;siren.connect(sirenLevel).connect(sirenPan);siren.start();
-    backupSiren=ctx.createOscillator();backupSiren.type='sine';
-    backupLevel=ctx.createGain();backupLevel.gain.value=0;
-    backupSiren.connect(backupLevel).connect(backupPan);backupSiren.start();
-    catches=Array.from({length:4},(_,i) => clip(.14,t => {
-      const attack=Math.min(1,t/.003),hub=Math.sin(t*2*Math.PI*(155+8*i))*Math.exp(-t*78);
-      const wire=Math.max(0,t-.021-i*.002);
-      return attack*.48*hub+Math.sin(wire*2*Math.PI*(405+23*i))*Math.exp(-wire*60)*.18;
-    }));
-    // A short rush of air, followed by two wire-basket taps as the vehicle clears.
-    let wash=0;
-    passSound=clip(.31,t=>{
-      wash+=.24*(Math.random()*2-1-wash);
-      const gust=Math.sin(Math.PI*Math.min(1,t/.24))**2;
-      const strike=Math.max(0,t-.105), echo=Math.max(0,t-.153);
-      return wash*gust*.7 + Math.sin(2*Math.PI*768*strike)*Math.exp(-strike*48)*.21
-        + Math.sin(2*Math.PI*1152*echo)*Math.exp(-echo*64)*.12;
-    });
+    reflections=streetReflections(compressor);
     hand=makeHand();
-    strikes={car:makeStrike('car'),curb:makeStrike('curb')};
-    // A frame corner catches first. The caster and the lighter wire basket
-    // ring at different rates as the load comes off the wheel.
-    strikes.corner=roadSound(.21,(t,bass,road,grit)=>{
-      const a=2*Math.PI*t;
-      const knock=(2*bass+1.3*road+.78*grit+.48*Math.sin(143*a))*Math.exp(-57*t);
-      const wire=(.24*Math.sin(319*a)+.13*Math.sin(837*a)+.08*Math.sin(1351*a))*Math.exp(-21*t);
-      const u=Math.max(0,t-.018);
-      return knock+wire+.15*Math.sin(2*Math.PI*493*u)*Math.exp(-43*u);
-    });
-    strikes.skid=roadSound(.14,(t,bass,road,grit)=>{
-      const pulse=.7+.3*Math.cos(2*Math.PI*(49*t-82*t*t));
-      return Math.sin(Math.PI*t/.14)*pulse*(.54*bass+1.12*road+.84*grit);
-    });
-    strikes.splash=roadSound(.46,(t,bass,road,grit)=>{
-      const crest=Math.min(1,t/.024)*Math.exp(-6*t);
-      return crest*(3*bass+1.3*road+grit*(.9+Math.sin(t*81)*.23));
-    });
-    strikes.crate=roadSound(.21,(t,bass,road,grit)=>{
-      const clack=u=>u<0?0:Math.exp(-50*u)*(1.6*road+3*bass+.23*Math.sin(1090*u));
-      return clack(t)+.58*clack(t-.041)+.29*clack(t-.106);
-    });
-    // A shallow panel tap and the basket rattling once against its frame.
-    strikes.tap=clip(.34,t=>{
-      const hit=Math.sin(2*Math.PI*126*t)*Math.exp(-t*43);
-      const rattle=Math.max(0,t-.026);
-      const wire=Math.sin(2*Math.PI*319*rattle)+.43*Math.sin(2*Math.PI*837*rattle);
-      return .56*hit+.18*wire*Math.exp(-rattle*22);
-    });
-    let rustle=0;
-    strikes.grass=clip(.84,t=>{
-      rustle+=.16*(Math.random()*2-1-rustle);
-      const speed=(1-t/.84)**2;
-      return rustle*speed*Math.min(1,t/.038)*(.56+.44*Math.sin(76*t-35*t*t)**2);
-    });
-    let spokeNoise=0;
-    strikes.bike=clip(.61,t=>{
-      spokeNoise+=.29*(Math.random()*2-1-spokeNoise);
-      let value=0;
-      for(const at of [0,.26,.45]){
-        const d=t-at;if(d<0) continue;
-        const ring=Math.sin(d*2*Math.PI*487)+.36*Math.sin(d*2*Math.PI*918);
-        value+=(at===0?.64:at===.26?.85:.33)*Math.min(1,d/.002)*
-          (spokeNoise*Math.exp(-d*65)+.28*ring*Math.exp(-d*34));
-      }
-      return value;
-    });
-    let grit=0,previousGrit=0;
-    strikes.scrape=clip(.38,t=>{
-      previousGrit=grit;grit+=.18*(Math.random()*2-1-grit);
-      const pressure=Math.sin(Math.PI*t/.38)**1.7;
-      const chatter=.6+.4*Math.cos(2*Math.PI*(31*t-20*t*t));
-      return pressure*chatter*(grit*.82+(grit-previousGrit)*.9);
-    });
-  }
-  function play(buffer,volume,rate=1,tail=null) {
-    const src=ctx.createBufferSource(), level=ctx.createGain();
-    src.buffer=buffer; src.playbackRate.value=rate; level.gain.value=volume;
-    src.connect(level).connect(master);
-    if(tail)tail.add(level.gain);
-    src.onended=() => {src.disconnect();level.disconnect();tail?.delete(level.gain);};
-    src.start();
   }
   function stopWind(){
-    if(!wind)return;
-    const now=ctx.currentTime;
-    wind.gain.setTargetAtTime(0,now,.005);
-    wind.source.stop(now+.024);
-    wind=null;
+    if(wind){fade(wind.voice,ctx.currentTime);wind=null;}
   }
   function handContact(attack){
     if(!attack || attack===lastContact)return;
-    stopWind();
-    lastContact=attack;
+    stopWind();lastContact=attack;
     const tap=attack.style==='tap',power=attack.power??1;
-    play(tap?hand.tap:hand.press,(tap?1.02:1.36)*power,1+(1-power)*.26);
-    if(attack.style==='hook' && !attack.blocked)play(hand.drag,.85*power);
+    play(tap?hand.tap:hand.press,(tap?.55:.73)*power,1+(1-power)*.26);
+    play(tap?'dent1':'slam2',power*.52,tap?.91:.71);
+    play('grass',.24*power,1.54,.16,.026);
+    if(attack.style==='hook' && !attack.blocked)play('scuff',.47*power,1.24);
   }
   function handMotion(creature){
+    if(creature && lastTakeover!==creature)play(hand.rush,.33,.46);
+    lastTakeover=creature||null;
     const a=creature?.attack;
     if(!a){lastContact=null;stopWind();return;}
     if(lastContact===a)return;
@@ -264,14 +184,12 @@ const WheelSound = (() => {
     const duration=a.style==='tap'?.14:.31;
     if(left>duration || wind?.attack===a || left<.025)return;
     stopWind();
-    const source=ctx.createBufferSource(),level=ctx.createGain();
-    source.buffer=hand.rush;source.playbackRate.value=hand.rush.duration/duration;
-    level.gain.value=0;level.gain.setTargetAtTime(.50*(a.power??1),ctx.currentTime,.006);
-    source.connect(level).connect(master);
-    source.onended=()=>{source.disconnect();level.disconnect();if(wind?.source===source)wind=null;};
-    // Resume in the middle of a wind-up without moving the contact beat.
-    source.start(0,hand.rush.duration*(1-left/duration));
-    wind={attack:a,source,gain:level.gain};
+    const rush=play(hand.rush,.43*(a.power??1),hand.rush.duration/duration,0,0,hand.rush.duration*(1-left/duration));
+    wind={attack:a,voice:rush};
+    rush.src.onended=()=>{
+      effects.delete(rush);rush.dispose();
+      if(wind?.voice===rush)wind=null;
+    };
   }
   function sessionType(type) {
     try {
@@ -286,231 +204,246 @@ const WheelSound = (() => {
     if(!Engine) return;
     try {
       if(!ctx)ctx=new Engine();
-      // Request playback inside the gesture, before synthesizing any buffers.
+      // Resume inside the gesture, before unpacking the samples.
       if(ctx.state!=='running') ctx.resume().catch(() => {});
       if(!master)init();
     } catch {
       if(ctx)ctx.close().catch(()=>{});
-      ctx=null;master=null;engineLevel=null;playTheme();
+      ctx=null;master=null;loops={};playTheme();
     }
   }
-  function start() {
-    // Let quick retries pick up the song where the last run left off.
-    stopLanding();
-    rolling=true;
-    nextSeam=0; nextMix=0;
+  function silence(){
+    if(!master)return;
+    const now=ctx.currentTime;
+    landing=null;stopWind();
+    reflections.setTargetAtTime(0,now,.02);
+    for(const v of effects)fade(v,now);
+    passes=[];
+    for(const v of Object.values(loops)){
+      v.src.onended=v.dispose;
+      fade(v,now);
+    }
+    loops={};nextMix=0;
+  }
+  function start(fresh=true){
+    if(fresh){
+      silence();heard=new WeakSet();lastContact=lastTakeover=null;
+      nextJoint=nextBike=nextPileup=0;
+    }
+    rolling=true;nextMix=0;
     unlock();
-    if(enabled && master)master.gain.setTargetAtTime(effectsLevel,ctx.currentTime,.025);
+    if(master)master.gain.setTargetAtTime(enabled?effectsLevel:0,ctx.currentTime,.024);
   }
-  function silence() {
-    if(!ctx || !engineLevel) return;
-    stopLanding();
-    stopWind();
-    for(const param of [byway.level,propLevel.gain,tire.level,air.level,rotor.level,casterLevel.gain,traffic.level,engineLevel.gain,sirenLevel.gain,backupLevel.gain])
-      param.setTargetAtTime(0,ctx.currentTime,.026);
-    nextMix=0;
-  }
-  function toggle() {
+  function toggle(){
     enabled=!enabled;
-    if(enabled) {unlock();if(master)master.gain.setTargetAtTime(effectsLevel,ctx.currentTime,.025);}
-    else { pause(); if(ctx) master.gain.setTargetAtTime(0,ctx.currentTime,.015); }
-    try {localStorage.setItem(setting,enabled?'on':'off');} catch { /* Session setting. */ }
+    if(enabled)unlock();
+    else pause();
+    if(master)master.gain.setTargetAtTime(enabled?effectsLevel:0,ctx.currentTime,.012);
+    try{localStorage.setItem(setting,enabled?'on':'off');}catch{ /* Session-only sound setting. */ }
   }
-  function pause() {
-    rolling=false;
-    theme.pause();
-    silence();
-    sessionType('auto');
+  function pause(){
+    rolling=false;theme.pause();silence();sessionType('auto');
   }
-  function move(c) {
-    if(!enabled || !ctx || ctx.state!=='running')return;
-    // Track each contact on the render frame, ahead of the slower road mix.
+  function wheels(c){
+    const speed=clamp((c.forwardSpeed-94)/158),corner=clamp(Math.abs(c.velocity)/122);
+    const load=clamp((12-c.velocity)/113),lot=c.phase==='lot',wet=c.weather?.wet||0;
+    const rough=lot?1:.71,rate=.83+speed*.39;
+    bed('rubber',.21+speed*.15,rate,0);
+    bed('basket',rough*(.21+.115*corner),rate*.98,-.12);
+    bed('caster',rough*(.12+.22*load),rate+.06*load,.27,.05);
+    bed('wires',rough*(.034+.092*corner),rate*.79,.06);
+    bed('wash',.28*wet+.15*(c.weather?.rain||0)+.001*Math.abs(c.incident?.wind||0),.78+.26*speed);
+    if(c.distance>=nextJoint){
+      if(nextJoint){
+        const hit='joint'+(1+Math.floor(Math.random()*3));
+        play(hit,(.074+load*.092+corner*.025)*rough,range(.76,1.02),.21);
+      }
+      nextJoint=c.distance+range(67,172)*(lot?.67:1.27);
+    }
+  }
+  function surroundings(c){
+    const city=clamp(Math.min(c.distance-c.cityStart,c.desertStart-c.distance)/950);
+    const bridge=c.interchanges?.find(j=>Math.abs(c.distance-j.bridge)<205);
+    const covered=bridge?clamp((205-Math.abs(c.distance-bridge.bridge))/95):0;
+    reflections.setTargetAtTime(.09*(city||0)+.17*covered,ctx.currentTime,.093);
+    const f=c.flyby,r=c.railSound,a=c.air;
+    const rotor=a?clamp(1-Math.hypot(a.x-c.x,a.lead)/420):0;
+    bed('rotor',.234*rotor,.97,a?stereoX(a.x-c.x,154):0,.21);
+    const fly=f?f.opacity/(1+(f.dx/118)**2):0;
+    bed('aircraft',.47*fly,f?1-.105*Math.tanh(f.t*3):1,f?stereoX(f.dx,102):0,.075);
+    const axles=r?.85+.15*Math.cos(r.axles*Math.PI*2)**2:0;
+    bed('rail',.42*(r?.level||0)*axles,.91,r?stereoX(r.dx,126):0,.085);
+
+    let driver=null,best=475;
+    for(const v of [c.patrol,c.backup,c.ambulance,...c.feds]){
+      if(!v||v.wreck||!(v.lights||v.medic))continue;
+      const d=Math.hypot(v.x-c.x,v.y-c.distance);
+      if(d<best){driver=v;best=d;}
+    }
+    const pan=driver?stereoX(driver.x-c.x,109):0;
+    const urgent=driver && (driver.medic||['intercept','brake','flank','pit'].includes(driver.phase));
+    const weight=(1-best/475)**1.35;
+    // One closest unit carries the siren. Cut between its actual long
+    // wail and short yelp, with distance and direction following the car.
+    bed('wail',weight*(urgent?.012:.248),.96,pan,.17);
+    bed('yelp',weight*(urgent?.233:0),driver?.medic?1.06:.966,pan,.115);
+  }
+  function passingTraffic(c){
+    const now=ctx.currentTime;
+    function level(p){
+      const dx=p.car.x-c.x,dy=p.car.y-c.distance;
+      const side=p.across?dy:dx;
+      return p.strength/(1+(side/67)**2);
+    }
+    for(let i=passes.length-1;i>=0;i--){
+      const p=passes[i];
+      if(p.end<=now){passes.splice(i,1);continue;}
+      if(p.car.wreck){
+        fade(p.voice,now);passes.splice(i,1);continue;
+      }
+      p.voice.gain.setTargetAtTime(level(p),now,.052);
+      p.voice.pan?.setTargetAtTime(stereoX(p.car.x-c.x,48),now,.047);
+    }
+    // Match the natural pitch change in each take to the moment the car
+    // passes the cart. A car can sound once, even if it changes lanes.
+    function listen(car,across=false){
+      if(car.wreck || car.disabled || car.brake && car.vy===0 || heard.has(car))return;
+      const dx=car.x-c.x,dy=car.y-c.distance;
+      const relative=across?-(car.vx||0):c.forwardSpeed-(car.vy??car.speed??0);
+      if(Math.abs(relative)<35)return;
+      const eta=(across?dx:dy)/relative;
+      if(eta<-.05 || eta>1.37)return;
+      const gap=across?dy-c.forwardSpeed*eta:dx+(car.vx||0)*eta;
+      if(Math.abs(gap)>140)return;
+      const bike=car.club==='bike',sport=car.club==='coupe';
+      const speed=clamp(Math.abs(relative)/245);
+      const peak=bike?1.08:.78;
+      const rate=bike?.94:.83+.22*speed;
+      if(eta>peak/rate)return;
+      if(passes.filter(p=>now<p.peak+.21).length>=3)return;
+      heard.add(car);
+      const take=lastPass=(lastPass+1+Math.floor(Math.random()*2))%3;
+      const name=bike?'bike':sport?'coupe':car.vy>0 && Math.random()<.27?'rev':'pass'+(take+1);
+      const pitch=rate*range(.966,1.034);
+      const skip=Math.max(0,peak-Math.max(0,eta)*pitch);
+      const p={car,across,peak:now+eta,end:now+(samples[name].duration-skip)/pitch,
+        strength:(bike?.62:sport?.68:.22+.28*speed)*(passes.length>1?.77:1)};
+      p.voice=play(name,level(p),pitch,stereoX(dx,48),0,skip);
+      passes.push(p);
+    }
+    for(const v of c.traffic)listen(v);
+    for(const v of c.lotTraffic)if(v.moving)listen(v);
+    for(const v of c.crossings||[])listen(v,true);
+  }
+  function move(c){
+    if(!enabled || !rolling || ctx?.state!=='running')return;
     handMotion(c.creature);
     const hazard=c.incident;
     if(hazard?.splashed!=null && !hazard.heard){
       hazard.heard=true;
-      if(c.elapsed-hazard.splashed<.12)play(strikes.splash,.18,1.25);
+      if(c.elapsed-hazard.splashed<.12)play('splash',.29,1.4);
     }
     if(hazard?.load?.cracked && !hazard.sounded){
-      hazard.sounded=true;
-      play(strikes.crate,.21);
+      hazard.sounded=true;play('joint2',.33,.69);
     }
     if(hazard?.thud!=null && hazard.played!==hazard.thud){
       hazard.played=hazard.thud;
       if(c.elapsed-hazard.thud<.12){
-        if(hazard.kind==='water')play(strikes.splash,.34);
-        else if(hazard.kind==='tread')play(strikes.scrape,.105,1.54);
-        else if(hazard.kind==='spill')play(strikes.crate,.42,.81);
-        else if(hazard.kind==='float')play(strikes.scrape,.14,.68);
-        else play(strikes.tap,.22,.69);
+        if(hazard.kind==='water')play('splash',.53,1.2);
+        else if(hazard.kind==='spill')play('fold',.35,1.25);
+        else if(hazard.kind==='float')play('scuff',.16,.76);
+        else play(smallDent(),.295,range(.9,1.28));
       }
     }
     if(ctx.currentTime<nextMix)return;
-    const now=ctx.currentTime;
-    nextMix=now+.045;
-    if(c.creature && lastTakeover!==c.creature){
-      play(hand.rush,.66,.46);lastTakeover=c.creature;
-    }
-    if(!c.creature)lastTakeover=null;
-    const overhead=c.air?Math.max(0,1-Math.hypot(c.air.x-c.x,c.air.lead)/400):0;
-    rotor.level.setTargetAtTime(.56*overhead,now,.22);
-    const fly=c.flyby,rail=c.railSound;
-    const pass=fly?fly.opacity/(1+(fly.dx/118)**2):0;
-    // A two-bladed prop dips in pitch as the aircraft passes behind.
-    if(fly)propeller.frequency.setTargetAtTime(86-10*Math.tanh(fly.t*3),now,.07);
-    propLevel.gain.setTargetAtTime(pass*.105,now,.11);
-    const joints=rail?Math.pow(Math.cos(rail.axles*Math.PI*2),8):0;
-    const track=rail?rail.level*(.26+.23*joints):0;
-    byway.level.setTargetAtTime(track+.38*pass,now,.056);
-    byway.frequency.setTargetAtTime(rail?219+748*joints:630,now,.05);
-    if(bywayPan.pan)bywayPan.pan.setTargetAtTime(Math.tanh((fly?.dx??rail?.dx??0)/142)*.74,now,.12);
-    const nearestFed=(c.feds||[]).filter(v=>v.lights && !v.wreck).sort((a,b)=>Math.abs(a.y-c.distance)-Math.abs(b.y-c.distance))[0];
-    const p=nearestFed||(c.patrol?.lights?c.patrol:c.ambulance), audible=p?.lights||p?.medic;
-    const proximity=audible?Math.max(0,1-Math.hypot(p.x-c.x,p.y-c.distance)/430):0;
-    const blocking=p?.phase==='intercept' || p?.phase==='brake' || p?.phase==='flank' || p?.phase==='pit';
-    if(audible) {
-      const age=c.elapsed-(p.medic?p.encounterTime:p.trigger);
-      const sweep=blocking?Math.sin(age*7.6):Math.sin(age*2.7);
-      const pitch=p.medic?692+165*Math.sin(age*4.7)-76*Math.tanh(age*5):590+205*sweep;
-      siren.frequency.setTargetAtTime(pitch,now,.08);
-      if(sirenPan.pan) sirenPan.pan.setTargetAtTime(Math.tanh((p.x-c.x)/98)*.7,now,.12);
-    }
-    sirenLevel.gain.setTargetAtTime((blocking?.072:.044)*proximity,now,.12);
-    const b=c.backup?.lights?c.backup:null;
-    const distance=b?Math.hypot(b.x-c.x,b.y-c.distance):Infinity;
-    if(b) {
-      const rate=b.phase==='flank' || b.phase==='pit'?8.6:3.6;
-      backupSiren.frequency.setTargetAtTime(720+185*Math.sin((c.elapsed-b.trigger)*rate),now,.07);
-      if(backupPan.pan) backupPan.pan.setTargetAtTime(Math.tanh((b.x-c.x)/98)*.7,now,.12);
-    }
-    backupLevel.gain.setTargetAtTime(.048*Math.max(0,1-distance/550),now,.12);
-    const speed=c.forwardSpeed/150, load=Math.min(1,Math.max(0,20-c.velocity)/115);
-    const rough=c.phase==='lot'?1:.68;
-    caster.playbackRate.setTargetAtTime(.76*speed+.18*load,now,.07);
-    casterLevel.gain.setTargetAtTime((.11+.49*load)*rough,now,.045);
-    const spray=c.weather?.wet||0,rain=c.weather?.rain||0;
-    tire.level.setTargetAtTime((.14+.11*speed)*rough+.026*spray,now,.08);
-    tire.frequency.setTargetAtTime(270+speed*195+load*60+230*spray,now,.10);
-    air.level.setTargetAtTime(.011+speed**2*.023+(c.route==='river'?.014:0)+rain*.044+
-      Math.abs(hazard?.wind||0)*.00135,now,.18);
-    let presence=0, side=0, relative=0;
-    function hear(car) {
-      const dy=car.y-c.distance, dx=car.x-c.x;
-      const range=Math.hypot(dx*1.5,dy),intensity=Math.max(0,1-range/178);
-      if(intensity<=presence) return;
-      presence=intensity;side=Math.tanh(dx/44);
-      relative=(c.forwardSpeed-(car.vy??car.speed??0))*dy/Math.max(24,range);
-    }
-    for(const car of c.traffic) if(!car.wreck && !(car.brake && car.vy===0)) hear(car);
-    for(const car of c.lotTraffic) if(car.moving) hear(car);
-    traffic.level.setTargetAtTime(presence*presence*.65,now,.075);
-    traffic.frequency.setTargetAtTime(480+presence*760+relative*.75,now,.09);
-    engine.frequency.setTargetAtTime(86+relative*.12,now,.08);
-    engineLevel.gain.setTargetAtTime(.092*presence*presence,now,.11);
-    if(pan.pan) pan.pan.setTargetAtTime(side,now,.08);
-    if(c.distance>=nextSeam) {
-      const index=Math.floor(c.distance/37)%4;
-      play(catches[index],(.17+load*.10)*rough,.85+speed*.12);
-      nextSeam=c.distance+53+index*18+(1-rough)*82;
-    }
-  }
-  function stopLanding(){
-    if(!landing)return;
-    for(const gain of landing.active)gain.setTargetAtTime(0,ctx.currentTime,.005);
-    landing=null;
+    nextMix=ctx.currentTime+.041;
+    wheels(c);passingTraffic(c);surroundings(c);
   }
   function aftermath(c){
     const hit=c.impact,body=hit?.tumble;
     if(!landing || hit!==landing.hit || !body || rolling || !enabled)return;
-    const age=body.age,bounces=body.bounces||[];
-    if(!Number.isFinite(age) || age<=landing.age)return;
-    landing.age=age;
-    if(age>3){stopLanding();return;}
-    const first=landing.count;
+    const h=landing,age=body.age,bounces=body.bounces||[];
+    if(!Number.isFinite(age)||age<=h.age)return;
+    h.age=age;
+    if(age>3){landing=null;return;}
+    const first=h.count;h.count=bounces.length;
     const spare=hit.second?.bounces;
-    if(spare?.length && spare.length!==(landing.second||0)){
-      landing.second=spare.length;
+    if(spare?.length && spare.length!==h.second){
+      h.second=spare.length;
       const b=spare.at(-1);
-      if(age-b.time<.1 && age>landing.nextKnock && b.speed>16)
-        play(strikes.corner,.08+Math.min(.22,b.speed*.002),1.24,landing.active);
+      if(age-b.time<.10 && age>h.nextKnock && b.speed>16)
+        play('joint3',.09+Math.min(.21,b.speed*.002),.94,-h.pan);
     }
-    landing.count=bounces.length;
     if(ctx.state!=='running' || document.hidden)return;
-    // Physics may record several contacts between paints. Play only the
-    // strongest fresh one, with a short lockout for a rattling caster.
     let hard=0;
     for(let i=first;i<bounces.length;i++){
       const b=bounces[i];
       if(age-b.time<=.11 && b.time>.065)hard=Math.max(hard,Math.abs(b.speed));
     }
-    if(hard>11 && age>=landing.nextKnock && landing.knocks<5){
-      const force=Math.min(1,hard/115);
-      play(strikes.corner,.10+.32*force,1.11-.24*force,landing.active);
-      landing.nextKnock=age+.077;
-      landing.knocks++;
+    if(hard>11 && age>=h.nextKnock && h.knocks<5){
+      const force=clamp(hard/115);
+      play(hard>38?metal():'joint2',.135+.48*force,range(.93,1.12)-.18*force,h.pan);
+      if(hard>50)play(smallDent(),.33*force,.87,h.pan,.01);
+      h.nextKnock=age+.092;h.knocks++;
     }
-    // Short scuffs follow the moving contact patch. No looping sound
-    // persists if the basket lifts, settles or leaves the screen.
     const slip=Math.abs(body.slide);
-    if(body.z<.8 && slip>23 && age>=landing.nextSkid && landing.skids<4){
-      const speed=Math.min(1,slip/156);
-      play(strikes.skid,.08+.23*speed,.85+.3*speed,landing.active);
-      landing.nextSkid=age+.16;
-      landing.skids++;
+    if(body.z<.8 && slip>23 && age>=h.nextSkid && h.skids<3){
+      const speed=clamp(slip/156);
+      play('scuff',.09+.25*speed,.8+.35*speed,h.pan);
+      h.nextSkid=age+.31;h.skids++;
     }
   }
-  function crash(c) {
-    rolling=false;
-    theme.pause();
-    silence();
-    if(!enabled || ctx?.state!=='running') return;
+  function crash(c){
+    rolling=false;theme.pause();silence();
+    if(!enabled || ctx?.state!=='running')return;
     if(c.crashReason==='erased'){
-      handContact(c.creature?.attack);
-      play(hand.crush,.90);
-      return;
+      handContact(c.creature?.attack);play('metal4',.51,.72);return;
     }
     if(c.crashReason==='abducted'){
-      for(const hz of [220,330]) {
-        const tone=ctx.createOscillator(),level=ctx.createGain(),now=ctx.currentTime;
-        tone.frequency.setValueAtTime(hz,now);tone.frequency.exponentialRampToValueAtTime(hz*1.5,now+.85);
-        level.gain.setValueAtTime(.001,now);level.gain.exponentialRampToValueAtTime(.18,now+.1);
-        level.gain.exponentialRampToValueAtTime(.001,now+.94);
-        tone.connect(level).connect(master);tone.start(now);tone.stop(now+.95);
-        tone.onended=()=>{tone.disconnect();level.disconnect();};
-      }
-      return;
+      play(hand.rush,.52,.4);
+      play('pass2',.28,.65,0,.08);return;
     }
-    if(c.runoff){play(strikes.grass,.82);return;}
-    const hit=c.impact, v=hit?.vehicle;
-    const side=hit?.side==='left'||hit?.side==='right';
-    if(hit){
-      landing={hit,active:new Set(),age:0,count:0,knocks:0,skids:0,nextKnock:0,nextSkid:side?.32:.09};
-    }
+    if(c.runoff){play('grass',.82,range(.89,1.04));return;}
+    const hit=c.impact,v=hit?.vehicle;
+    const pan=hit?.side==='left'?-.32:hit?.side==='right'?.32:0;
+    if(hit)landing={hit,pan,age:0,count:0,knocks:0,skids:0,nextKnock:0,nextSkid:pan?.41:.1};
     if(hit?.kind==='cart'){
-      play(strikes.tap,.42,1.16);
-      play(strikes.corner,.28,.83,landing.active);
+      play('rattle',.72,.91,pan);play(smallDent(),.56,1.05);return;
+    }
+    const speed=hit?.force??c.forwardSpeed;
+    const soft=c.distance<c.freewayEnd && v && hit.panelForce<=45 && (hit.kind!=='traffic'||speed<145);
+    const power=clamp(speed/220);
+    if(soft){
+      play(smallDent(),.55+.25*power,range(.93,1.15),pan);
+      play('joint2',.32,.93,0,.036);
+      if(pan)play('scuff',.24,1.15,pan);
       return;
     }
-    if(c.distance<c.freewayEnd && v && hit.panelForce<=45 && (hit.kind!=='traffic' || hit.force<145)){
-      const pressure=Math.min(1,hit.force/140);
-      play(strikes.tap,.28+.42*pressure,1.08-.14*pressure);
-      if(side)play(strikes.scrape,.32,1.22);
-      return;
+    // First contact, crumpling sheet metal, then fragments hitting the road.
+    // Reserve broken glass for a hard hit on a vehicle.
+    play(Math.random()<.5?'slam1':'slam2',.58+.29*power,range(.88,1.03),pan);
+    play(metal(),.36+.25*power,range(.76,1.06),-.09,.022);
+    if(v){
+      play(power>.66?'wreck':'fold',.28+.52*power,.98-.12*power,pan,.026);
+      if(power>.8)play('glass',.44*power,range(.88,1.07),-pan,.104);
     }
-    const closing=side?Math.abs(c.velocity-(v?.vx||0)):Math.abs(c.forwardSpeed-(v?.vy||0));
-    const force=Math.min(1,Math.max(.14,(hit?.force??closing)/165));
-    play(v?strikes.car:strikes.curb,.55+.41*force,1.08-.18*force);
-    if(side) play(strikes.scrape,.48+.25*force,v ? .96 : .8);
+    if(pan)play('slide',.28+.22*power,range(.89,1.17),pan,.048);
   }
-  function closeCall(multiplier) {
-    if(enabled && ctx?.state==='running' && passSound) play(passSound,.72,1+(multiplier-1)*.1);
+  function bikeHit(){
+    if(!enabled || !rolling || ctx?.state!=='running')return;
+    nextBike=ctx.currentTime+.12;
+    play(smallDent(),.62,1.07);play('metal4',.51,range(.87,1.04),.16,.042);
+    play('slide',.31,1.16,.2,.119);
   }
-  function bikeHit() {
-    if(!enabled || ctx?.state!=='running') return;
-    play(strikes.bike,.92);play(strikes.scrape,.66,1.15);
+  function pileup(hit,c){
+    if(!enabled || !rolling || ctx?.state!=='running' || ctx.currentTime<Math.max(nextBike,nextPileup))return;
+    const dx=c?hit.x-c.x:0,dy=c?hit.y-c.distance:0;
+    const gain=clamp(1-Math.hypot(dx,dy)/350);
+    if(gain<.05 || hit.force<8)return;
+    const force=clamp(hit.force/145),pan=stereoX(dx);
+    nextPileup=ctx.currentTime+.18;
+    play(force<.29?smallDent():'slam1',gain*(.39+.41*force),range(.84,1.07),pan);
+    if(force>.3)play(force>.69?'wreck':'fold',.58*gain*force,range(.9,1.11),pan,.047);
   }
-  function pileup(hit) {
-    if(enabled && ctx?.state==='running') play(strikes.car,.42+Math.min(1,hit.force/115)*.43,.84);
-  }
-  return {start,unlock,pause,move,crash,aftermath,closeCall,bikeHit,pileup,toggle,get enabled(){return enabled;}};
+  return {start,unlock,pause,move,crash,aftermath,bikeHit,pileup,toggle,get enabled(){return enabled;}};
 })();
