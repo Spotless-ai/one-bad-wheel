@@ -633,12 +633,12 @@ const Scene = (() => {
     g.restore();
   }
   function sky(g,c,left,far,width,height,w,time,night,quiet){
-    if(!w || c.legacy || c.lake && c.distance>=c.desertStart)return;
+    if(!w || c.legacy || c.lake && c.distance>=c.desertStart && c.distance<c.lake.out)return;
     g.save();
     // Soft pockets of sun travel across both levels of the road.
     const interval=1690,drift=time*5.4;
     const shadeStrength=(.11+.075*w.cloud)*(1-night)*eased(c.distance/900)*
-      (c.lake?eased((c.desertStart-c.distance)/2300):1);
+      (c.lake?Math.max(eased((c.desertStart-c.distance)/2300),eased((c.distance-c.lake.out)/940)):1);
     for(let n=Math.floor((far-height-drift-650)/interval);n<=Math.ceil((far-drift+650)/interval);n++){
       const k=hash(n,c.seed),cy=far-(n*interval+k%888+drift);
       if(k%4===2 || cy< -620 || cy>height+620)continue;
@@ -1853,7 +1853,7 @@ const Scene = (() => {
     const woods=Math.round(ridge*24)/24;
     const asphalt=mix(mix('#49474b','#414e57',Math.round(setting*24)/24),'#494c4b',woods);
     if(woods>0)ink(g,t.left,py,TILE,1,mix('#687667','#596c5c',woods));
-    const approach=Math.round(24*eased((y-c.cityStart+620)/610)*eased((c.desertStart+320-y)/420))/24;
+    const approach=Math.round(24*eased((y-c.cityStart+620)/610)*(c.lake?eased((c.lake.out+620-y)/610):eased((c.desertStart+320-y)/420)))/24;
     const shoulder=mix(mix('#929888','#697571',tint),'#707379',approach);
     riverBank(g,c.bankX(y,right),py,t.left+TILE,y);
     ink(g,left-westWidth,py,westWidth,1,shoulder);
@@ -1867,7 +1867,7 @@ const Scene = (() => {
       const apron=c.laybyWidth(y,west);
       if(apron>0)ink(g,west?left-apron:right,py,apron,1,'#555f60');
     }
-    if(y>=c.freewayEnd && y<c.cityStart || y>=c.desertStart-100 && !c.dryLake) {
+    if(y>=c.freewayEnd && y<c.cityStart || y>=c.desertStart-100 && !c.dryLake || c.lake && y>=c.lake.out) {
       // Weathered edge beyond the rumble strip, drainage swale and small
       // staggered reflectors. Everything tracks the moving edge of the deck.
       for(const side of [-1,1]){
@@ -1882,15 +1882,15 @@ const Scene = (() => {
         if(woods>.18){
           // The wooded parkway has a shallow grass bank behind a steel
           // guardrail. Rolled ends and post spacing follow the shoulder.
-          const relief=eased((woods-.18)/.82);
+          const relief=eased((woods-.18)/.82)*(1-approach);
           const toe=26+Math.round(Math.sin(y/54)*3+Math.sin(y/23)*1.5);
           const width=Math.ceil((15+5*Math.cos(y*.019))*relief);
           const out=(d,w,color)=>ink(g,verge+side*(toe+d)-(side<0?w:0),py,w,1,color);
           out(0,width,'#536356');out(1,width*.55,'#647460');
           out(width-1,1+stain%2,'#75816a');
           if(stain%7===2)out(2+stain%11,2,'#7e876f');
-          if(woods>.66){
-            const line=verge+side*14;
+          if(woods>.66 && approach<.79){
+            const line=verge+side*(14+Math.round(5*eased((approach-.6)/.2)));
             ink(g,line+2,py,4,1,'#43574e');
             ink(g,line,py,3,1,'#53615f');ink(g,line+1,py,1,1,'#949f99');
             if(y%17<2)ink(g,line+(side<0?-1:2),py,2,1,'#66756f');
@@ -2565,48 +2565,183 @@ const Scene = (() => {
   // Storeys rise from that plane toward the lens. A strip at constant height
   // is parallel to the ground, so it can be sampled without splitting quads.
   const towerArt=new Map();
-  function towerMaterial(parcel,z,span,base,stone,shade,sideFace){
+  function towerMaterial(parcel,z,span,base,stone,shade,sideFace,hotel){
     const canvas=document.createElement('canvas');
     canvas.width=sideFace?z:span;canvas.height=sideFace?span:z;
-    const b=canvas.getContext('2d'),seed=parcel.seed;
+    const b=canvas.getContext('2d');
     // Paint in elevation coordinates, with the lobby at level zero.
     if(sideFace)b.transform(0,1,1,0,0,0);
-    const brick=parcel.kind===2,face=stone?(brick?'#765853':'#827b70'):
-      (parcel.seed&16?'#3a535b':'#334956');
-    const surface=mix(face,'#182435',shade);
-    ink(b,0,0,span,z,surface);
+    // The lens rarely sees all 45 floors. Add five floors to the cached
+    // elevation at a time as the camera reveals them.
+    const batch=hotel===null?45:60;
+    let painted=0;
+    return visible=>{
+      if(painted<visible && painted<z){
+        const top=Math.min(z,Math.ceil(visible/batch)*batch);
+        if(hotel===null)towerFloors(b,parcel,span,base,stone,shade,sideFace,painted,top,top===z);
+        else midtownFloors(b,parcel,span,base,hotel,shade,sideFace,painted,top,top===z);
+        painted=top;
+      }
+      return canvas;
+    };
+  }
+  // Midtown grew up around hotels. Room bays meet full-height
+  // limestone fins or recessed, shaded loggias. Floor
+  // heights and the cast shadow under each slab wrap the building corners.
+  function midtownFloors(b,p,span,base,hotel,shade,sideFace,start,z,last){
+    const seed=p.seed,profile=hotel===0,balcony=hotel===1;
+    const palette=profile?['#baa184','#dac6a0','#6e5549','#7d6654']:
+      balcony?['#aba38b','#cec4ab','#484945','#615349']:
+      ['#708a85','#a3b8a5','#364747','#47827b'];
+    const [stone,edge,recess,trim]=palette.map(color=>mix(color,'#20283b',shade));
+    const sky=mix(profile?'#645859':balcony?'#58646a':'#3e726e','#192a37',shade);
+    const count=Math.max(1,Math.round((span-6)/(profile?19:balcony?29:24)));
+    const spacing=(span-6)/count;
+    const face=seed+(sideFace?0:401);
+    const light=['#d8ab74','#d7c7a3','#b38a6a','#d29b6a','#a3ae9e'];
+    ink(b,0,start,span,z-start,stone);
+    for(let y=start;y<z;y+=12){
+      const floor=(y+base)/12,lobby=floor<2;
+      if(!profile || lobby){
+        ink(b,0,y,span,11,recess);
+        ink(b,0,y,span,2,stone);
+        ink(b,0,y+1,span,1,edge);
+        ink(b,0,y+9,span,2,'#273337');
+      }
+      for(let i=0;i<count;i++){
+        const x=3+Math.round(i*spacing),w=3+Math.round((i+1)*spacing)-x;
+        const n=hash(face+i*17,floor),sun=hash(face,i);
+        const lit=n%100<(lobby?56:balcony?25:19);
+        const tint=lit?light[(n>>>9)%light.length]:
+          floor<5+sun%9?sky:(n&128?'#354950':'#2d414c');
+        if(lobby){
+          // Bronze-framed double-height storefront glazing.
+          ink(b,x,y+1,w-2,10,'#192f38');
+          ink(b,x+1,y+2,w-4,8,tint);
+          ink(b,x+1,y+7,w-4,3,'#24313e55');
+          ink(b,x+(w>>1)-1,y+1,1,10,trim);
+          ink(b,x-2,y,3,12,stone);ink(b,x-2,y,1,12,edge);
+          if(!floor)ink(b,x+2,y+2,w-5,2,'#322d3266');
+        }else if(profile){
+          // Pairs of narrow hotel windows behind fluted piers.
+          ink(b,x+3,y,w-9,12,recess);
+          ink(b,x+3,y+1,w-9,10,'#293740');
+          ink(b,x+4,y+2,w-11,8,tint);
+          if(lit)ink(b,x+4,y+2,2+n%2,8,'#775745a8');
+          ink(b,x+Math.floor((w-3)/2),y+1,1,10,trim);
+          ink(b,x+3,y,w-9,1,trim);
+          ink(b,x-2,y,1,12,edge);ink(b,x+2,y,1,12,trim);
+          if(i%3===1){
+            ink(b,x-3,y,1,12,edge);
+            ink(b,x-4,y,1,12,'#594c44');
+          }
+          if(floor%6===2){
+            ink(b,x,y,w-3,2,stone);ink(b,x,y+1,w-3,1,edge);
+            ink(b,x+4,y+2,w-11,1,trim);
+          }
+        }else if(balcony){
+          // Deep balcony shadow, open sliding doors and iron rails.
+          ink(b,x,y+2,w-2,8,'#21313b');
+          ink(b,x+2,y+2,w-7,7,tint);
+          const curtain=2+((n>>>8)%7);
+          ink(b,x+2,y+2,curtain,7,lit?'#8d614e':'#3f4f53');
+          ink(b,x+w-7,y+2,2,7,lit?'#906658':'#4b5657');
+          ink(b,x+(w>>1),y+2,1,7,'#303e42');
+          ink(b,x+1,y+7,w-4,3,'#17283855');
+          ink(b,x-2,y+2,2,9,stone);ink(b,x-2,y+2,1,9,edge);
+          ink(b,x,y+2,w-2,2,'#704f3ec6');
+          for(let k=3;k<w-2;k+=5)ink(b,x+k,y+2,1,3,'#2f4144');
+          ink(b,x,y+4,w-2,1,'#998679');
+        }else{
+          // Ribbon windows with oxidised copper spandrels.
+          ink(b,x,y+1,w,3,trim);
+          ink(b,x,y+3,w-1,6,tint);
+          ink(b,x,y+8,w-1,1,'#192c3766');
+          for(let fn=5;fn<w-1;fn+=6)ink(b,x+fn,y+3,1,6,'#243440');
+          if(i%3===0){
+            ink(b,x-2,y,6,12,stone);ink(b,x-2,y,1,12,edge);
+            ink(b,x+4,y,1,12,recess);
+          }
+          if(floor%5===0)ink(b,x,y+10,w,1,edge);
+        }
+      }
+    }
+    // The street side stays in the shadow of the hotel opposite. Upper
+    // floors catch a little more of the remaining light over the roofs.
+    for(let y=start;y<z && y+base<108;y+=6){
+      b.globalAlpha=.3*(1-eased((y+base)/108));
+      ink(b,0,y,span,6,'#1a2434');
+    }
+    b.globalAlpha=1;
+    if(!base && !start){
+      const door=Math.floor(span*.52);
+      ink(b,door-14,0,28,18,'#332f31');ink(b,door-12,1,24,15,'#dfb077');
+      ink(b,door-12,1,24,4,'#9a6644');
+      for(let u=-6;u<=6;u+=6)ink(b,door+u,0,1,16,'#694f3c');
+      ink(b,door-13,12,26,1,'#866341');
+    }
+    if(last){
+      ink(b,0,z-4,span,2,trim);ink(b,0,z-2,span,2,edge);
+    }
+  }
+  function towerFloors(b,parcel,span,base,stone,shade,sideFace,start,z,last){
+    const seed=parcel.seed;
+    const brick=parcel.kind===2,skin=(seed>>>13)%3;
+    const face=stone?(brick?['#765853','#685454','#795c50']:['#827b70','#76736d','#897f72']):
+      ['#3a535b','#334956','#40515f'];
+    const surface=mix(face[skin],'#182435',shade);
+    ink(b,0,start,span,z-start,surface);
     const bay=stone?12:(parcel.seed&32?11:15),floor=9;
-    for(let y=0,row=0;y<z;y+=floor,row++){
-      const lobby=base===0 && row<2;
+    for(let y=start,row=start/floor;y<z;y+=floor,row++){
+      const storey=row+base/floor,lobby=storey<2;
+      const floorUse=hash(seed,storey);
+      const plant=!stone && storey>7 && (storey+(seed>>>18)%5)%14===0;
       for(let x=2,i=0;x<span-3;x+=bay,i++){
-        const suite=hash(seed+Math.floor(i/3)*37,row+base);
-        const floorUse=hash(seed,row+base);
-        const light=suite%100<(lobby?51:floorUse%7===0?53:14) && (i+row+seed)%11!==0;
+        const suite=hash(seed+Math.floor(i/3)*37,storey),pane=hash(i,floorUse);
+        const light=!plant && suite%100<(lobby?51:floorUse%7===0?53:14) && pane%11!==0;
         // Each column sees the same opposite building across several
         // floors. The stepped rooflines continue through the mullions.
         const column=Math.floor((x+seed%17)/27),silhouette=hash(column,seed);
         const reflection=3+silhouette%14+(sideFace?2:0);
-        const glass=stone?'#374855':row+base/9<reflection?'#4b6777':'#2e4254';
+        const glass=stone?'#374855':storey<reflection?
+          ['#48686f','#4b6477','#526876'][skin]:['#2b474f','#2e4254','#354654'][skin];
         const w=Math.min(span-x-2,bay-(stone?4:1));
         const tint=light?['#a0b6b2','#b1aca0','#c5a885','#929f9e','#debf91'][suite%5]:glass;
         ink(b,x,y+1,w,7,'#263440');
         ink(b,x+1,y+2,w-1,lobby?5:4,mix(tint,'#172638',shade*.56));
-        if(light){
+        if(plant){
+          // A recessed mechanical floor interrupts the run of glass.
+          ink(b,x+1,y+2,w-1,5,'#243544');
+          for(let j=2;j<7;j+=2)ink(b,x+1,y+j,w-1,1,'#485860');
+        }else if(light){
           if(suite%2)ink(b,x+1,y+5,w-1,1,'#877a6e');
-          if((suite>>>5)%4===0)ink(b,x+1,y+2,w-1,2,'#a89b86');
+          const blind=(pane>>>9)%7;
+          if(blind<3)ink(b,x+1,y+5-blind,w-1,1+blind,'#766d62aa');
           if(w>6 && (i+row)%3===0){
             ink(b,x+3,y+3,2,2,'#645e59');ink(b,x+2,y+5,4,1,'#786c60');
           }
-        }else if(!stone && w>5 && Math.abs(row+base/9-reflection)<1){
+        }else if(!stone && w>5 && Math.abs(storey-reflection)<1){
           ink(b,x+1,y+2,Math.min(w-2,5+silhouette%4),1,'#728493');
           ink(b,x+w-3,y+3,2,2,'#3c5465');
+        }else if(w>5){
+          // Window wells catch the sill above. Reflections from lit
+          // offices across the street stay dimmer than an occupied suite.
+          ink(b,x+1,y+5,w-1,1,stone?'#1d29384f':'#7a92a033');
+          if(!stone && storey<reflection && pane%9===0)
+            ink(b,x+2,y+3,2+(pane>>>6)%3,1,'#bdad864d');
         }
         if(!stone || lobby)ink(b,x+Math.floor(w*.5),y+1,1,6,'#354350');
-        if(stone && i%3===0)ink(b,x-2,y,2,9,mix(brick?'#98776b':'#a19881','#293540',shade));
+        if(stone){
+          ink(b,x,y,w,1,brick?'#423b4059':'#a3a09570');
+          if(i%3===0){
+            ink(b,x-2,y,2,9,mix(brick?'#98776b':'#a19881','#293540',shade));
+            ink(b,x-3,y,1,9,'#232e3959');
+          }
+        }else if(skin===2 && i%4===0)ink(b,x-1,y,1,9,'#7f8e9188');
       }
       if(!stone)ink(b,0,y+8,span,1,mix('#6d7980','#28394b',shade+.12));
     }
-    if(base===0){
+    if(base===0 && !start){
       const door=Math.floor(span*.52);
       ink(b,door-12,0,26,15,'#34414a');ink(b,door-9,1,20,11,'#ba9c76');
       ink(b,door,0,2,12,'#4b5053');ink(b,door-13,13,28,2,'#a89c82');
@@ -2614,23 +2749,55 @@ const Scene = (() => {
     if(!stone){
       // Reflected sky high on the glass, with a dark podium in the
       // shadow of the next block. The tint continues through setbacks.
-      for(let i=0;i<z;i+=3){
+      for(let i=start;i<z && base+i<99;i+=3){
         b.globalAlpha=.26*(1-eased((base+i)/99));
         ink(b,0,i,span,3,'#142130');
       }
       b.globalAlpha=1;
     }
-    ink(b,0,z-2,span,2,stone?'#908a7f':'#647780');
-    return canvas;
+    if(last)ink(b,0,z-2,span,2,stone?'#908a7f':'#647780');
   }
   // The podium has one street entrance. Use the same door centre as
   // the pavement below and project a glass canopy over the front steps.
-  function lobbyCanopy(g,p,project){
+  function lobbyCanopy(g,p,project,hotel){
     const side=p.side,edge=side>0?p.left:p.right;
     const center=p.far-Math.floor((p.far-p.near)*.52);
     const span=14+(p.seed>>>6)%7,depth=9+(p.seed>>>12)%6;
     const q=(u,y,z)=>project(edge-side*u,center+y,z);
     const line=(u,v,z,x,y,h,col)=>trace(g,...q(u,v,z),...q(x,y,h),col);
+    if(hotel!=null){
+      // Cantilevered marquees with rolled corners and a double brass
+      // fascia. Warm lobby light falls across the pavement at the door.
+      const [cx,cy]=q(2,0,0);
+      g.save();
+      g.translate(cx,cy);g.scale(.75,1);
+      const glow=g.createRadialGradient(0,0,0,0,0,27);
+      glow.addColorStop(0,'#ffca7670');glow.addColorStop(.64,'#e2a45626');glow.addColorStop(1,'#faac4f00');
+      g.fillStyle=glow;g.fillRect(-27,-27,54,54);g.restore();
+      const dark=['#503838','#47292e','#224446'][hotel];
+      const light=['#836344','#794346','#386063'][hotel];
+      const e=hotel===1?span-2:span+4,w=hotel===1?depth-3:depth+1;
+      const radius=hotel===2?3:6;
+      const curve=v=>{
+        const r=Math.max(0,Math.abs(v)-e+radius);
+        return w-radius+Math.sqrt(Math.max(0,radius*radius-r*r));
+      };
+      for(let i=-e;i<=e;i++){
+        const d=curve(i);
+        line(d,i,12,d,i,16,dark);
+        line(d,i,13,d,i,13,'#eebd78');
+        line(0,i,16,d,i,16,Math.abs(i)===e?'#e2b879':
+          hotel===1 && Math.floor((i+e)/4)%2?'#bfa78a':i%8?light:dark);
+        line(d-1,i,16,d,i,16,'#a2896c');
+      }
+      const front=Math.sign(cy-cameraFoot(g.canvas.height))||1;
+      for(let h=12;h<16;h++)line(0,front*e,h,w-radius,front*e,h,h===13?'#e1b16b':dark);
+      for(const v of [4-e,e-4]){
+        line(0,v,23,w-3,v,16,'#463d39');
+        line(0,v+1,23,w-3,v+1,16,'#a28c6c');
+      }
+      return;
+    }
     const brass=p.kind%2===0;
     const dark=brass?'#594b46':'#283743',rim=brass?'#af9473':'#728b90';
     for(let i=depth;i>=0;i--){
@@ -2645,15 +2812,32 @@ const Scene = (() => {
       line(depth,y-1,13,depth,y+1,13,'#f6d695');
     }
   }
-  function towerModel(p){
+  function towerModel(p,c){
     if(towerArt.has(p))return towerArt.get(p);
     const stone=p.kind%2===0,w=p.right-p.left,h=p.far-p.near;
-    const total=Math.round((36+p.rise*(105+p.seed%72))/9)*9;
-    const levels=stone?[0,27,Math.round(total*.69/9)*9,total]:[0,18,total];
+    // The avenue's towers continue above the lens. Only build what the
+    // camera can see, with an articulated podium and occasional setbacks.
+    const highRise=p.rise>=.56 || p.far>c.coreStart-190 && p.rise>.29;
+    const hotel=c.midtown?hash(p.seed,83)%3:null;
+    const floor=c.midtown?12:9;
+    const total=highRise?lensHeight:Math.round((36+p.rise*(151+p.seed%88))/floor)*floor;
+    const setback=highRise?9*(10+(p.seed>>>7)%9):Math.round(total*.69/9)*9;
+    const levels=c.midtown?(hotel===0?[0,24,60,120]:hotel===1?[0,24]:[0,24,84])
+      .filter(z=>z<total).concat(total):stone?[0,27,setback,total]:[0,18,total];
+    // Deco towers step in from their ends. The ribbon towers run almost
+    // the length of a block but recede farther back from the street.
+    const setbackX=[[0,7,14,22],[0,5],[0,11,22]][hotel];
+    const setbackY=[[0,12,26,43],[0,4],[0,5,10]][hotel];
     const model=[];
     for(let i=0;i<levels.length-1;i++){
-      const inset=i===0?0:i===1?(stone?7:4):16;
-      const width=w-inset*2,length=h-inset*2,z=levels[i+1]-levels[i];
+      const inset=c.midtown?setbackX[i]:i===0?0:i===1?(stone?7:4):16;
+      const ends=c.midtown?Math.min(Math.floor((h-35)/2),setbackY[i]):inset;
+      const width=w-inset*2,length=h-ends*2,z=levels[i+1]-levels[i];
+      const tier={inset,ends,hotel,low:levels[i],high:levels[i+1],
+        sideAt:towerMaterial(p,z,length,levels[i],stone,p.side>0?.12:.31,true,hotel),
+        endAt:towerMaterial(p,z,width,levels[i],stone,.24,false,hotel)};
+      model.push(tier);
+      if(tier.high===lensHeight)continue;
       const roof=document.createElement('canvas');roof.width=width;roof.height=length;
       const r=roof.getContext('2d'),fittings=[];roofFittings.set(r,fittings);
       ink(r,0,0,width,length,stone?'#6a6663':'#57636c');
@@ -2665,6 +2849,18 @@ const Scene = (() => {
       }
       ink(r,0,0,width,2,'#9c9c91');ink(r,0,0,2,length,'#828888');
       ink(r,width-3,2,2,length-4,'#323e47');ink(r,2,length-3,width-4,2,'#35414a');
+      if(c.midtown && i<levels.length-2){
+        // Narrow rain channels shadow the foot of the next setback.
+        const dx=setbackX[i+1]-inset,dy=Math.min(Math.floor((h-35)/2),setbackY[i+1])-ends;
+        ink(r,dx-2,dy-2,width-dx*2+4,length-dy*2+4,'#26313a');
+        ink(r,dx-4,dy-3,width-dx*2,2,'#2a333a85');
+        ink(r,dx-4,dy-2,2,length-dy*2,'#2b384280');
+        if(hotel===0){
+          for(const y of [3,length-6]){
+            ink(r,3,y,width-6,1,'#8b8174');ink(r,3,y+1,width-6,1,'#453e3c');
+          }
+        }
+      }
       if(i===levels.length-2 && length>=54){
         const variant=hash(p.near,p.seed)%7,px=(p.side>0?14:width-50)+(p.seed%13)-6;
         const py=Math.min(length-46,Math.floor(length*(.20+(p.seed%29)*.012)));
@@ -2696,28 +2892,29 @@ const Scene = (() => {
             ink(r,px+3+ox,py+oy+2,2,5,'#a3aaa0');ink(r,px+ox+1,py+oy+10,16,1,'#38464b');
           }
           trace(r,px+18,py+20,px+24,py+27,'#727a78');
-        }else if(variant===4 || variant===5){
-          // Clerestory over a stair core, or a narrow planted setback.
+        }else if(variant===4){
+          // Clerestory over a stair core.
           const x=p.side>0?11:width-36,y=10+(p.seed>>>5)%9;
           const len=Math.min(length-y-8,68+(p.seed>>>7)%39);
           ink(r,x-3,y-3,31,len+6,'#343c42');
-          ink(r,x-2,y-2,29,len+4,variant===4?'#607174':'#857464');
-          if(variant===4){
-            markFitting(r,x,y,25,len,6,'glass');
-            ink(r,x,y,25,len,'#323f4b');
-            for(let u=0;u<2;u++)for(let k=1;k<len-7;k+=8){
-              ink(r,x+1+12*u,y+k,11,7,u?'#466170':'#788f93');
-              ink(r,x+1+12*u,y+k,11,1,'#9ca6a2');
-              ink(r,x+4+12*u,y+k+1,2,6,'#7d939a');
+          ink(r,x-2,y-2,29,len+4,'#607174');
+          markFitting(r,x,y,25,len,6,'glass');
+          ink(r,x,y,25,len,'#323f4b');
+          for(let u=0;u<2;u++)for(let k=1;k<len-7;k+=8){
+            ink(r,x+1+12*u,y+k,11,7,u?'#466170':'#788f93');
+            ink(r,x+1+12*u,y+k,11,1,'#9ca6a2');
+            ink(r,x+4+12*u,y+k+1,2,6,'#7d939a');
+          }
+        }else if(variant===5){
+          // Rainwater marks running into a scupper on the low side.
+          const x=p.side>0?6:width-7;
+          for(const y of [13,length-17]){
+            for(let k=-8;k<=8;k++){
+              const w=2+Math.round((8-Math.abs(k))*(1+hash(y,k)%4*.6));
+              ink(r,x+(p.side>0?0:-w),y+k,w,1,'#1c26362f');
             }
-          }else{
-            for(let k=0;k<len;k+=3)ink(r,x,y+k,24,1,'#62594f');
-            for(let k=2;k<len-11;k+=17){
-              const bx=x+(p.side>0?1:16),by=y+k;
-              markFitting(r,bx,by,8,11,3,'brick');
-              ink(r,bx,by,8,11,'#a79173');ink(r,bx+1,by+1,6,9,'#344f49');
-              for(let j=0;j<4;j++)ink(r,bx+1+hash(k,j)%3,by+1+j*2,4,3,j%2?'#657956':'#4a6950');
-            }
+            ink(r,x-2,y-2,5,5,'#686f72');ink(r,x-1,y-1,3,3,'#28323b');
+            ink(r,x,y-1,1,3,'#525b61');
           }
         }
         const stairX=p.side>0?Math.min(width-36,Math.max(62,width*.39)):Math.max(4,Math.min(width-94,width*.29)),stairY=Math.min(length-31,length*.68);
@@ -2735,9 +2932,7 @@ const Scene = (() => {
         }
       }
       splitFittings(roof,fittings,true);
-      model.push({inset,low:levels[i],high:levels[i+1],roof,fittings,
-        side:towerMaterial(p,z,length,levels[i],stone,p.side>0?.12:.31,true),
-        end:towerMaterial(p,z,width,levels[i],stone,.24,false)});
+      tier.roof=roof;tier.fittings=fittings;
     }
     if(towerArt.size>=18)towerArt.delete(towerArt.keys().next().value);
     towerArt.set(p,model);return model;
@@ -3033,38 +3228,55 @@ const Scene = (() => {
         const scale=eye/(eye-z);
         return [cx+(x-left-cx)*scale,cy+(far-y-cy)*scale];
       };
-      const local=typeof Neighborhood!=='undefined' && Neighborhood.frontage(p,c);
+      // Keep the original City Limits brick blocks along Midtown's straight
+      // approach. Corner shops still wrap around the newer crossing ramps.
+      const oldBlock=c.midtown && p.near<c.oldQuarterStart && !p.corner && !p.edgeSite;
+      const local=!oldBlock && typeof Neighborhood!=='undefined' && Neighborhood.frontage(p,c);
       for(const tier of (local?Neighborhood.model(p,c,splitFittings):
-          !p.depth && !p.freight && p.rise>.15?towerModel(p):lowBuilding(p))){
-        const a=p.left+tier.inset,b=p.right-tier.inset,n=p.far-tier.inset,s=p.near+tier.inset;
+          !p.depth && !p.freight && p.rise>.15?towerModel(p,c):lowBuilding(p))){
+        const ends=tier.ends??tier.inset;
+        const a=p.left+tier.inset,b=p.right-tier.inset,n=p.far-ends,s=p.near+ends;
+        // Clip a continuing wall at its last visible storey. Evaluating a
+        // point at lens height directly would divide by zero. Preserve the
+        // original texture scale so the windows stay put when steering.
+        let high=tier.high;
+        if(!tier.roof){
+          const clip=Math.max((a-groundX)/(cx+2),(groundX-b)/(cx+2),
+            (s-groundY)/(cy+2),(groundY-n)/Math.max(1,height-cy+2),.001);
+          high=eye*(1-clip);
+          if(high<=tier.low)continue;
+        }
+        const textureScale=(high-tier.low)/(tier.high-tier.low);
         const [x0,y0]=project(a,n,tier.low),[x1,y1]=project(b,s,tier.low);
-        const [x2,y2]=project(a,n,tier.high),[x3,y3]=project(b,s,tier.high);
+        const [x2,y2]=project(a,n,high),[x3,y3]=project(b,s,high);
         if(Math.min(x0,x2)>width || Math.max(x1,x3)<0 || Math.min(y0,y2)>height || Math.max(y1,y3)<0)continue;
         if(groundX<a || groundX>b){
+          const side=tier.sideAt?tier.sideAt(high-tier.low):tier.side;
           const lo=groundX<a?x0:x1,hi=groundX<a?x2:x3,delta=hi-lo;
           for(let x=Math.max(0,Math.ceil(Math.min(lo,hi)-.5));x<Math.min(width,Math.ceil(Math.max(lo,hi)-.5));x++){
             const t=(x+.5-lo)/delta,top=Math.round(y0+(y2-y0)*t),bottom=Math.round(y1+(y3-y1)*t);
-            const u=t*(eye-tier.low)/(eye-tier.high+t*(tier.high-tier.low));
-            const sx=Math.min(tier.side.width-1,Math.max(0,Math.floor(u*tier.side.width)));
-            g.drawImage(tier.side,sx,0,1,tier.side.height,x,top,1,bottom-top);
+            const u=t*(eye-tier.low)/(eye-high+t*(high-tier.low))*textureScale;
+            const sx=Math.min(side.width-1,Math.max(0,Math.floor(u*side.width)));
+            g.drawImage(side,sx,0,1,side.height,x,top,1,bottom-top);
           }
         }
         if(groundY>=n || groundY<=s){
+          const face=tier.endAt?tier.endAt(high-tier.low):groundY>=n && tier.back?tier.back:tier.end;
           const lo=groundY>=n?y0:y1,hi=groundY>=n?y2:y3,delta=hi-lo;
           for(let y=Math.max(0,Math.ceil(Math.min(lo,hi)-.5));y<Math.min(height,Math.ceil(Math.max(lo,hi)-.5));y++){
             const t=(y+.5-lo)/delta,l=Math.round(x0+(x2-x0)*t),r=Math.round(x1+(x3-x1)*t);
-            const u=t*(eye-tier.low)/(eye-tier.high+t*(tier.high-tier.low));
-            const sy=Math.min(tier.end.height-1,Math.max(0,Math.floor(u*tier.end.height)));
-            const face=groundY>=n && tier.back?tier.back:tier.end;
+            const u=t*(eye-tier.low)/(eye-high+t*(high-tier.low))*textureScale;
+            const sy=Math.min(face.height-1,Math.max(0,Math.floor(u*face.height)));
             g.drawImage(face,0,sy,face.width,1,l,y,r-l,1);
           }
         }
+        if(!tier.roof)continue;
         const lx=Math.round(x2),ty=Math.round(y2);
         g.drawImage(tier.roof,lx,ty,Math.round(x3)-lx,Math.round(y3)-ty);
         drawFittings(g,tier,a,n,groundX,groundY,project,!p.style);
         if(local)Neighborhood.canopy(g,p,tier,project);
         if(!p.depth && p.rise>.15 && !p.freight && !tier.low && p.near>=c.freightStart)
-          lobbyCanopy(g,p,project);
+          lobbyCanopy(g,p,project,tier.hotel);
         if(p.style==='counter')dinerExhaust(g,p,project,tier.high);
         if(p.style==='market' || p.style==='counter')roofSign(g,p,project,groundY,tier.high,eye);
       }
@@ -3213,6 +3425,7 @@ const Scene = (() => {
   function windPumps(g,c,left,far,width,height,clock){
     for(const k of [5,16]){
       const wy=c.desertStart+540+k*450,y=far-wy;
+      if(c.lake && wy>c.lake.out-300)continue;
       if(y< -50 || y>height+55)continue;
       const bits=hash(k,83),x=(k%3!==1?7+bits%19:-322-bits%22)+10-left;
       if(x< -65 || x>width+65)continue;
@@ -3259,6 +3472,7 @@ const Scene = (() => {
     const first=Math.max(0,Math.floor((far-height-c.desertStart-620)/450));
     for(let k=first;k<=Math.ceil((far-c.desertStart-460)/450);k++){
       const n=hash(k,83),wy=c.desertStart+540+k*450,east=k%3!==1;
+      if(c.lake && wy>c.lake.out-260)continue;
       const wx=east?7+n%19:-322-n%22;
       if(k===5 || k===16 || n%3===0 || east && wx+35>lakeShore(wy))continue;
       const x=wx-left,y=far-wy;
@@ -3393,12 +3607,18 @@ const Scene = (() => {
     const approach=eased((y-Course.desertStart-6900)/5600);
     return 8+470*(1-approach)+14*Math.sin(y/205)+6*Math.sin(y/83)+3*Math.sin(y/23);
   }
-  function desertFloor(g,t,py,y,lo,hi,ground,sand) {
+  // The change in soil follows the drainage patterns, including on the
+  // way back to the interstate. Keep the intermediate swatches per game.
+  let scrubTints;
+  function desertFloor(g,t,py,y,lo,hi,ground,sand,drying) {
     // A shallow wash cuts across the fan; deposits vary over broad patches.
     const step=2;
     const colors=['#a28d76','#aa937c','#b39c81','#b9a286','#bda78c','#c5af92',
       '#ac9b87','#c6b69e','#d6c9b1','#d0c1aa'];
-    const palette=colors.map(color=>mix(ground,color,sand));
+    if(drying && !scrubTints){
+      scrubTints=Array.from({length:65},(_,i)=>colors.map(color=>mix('#596c5c',color,i/64))).flat();
+    }
+    const palette=drying?scrubTints:colors.map(color=>mix(ground,color,sand));
     let start=Math.max(lo,t.left),end=Math.min(hi,t.left+TILE);
     const shore=y>Course.desertStart+6900?lakeShore(y):Infinity;
     let last=-1,run=start;
@@ -3418,6 +3638,10 @@ const Scene = (() => {
         if(inland<7+patch*2)tone=6;
         else if(inland<16+patch*3)tone=7;
         else tone=patch>.22 || inland<21?8:9;
+      }
+      if(drying){
+        const ripple=.09*patch+.041*Math.sin(wx*.29-y*.074)+.008*(hash(wx>>2,y>>2)%7-3);
+        tone+=10*Math.round(64*Math.min(1,Math.max(0,sand+3*sand*(1-sand)*ripple)));
       }
       if(tone!==last){
         if(last>=0)ink(g,run,py,wx-run,1,palette[last]);
@@ -3505,21 +3729,23 @@ const Scene = (() => {
     g.save();g.beginPath();g.rect(t.left,0,TILE,limit);g.clip();
     for(let py=0;py<limit;py++){
       const y=t.far-py,r=c.roads(y),l=Math.round(r[0].left),right=Math.round(r[1].right);
-      const dusk=Math.round(24*eased((y-c.cityStart)/500))/24;
-      const sand=c.dryLake?Math.round(32*eased((y-c.desertStart+2500)/4250))/32:0;
-      const ground=mix(mix('#687667','#494751',dusk*(c.dryLake?1:Math.round(24*eased((c.desertStart-y-100)/1450))/24)),'#ad987f',sand);
-      const deck=mix(c.landAt(y)===1?'#414e57':'#49474b','#303946',dusk*(c.dryLake?1:Math.round(24*eased((c.desertStart-y-100)/1390))/24));
+      const margin=c.lake?Math.min(y-c.desertStart,c.lake.out-y):y-c.cityStart;
+      const dusk=Math.round(48*eased(margin/500))/48;
+      const sand=c.lake?Math.round(128*eased(margin/1380))/128:c.dryLake?Math.round(32*eased((y-c.desertStart+2500)/4250))/32:0;
+      const ground=mix(c.lake?'#596c5c':mix('#687667','#494751',dusk*(c.dryLake?1:Math.round(24*eased((c.desertStart-y-100)/1450))/24)),'#ad987f',sand);
+      const deck=mix(c.lake?'#494c4b':c.landAt(y)===1?'#414e57':'#49474b','#303946',dusk*(c.dryLake?1:Math.round(24*eased((c.desertStart-y-100)/1390))/24));
       const sidewalk=mix('#707379','#9a8876',sand),near=c.cityJunction(y);
       const delta=y-near,junction=Math.abs(delta)<=49;
       ink(g,t.left,py,TILE,1,ground);
       const wide=c.shoulderWidth(y,true);
       if(sand>0){
-        desertFloor(g,t,py,y,t.left,l-wide,ground,sand);
-        desertFloor(g,t,py,y,right+wide,t.left+TILE,ground,sand);
+        const drying=c.lake && sand<1;
+        desertFloor(g,t,py,y,t.left,l-wide,ground,sand,drying);
+        desertFloor(g,t,py,y,right+wide,t.left+TILE,ground,sand,drying);
       }
       // At the end of the curb network the storm drain discharges into a
       // gravel wash. Its two mouths line up across the road embankment.
-      const mouth=c.desertStart-200,dist=y-mouth;
+      const mouth=c.desertStart+(c.lake?750:-200),dist=y-mouth;
       if(c.dryLake && Math.abs(dist)<200){
         for(const side of [-1,1]){
           const edge=side<0?l-wide:right+wide;
@@ -3544,7 +3770,7 @@ const Scene = (() => {
       else {
         ink(g,l,py,right-l,1,deck);
         ink(g,l-2,py,2,1,'#91928d');ink(g,right,py,2,1,'#878984');
-        if(y%38===0 && sand<.85){
+        if(!c.lake && y%38===0 && sand<.85){
           ink(g,l-wide,py,wide-2,1,'#5a6066');ink(g,right+2,py,c.shoulderWidth(y,false)-2,1,'#5a6066');
         }
         for(const road of r)for(let i=1;i<road.lanes.length;i++){
@@ -3552,7 +3778,7 @@ const Scene = (() => {
         }
         ink(g,l+2,py,1,1,'#a5a39a');ink(g,right-3,py,1,1,'#a5a39a');
         if(Math.abs(delta)>66){
-          const split=c.dryLake?0:Math.round(9*eased((y-c.desertStart+420)/320));
+          const split=c.lake?Math.round(9*eased((y-c.lake.out+105)/105)):c.dryLake?0:Math.round(9*eased((y-c.desertStart+420)/320));
           ink(g,-136-split,py,1,1,'#b49c71');ink(g,-133+split,py,1,1,'#b49c71');
         }
       }
@@ -3570,8 +3796,10 @@ const Scene = (() => {
         trace(g,x+3,sy(wy)+6,x+1,sy(wy)+11,'#45464a');
       }
     }
-    avenueFinish(g,c,t);
-    cityBlocks(g,c,t);
+    if(!c.lake){
+      avenueFinish(g,c,t);
+      cityBlocks(g,c,t);
+    }
     for(let k=Math.floor((t.near-65)/101);k<=Math.ceil((t.far+65)/101);k++){
       const n=hash(k,663),wy=k*101+n%39,side=k%2?1:-1;
       if(wy<c.desertStart+60)continue;
@@ -3584,6 +3812,10 @@ const Scene = (() => {
     for(let gy=Math.floor(t.near/12)-1;gy<=Math.ceil(t.far/12);gy++)
       for(let gx=Math.floor(t.left/12)-1;gx<=Math.ceil((t.left+TILE)/12);gx++){
         const n=hash(gx,gy),x=gx*12+n%12,y=gy*12+(n>>>7)%12;
+        if(c.lake && (y<c.cityStart+600 || y>c.lake.out-600) && (x< -260 || x> -8)){
+          const v=eased(Math.min(y-c.cityStart,c.lake.out-y)/900);
+          ink(g,x,sy(y),1+n%3,1,mix(n%2?'#728065':'#475e52',n%2?'#b8a185':'#8d8165',Math.round(24*v)/24));continue;
+        }
         if(y<c.cityStart+200)continue;
         if(y<c.desertStart+600){
           const r=c.roads(y),cross=Math.abs(y-c.cityJunction(y))<40;
@@ -3620,12 +3852,13 @@ const Scene = (() => {
     g.restore();
   }
   function tileWorld(g, course, tile) {
-    if(!course.dryLake && tile.near>=course.desertStart-100){forkScene(g,course,tile);return;}
+    const resume=course.lake?.out??(course.dryLake?Infinity:course.desertStart-100);
+    if(tile.near>=resume){forkScene(g,course,tile);return;}
     if(tile.far>=course.cityStart) {
       if(tile.near<course.cityStart)forkScene(g,course,tile);
       lateTerrain(g,course,tile);
-      if(!course.dryLake && tile.far>=course.desertStart-100){
-        g.save();g.beginPath();g.rect(tile.left,0,TILE,tile.far-course.desertStart+101);g.clip();
+      if(tile.far>=resume){
+        g.save();g.beginPath();g.rect(tile.left,0,TILE,tile.far-resume+1);g.clip();
         forkScene(g,course,tile);g.restore();
       }
       return;
@@ -3783,6 +4016,7 @@ const Scene = (() => {
   // town block. Its riprap, bank and concrete wings follow the same water
   // level on both sides. Only the outer headwalls rise above the sidewalk.
   function townDrain(g,c,t){
+    if(c.lake)return;
     if(t.near>c.cityStart+36 || t.far<c.cityStart-48)return;
     for(const side of [-1,1]){
       const edge=side>0?-3:-265,mid=t.far-c.cityStart+10;
@@ -3938,7 +4172,7 @@ const Scene = (() => {
   }
   function staticTile(g,c,column,row) {
     const y=row*TILE+96,j=c.interchangeAt(y,1500);
-    const key=column+','+row+':'+(y>10800?[c.seed,c.landAt(y),j?.key,j?.decision,c.cityStart,c.dryLake,
+    const key=column+','+row+':'+(y>10800?[c.seed,c.landAt(y),j?.key,j?.decision,c.cityStart,c.dryLake,c.midtown,c.lake?.out,
       Math.abs(y-c.bayAt)<960?c.bayAt:0,Math.abs(y-c.assistance?.at)<450?c.assistance.at:0,
       Math.abs(y-c.incident?.stop)<360?c.incident.stop:0].join('/'):y>3900?c.seed:':');
     if(tiles.has(key)) return tiles.get(key);
@@ -4776,7 +5010,8 @@ const Scene = (() => {
       const px=x-35,py=y-20;
       const u=px/32,v=py/12,rad=Math.hypot(u,v);
       const below=Math.hypot(px/30,(py-3)/11);
-      if(rad>1 && below>1)continue;
+      const cu=(px+2)/14,cv=(py+6)/9,dome=cu*cu+cv*cv;
+      if(rad>1 && below>1 && dome>=1)continue;
       let r=55,b=62,green=60;
       if(rad<=1){
         // A brushed, shallow lens reflecting desert light on its sunward rim.
@@ -4788,7 +5023,6 @@ const Scene = (() => {
         const value=Math.round((91+sheen+facing*29+cut-seam)/7)*7;
         r=value+5;green=value+4;b=value;
       } else if(py>9) {r=44;green=48;b=50;}
-      const cu=(px+2)/14,cv=(py+6)/9,dome=cu*cu+cv*cv;
       if(dome<1){
         const z=Math.sqrt(1-dome),glint=Math.exp(-((cu+.36)**2/.09+(cv+.48)**2/.035));
         const sky=Math.round((34*z-21*cv-12*cu+63*glint)/8)*8;
@@ -4843,28 +5077,6 @@ const Scene = (() => {
       const bank=Math.max(-.105,Math.min(.105,(u.aim-(u.shutdown?.x??u.x))*.0024));
       g.rotate(bank+.17*eased((u.departure||0)*2));
       g.drawImage(hullSprite,-35,-20);
-      if(c.lake && !u.departure){
-        // Each side that loses the cart burns out a bank of running lights.
-        for(const side of [1,2]){
-          const hit=side===c.lake.side,age=clock-c.lake.echo;
-          const flash=hit && age<.66?Math.sin(Math.PI*Math.sqrt(Math.max(0,age)/.66)):0;
-          const live=!(c.lake.sides&side);
-          const sign=side===1?-1:1;
-          for(let i=0;i<4;i++){
-            const rx=sign*(10+i*4),ry=12-i-(i===3?1:0);
-            ink(g,rx-1,ry,3,1,live?'#aedcc5':'#282e34');
-            if(flash>.05){
-              g.globalAlpha=flash;
-              ink(g,rx-1,ry,3,1,'#faf7d0');
-              if(!quietMotion){
-                const step=age*(9+i*4),a=sign*step,b=4*age+age*age*22;
-                trace(g,rx+a,ry+b,rx+a*.68,ry+b*.66,i%2?'#f1c078':'#e6eaa8');
-              }
-              g.globalAlpha=1;
-            }
-          }
-        }
-      }
       g.globalAlpha=charge;
       if(locked)ink(g,-4,13,8,1,beam?'#c2d4be':'#b8ac8f');
       if(beam)ink(g,-2,14,4,1,'#e1e5cc');
@@ -4872,6 +5084,7 @@ const Scene = (() => {
     g.restore();
   }
   function distantSaucers(g,c,left,anchor,clock){
+    if(c.handPractice || c.creature)return;
     if(c.lake || !c.legacy){
       const j=c.interchanges.find(j=>j.lake && c.distance>j.start-1040 && c.distance<j.start+380);
       if(j){
@@ -4894,7 +5107,7 @@ const Scene = (() => {
       if(!c.ufo || !c.lake || c.ufo.entry<1)return;
       if(!hullSprite)hullSprite=makeHull();
       for(let i=0;i<2;i++){
-        const a=eased((c.ufo.age-2-i*4)/2)*(1-eased((c.ufo.departure||0)*2.2));
+        const a=eased((c.ufo.age-9-i*5)/3)*(1-eased((c.ufo.departure||0)*2.2));
         if(!a)continue;
         const sign=i?1:-1,x=-134+sign*(105+63*(1-a))+12*Math.sin(clock*.67+i)-left;
         const y=anchor*(.12+i*.13)+6*Math.sin(clock*.49+3*i);
@@ -4903,13 +5116,12 @@ const Scene = (() => {
       }
       return;
     }
-    const d=c.distance,stageLength=(c.creatureStart-c.ufoStart)/4;
-    if(d<=c.ufoStart+stageLength || d>=c.creatureStart-1600)return;
+    const d=c.distance,stageLength=6500;
+    if(d<=c.ufoStart+stageLength)return;
     if(!hullSprite)hullSprite=makeHull();
     for(let i=0;i<4;i++){
       const at=c.ufoStart+Math.max(1,i)*stageLength;
-      const arrive=eased((d-at)/1800),leave=eased((c.creatureStart-1600-d)/1900);
-      const alpha=arrive*leave;if(alpha<.01)continue;
+      const alpha=eased((d-at)/1800);if(alpha<.01)continue;
       const side=i%2?1:-1,slot=Math.floor(i/2),phase=clock*.11+i*1.73+at*.00003;
       const wx=-134+side*(116+slot*46)+Math.sin(phase)*13;
       const y=anchor*(.16+slot*.21+(i%2)*.12)+Math.sin(phase*.7)*5;
@@ -4930,7 +5142,7 @@ const Scene = (() => {
 
   function gripPose(c,left,anchor,crashSeconds){
     const b=c.creature,a=b?.attack,median=-134-left;
-    const arrival=b?1:eased(((c.ufo?.departure||0)-.16)/.84);
+    const arrival=b.entry;
     const hover=Math.min(119,anchor*.54);
     const restX=(b?.home??-134)-left;
     // In a quick pair the hand bounces off the pad without uncurling.
@@ -4938,11 +5150,10 @@ const Scene = (() => {
     let x=restX,y=anchor-hover,roll=neutral,grip=restGrip;
     let recoil=0,tension=0,altitude=.75,bend=0,contact=0,load=0;
     let shadeX=x,shadeY=y+18;
-    if(!b){
+    if(arrival<1){
       const u=arrival;
-      // The arm eclipses the exiting craft. The fourth and fifth fingers
-      // are still spread as the wrist comes down to highway height.
-      x-=(median+99)*(1-u)+22*Math.sin(Math.PI*u);
+      // The fingers close as the wrist drops into the camera's field.
+      x-=(b.leaving?-1:1)*((restX+99)*(1-u)+22*Math.sin(Math.PI*u));
       y-=(y+134)*(1-u)+18*Math.sin(Math.PI*u);
       roll-=.30*(1-u);bend=-9*Math.sin(Math.PI*u);
       grip=restGrip*eased((u-.39)/.61);
@@ -5328,7 +5539,7 @@ const Scene = (() => {
       windPumps(g,c,left,far,width,height,c.elapsed+crashSeconds);
     }
     const sunset=Math.max(.72*(c.weather?.warm||0),eased((c.distance-(c.cityStart-4800))/11600)*(1-eased((c.distance-(c.desertStart-6100))/(c.dryLake?8100:6100))));
-    const night=eased((c.distance-(c.cityStart-2100))/11500)*(1-eased((c.distance-(c.desertStart-7000))/(c.dryLake?11600:7000)));
+    const night=c.lake?0:eased((c.distance-(c.cityStart-2100))/11500)*(1-eased((c.distance-(c.desertStart-7000))/(c.dryLake?11600:7000)));
     const trees=vergeTrees(c,left,far,width,height);
     const treeHit=impact?.wall?.tree?impact.wall:c.runoffTree;
     if(typeof Palms!=='undefined')Palms.draw(g,c,left,far,width,height,c.elapsed+crashSeconds,night,sunset,treeHit,crashSeconds-(treeHit?.delay??0),trees.palms);
@@ -5347,7 +5558,7 @@ const Scene = (() => {
     if(typeof Flyovers!=='undefined')Flyovers.ground(g,c,left,far,width,height,c.elapsed+crashSeconds);
     const flyby=typeof Seaplane!=='undefined' && !c.lake && Seaplane.shadow(g,c,left,far,width,height,c.elapsed+crashSeconds,quietMotion);
     c.flyby=flyby?{dx:flyby.x+left-c.x,t:flyby.t,opacity:flyby.opacity}:null;
-    if(!quietMotion && far>c.cityStart-43 && far-height<c.cityStart+28){
+    if(!c.lake && !quietMotion && far>c.cityStart-43 && far-height<c.cityStart+28){
       const now=c.elapsed+crashSeconds;
       g.save();
       for(const s of [-1,1])for(let i=0;i<26;i++){
@@ -5447,7 +5658,7 @@ const Scene = (() => {
         }
       }
     }
-    const takeover=c.creature || c.ufo?.departure>.16;
+    const takeover=c.creature;
     if(takeover)drawPlayback(g,c,left,anchor,crashSeconds,true);
     if(c.crashReason==='abducted'){
       const lift=eased(crashSeconds/1.1);

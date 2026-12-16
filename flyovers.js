@@ -148,10 +148,12 @@ const Flyovers = (() => {
       if(x===undefined)continue;
       const dx=Math.round(q.x+u*q.k)-x,dy=Math.round(q.y+(y-p.y)*q.k)-y;
       const steps=Math.max(1,Math.abs(dx),Math.abs(dy));
-      g.fillStyle='#13212b54';g.fillRect(x-9,y-3,31,13);g.fillRect(x-5,y+10,23,3);
-      g.fillStyle='#525e60';g.fillRect(x-11,y-7,22,15);
-      g.fillStyle='#737d79';g.fillRect(x-12,y-7,24,13);
-      g.fillStyle='#9ea59a';g.fillRect(x-12,y-7,22,12);
+      // The plinth is already in the deck's shade. A chipped bevel and
+      // a narrow contact shadow seat the column against the verge.
+      g.fillStyle='#17272f45';g.fillRect(x-10,y-4,27,13);g.fillRect(x-7,y+9,21,2);
+      g.fillStyle='#344448';g.fillRect(x-11,y-6,22,14);g.fillRect(x-9,y+8,18,1);
+      g.fillStyle='#515f5e';g.fillRect(x-12,y-5,24,11);g.fillRect(x-10,y+5,20,2);
+      g.fillStyle='#818a80';g.fillRect(x-11,y-6,21,11);g.fillRect(x-10,y+5,18,1);
       for(let i=0;i<=steps;i++){
         const xx=x+Math.round(dx*i/steps),yy=y+Math.round(dy*i/steps);
         const cap=i>steps*.65,w=cap?13:8;
@@ -175,55 +177,11 @@ const Flyovers = (() => {
       }
     }
   }
-  // A pair of recessed shoulder lights locates the underpass when its
-  // roadway is above the lens. The housings follow the actual lane edge.
-  function lightWells(g,c,r,p){
-    const lanes=c.roads(r.y),service=lanes[2] && r.x>lanes[1].right;
-    for(const sign of [-1,1]){
-      const i=service?2:sign<0?0:1;
-      let u=0,y;
-      for(let j=0;j<4;j++){
-        y=r.y+r.rise(u-r.z*.7)-r.z*.5;
-        const bank=c.roads(y)[i];
-        if(!bank)break;
-        const verge=sign<0?(service?7:c.shoulderWidth(y,true)):c.shoulderWidth(y,false);
-        u=(sign>0?bank.right:bank.left)+sign*(verge+6)-r.x;
-      }
-      const x=Math.round(p.x+u),top=Math.round(p.y+r.y-y);
-      if(x< -42 || x>g.canvas.width+42)continue;
-      // Join the lamps with a concrete wing wall just beyond the shoulder.
-      const t=r.lanes===2?22:12,len=t+12;
-      g.save();g.translate(x,top);g.scale(sign,1);
-      g.fillStyle='#15263355';g.fillRect(-3,-len+2,12,len*2+2);
-      g.fillStyle='#28373d';g.fillRect(-2,-len,9,len*2);
-      g.fillStyle='#505c5c';g.fillRect(-1,-len,7,len*2-2);
-      g.fillStyle='#79817a';g.fillRect(2,-len,4,len*2-2);
-      g.fillStyle='#9a9f93';g.fillRect(2,-len,1,len*2-2);
-      for(const dy of [1-len,0,len-3]){
-        g.fillStyle='#3c4b50';g.fillRect(-1,dy,7,2);
-        g.fillStyle='#81897d';g.fillRect(2,dy,4,1);
-      }
-      g.restore();
-      for(const dy of [-t,t]){
-        const py=top+dy;
-        g.save();g.translate(x,py);
-        const a=g.createRadialGradient(0,0,0,0,0,38);
-        a.addColorStop(0,'#ffcf8060');a.addColorStop(.38,'#e7a66326');a.addColorStop(1,'#d6995300');
-        g.fillStyle=a;g.fillRect(-38,-38,76,76);
-        g.fillStyle='#263438';g.fillRect(-2,-5,5,10);
-        g.fillStyle='#846f50';g.fillRect(-1,-4,3,8);
-        g.fillStyle='#e7b269';g.fillRect(-1,-3,3,6);
-        g.fillStyle='#f8dca0';g.fillRect(-sign,-3,1,6);
-        g.restore();
-      }
-    }
-  }
   function ground(g,c,left,far,width,height){
     for(const r of visible(c,left,far,width,height)){
       const p=camera(r,left,far,width,height,0);
       shade(g,r,p,r.z);
       piers(g,c,r,p,camera(r,left,far,width,height,r.z-5));
-      lightWells(g,c,r,p);
     }
   }
   function traffic(g,r,p,clock,{car,carShadow}){
@@ -274,10 +232,14 @@ const Flyovers = (() => {
         shade(stack,r,camera(r,left,far,width,height,last.z),r.z-last.z);
         stack.globalCompositeOperation='source-over';
       }
+      // The recessed girder and overhanging slab have different heights.
+      // Each reveals its near face naturally as the viewpoint moves.
       const base=camera(r,left,far,width,height,r.z-11);
+      const slab=camera(r,left,far,width,height,r.z-3);
       strip(stack,r,base,-r.half+1,r.half,'#25353d');
-      strip(stack,r,base,-r.half+2,r.half-1.5,'#526060');
-      strip(stack,r,base,r.half-4,r.half-2,'#374a51');
+      strip(stack,r,base,-r.half+2,r.half-1.5,'#415052');
+      strip(stack,r,slab,-r.half,r.half+1,'#2c3b40');
+      strip(stack,r,slab,-r.half+1,r.half,'#5a6664');
       // Snap shared tile boundaries in screen space. WebKit antialiases
       // fractional image edges even with smoothing disabled, exposing a
       // narrow seam over the traffic below if each tile scales separately.

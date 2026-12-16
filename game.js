@@ -35,14 +35,16 @@
   } catch { /* Local-file play can use a session high score. */ }
 
   function areaName() {
+    if(Course.lake && Course.distance>=Course.lake.out)return 'I-'+Course.lake.exit.id+' '+Course.lake.exit.dir;
     if(Course.dryLake && Course.distance>=Course.desertStart)return 'Dry Lake Road';
     const j=Course.interchangeAt(Course.distance);
-    if(Course.onService && j)return j.city?'Downtown':j.to.name+' / '+j.to.id;
+    if(Course.onService && j)return j.city||j.lake?j.to.name:j.to.name+' / '+j.to.id;
+    if(Course.lake)return 'Dry Lake Road';
     if(Course.distance>=Course.freewayEnd && (Course.distance<Course.cityStart || Course.distance>=Course.desertStart)){
       const r=Course.motorway;
       return r.id===26?'Route 26':'I-'+r.id+' '+r.dir;
     }
-    if(Course.distance>=Course.coreStart)return 'Grand Avenue';
+    if(Course.distance>=Course.coreStart)return Course.midtown?'Central Avenue':'Grand Avenue';
     if(Course.distance>=Course.freightStart)return Course.route === 'river' ? 'River Works' : 'Freight District';
     if(Course.distance>=Course.oldQuarterStart)return 'Old Quarter';
     if(Course.distance>=Course.cityStart)return 'City Limits';

@@ -51,15 +51,18 @@ const Seaplane=(()=>{
     const yaw=Math.atan2(vx,c.forwardSpeed+drift+bend*t);
     const bank=dir*side*(.12+.37*Math.cos(t*1.66+((h>>>19)%23-11)*.061));
     const altitude=65+9*Math.sin(t*.82+run)+8*Math.cos(t*.38);
-    const room=clamp((height-290)/124);
-    const y=far-Math.round(d)+52+room*20-drift*t-.5*bend*t*t;
-    const scale=.81+room*.105+altitude*.001;
+    // Leave the cart clear and both wingtips in frame on short viewports.
+    // A banked pass needs up to 70 pixels of the space behind the cart.
+    const fit=clamp((height*.3-18)/70);
+    const room=clamp((height-296)/124);
+    const y=far-Math.round(d)+18+34*fit+room*20-drift*t-.5*bend*t*t;
+    const scale=(.81+room*.105+altitude*.001)*fit;
     return {x,y,bank,yaw,altitude,opacity,clock,t,tilt:.81+.19*room,
       sun:1-.7*(c.weather?.cloud||0),scale};
   }
 
-  // Rasterise the airframe and its sun projection on the same pixel grid as
-  // the road. u points to starboard, v aft and z upwards. The two pontoons,
+  // Rasterise the airframe on the road's pixel grid. Local coordinates
+  // point to starboard (u), aft (v) and upwards (z). The two pontoons,
   // upper wing and vertical fin move about the same roll axis at different
   // heights. Their silhouettes open and close as the pilot levels the wings.
   let layer,ctx,raster,rgba;
@@ -68,7 +71,7 @@ const Seaplane=(()=>{
     glint=0xf5e8bb,salt=0xdad7b9,pale=0xc6cbc0,alloy=0x929f99,
     bronze=0x916135,ochre=0xb27b3d,amber=0xd8a64d,gold=0xe5b95e,light=0xeacb81;
   const packed=n=>0xff000000 | ((n&255)<<16) | (n&65280) | n>>>16;
-  function render(p,shade){
+  function render(p){
     if(!layer){
       layer=document.createElement('canvas');layer.width=layer.height=size;
       ctx=layer.getContext('2d');
@@ -77,17 +80,15 @@ const Seaplane=(()=>{
     rgba.fill(0);
     const angle=p.yaw,cs=Math.cos(angle),sn=Math.sin(angle);
     const co=Math.cos(p.bank),si=Math.sin(p.bank);
-    const k=shade ? .84*p.scale : p.scale;
+    const k=p.scale;
     const proj=(u,v,z=0)=>{
       const xx=u*co+z*si,zz=z*co-u*si-.026*v;
-      return [half+k*(xx*cs-v*sn+(shade?-zz*.7:0)),
-              half+k*p.tilt*(xx*sn+v*cs-zz*(shade ? .49 : .35))];
+      return [half+k*(xx*cs-v*sn),half+k*p.tilt*(xx*sn+v*cs-zz*.35)];
     };
-    const paint=color=>packed(shade?0x142532:color);
     // Only convex panels. Fill half-open horizontal spans so shared seams
     // don't tear as the plane rolls between two native pixels.
     function panel(color,vertices){
-      const points=vertices.map(a=>proj(...a)),col=paint(color);
+      const points=vertices.map(a=>proj(...a)),col=packed(color);
       let lo=128,hi=0;
       for(const a of points){lo=Math.min(lo,a[1]);hi=Math.max(hi,a[1]);}
       for(let y=Math.ceil(lo);y<hi;y++){
@@ -104,7 +105,7 @@ const Seaplane=(()=>{
     function seam(color,a,b){
       const [x,y]=proj(...a),[X,Y]=proj(...b);
       const steps=Math.ceil(Math.max(Math.abs(x-X),Math.abs(y-Y)))||1;
-      const col=paint(color);
+      const col=packed(color);
       for(let i=0;i<=steps;i++)rgba[Math.round(y+(Y-y)*i/steps)*size+Math.round(x+(X-x)*i/steps)]=col;
     }
     const sides=[-1,1];
@@ -125,11 +126,9 @@ const Seaplane=(()=>{
       seam(alloy,A(0,9,-8),[s*4,7,-2]);
       seam(slate,[0,-1,-3],[s*32,-4,4]);
       seam(slate,[0,4,-3],[s*32,0,4]);
-      if(!shade){
-        seam(alloy,A(-2,-12,-8),A(2,-12,-8));
-        seam(alloy,A(-2,11,-8),A(1,11,-8));
-        seam(blue,A(-2,-16,-8),A(2,-16,-8));
-      }
+      seam(alloy,A(-2,-12,-8),A(2,-12,-8));
+      seam(alloy,A(-2,11,-8),A(1,11,-8));
+      seam(blue,A(-2,-16,-8),A(2,-16,-8));
     }
     // Rounded tailplane with dark tips and separate elevators.
     for(const s of sides){
@@ -145,20 +144,18 @@ const Seaplane=(()=>{
     panel(blue,[[-4,-21],[4,-21],[6,-9],[6,6],[1,36],[-1,36],[-6,6],[-6,-9]]);
     panel(ochre,[[-4,-21,1],[4,-21,1],[5,-9,2],[5,6,2],[1,34],[-1,34],[-5,6,2],[-5,-9,2]]);
     panel(amber,[[-4,-21,2],[3,-21,2],[4,-14,2],[4,6,3],[.5,33],[-1,33],[-4,6,3]]);
-    if(!shade){
-      panel(gold,[[-3,-21,2],[2,-21,2],[3,-13,2],[-3,-13,2]]);
-      for(const s of sides){
-        seam(salt,[s*5,7,2],[s,31,1]);
-        seam(blue,[s*4,-20,1],[s*5,-11,1]);
-      }
-      seam(ink,[-4,-16,2],[4,-16,2]);seam(salt,[-4,-15,2],[3,-15,2]);
-      panel(ink,[[-4,-14,3],[4,-14,3],[6,-7,3],[-6,-7,3]]);
-      panel(slate,[[-3,-13,3],[3,-13,3],[5,-8,3],[-5,-8,3]]);
-      seam(glass,[-3,-12,3],[3,-12,3]);seam(pale,[-3,-11,3],[-1,-11,3]);
-      seam(blue,[0,-13,3],[0,-8,3]);
-      seam(ochre,[-3,19,2],[2,19,2]);seam(light,[-3,20,2],[1,20,2]);
-      seam(ink,[-2,11,4],[0,12,5]);
+    panel(gold,[[-3,-21,2],[2,-21,2],[3,-13,2],[-3,-13,2]]);
+    for(const s of sides){
+      seam(salt,[s*5,7,2],[s,31,1]);
+      seam(blue,[s*4,-20,1],[s*5,-11,1]);
     }
+    seam(ink,[-4,-16,2],[4,-16,2]);seam(salt,[-4,-15,2],[3,-15,2]);
+    panel(ink,[[-4,-14,3],[4,-14,3],[6,-7,3],[-6,-7,3]]);
+    panel(slate,[[-3,-13,3],[3,-13,3],[5,-8,3],[-5,-8,3]]);
+    seam(glass,[-3,-12,3],[3,-12,3]);seam(pale,[-3,-11,3],[-1,-11,3]);
+    seam(blue,[0,-13,3],[0,-8,3]);
+    seam(ochre,[-3,19,2],[2,19,2]);seam(light,[-3,20,2],[1,20,2]);
+    seam(ink,[-2,11,4],[0,12,5]);
     panel(blue,[[0,22,1],[0,30,10],[0,34,11],[0,36,0]]);
     seam(gold,[0,22,1],[0,31,10]);seam(salt,[0,31,10],[0,34,11]);
     seam(ink,[0,34,11],[0,36,0]);
@@ -172,7 +169,6 @@ const Seaplane=(()=>{
       panel(ochre,[A(0,-8),A(40,-8),A(45,-6),A(47,-3),A(47,2),A(44,4),A(10,7),A(0,7)]);
       panel(lit?gold:amber,[A(0,-8),A(40,-8),A(43,2),A(11,6),A(0,6)]);
       panel(blue,[A(36,-8),A(40,-8),A(45,-6),A(47,-3),A(47,2),A(44,4),A(36,5)]);
-      if(shade)continue;
       panel(salt,[A(33,-8),A(35,-8),A(35,5),A(33,5)]);
       panel(slate,[A(36,-8),A(40,-8),A(45,-6),A(46,-4),A(36,-5)]);
       seam(lit?salt:light,A(1,-8),A(33,-8));
@@ -184,54 +180,57 @@ const Seaplane=(()=>{
       seam(bronze,A(11,-4),A(12,-4));seam(light,A(11,-5),A(12,-5));
       seam(s>0?0x85ac91:0xcb6650,A(47,-3),A(47,-1));
     }
-    if(!shade){
-      seam(light,[-5,-7,5],[-5,4,5]);
-      seam(ochre,[5,-7,5],[5,5,5]);seam(salt,[0,0,6],[0,2,7]);
-      const wink=Math.exp(-((p.t+.27)**2)*85)*p.sun;
-      if(wink>.15){
-        const x=(p.bank>0?-1:1)*(16+p.t*29);
-        const w=Math.ceil(8*wink);
-        seam(glint,[x-w,-8,5],[x+w,-8,5]);
-        if(wink>.61)seam(0xfff9d8,[x,-9,5],[x,-7,5]);
-      }
-      // A blurred prop disc seen edge-on with two polished blade tips.
-      const blade=(a,n)=>[a*Math.cos(n),-24,a*Math.sin(n)];
-      for(let i=0;i<2;i++){
-        const n=p.clock*39+i*Math.PI;
-        for(let j=3;j>=0;j--){
-          const a=n-.13*j;
-          const [x,y]=proj(...blade(10,a)),[X,Y]=proj(...blade(1.5,a));
-          for(let m=0;m<10;m++){
-            const ix=Math.round(x+(X-x)*m/10)+size*Math.round(y+(Y-y)*m/10);
-            if(rgba[ix]>>>24===255)continue;
-            const col=m===0?glint:m<4?pale:blue;
-            rgba[ix]=(packed(col)&0xffffff)|((j?40:150)<<24);
-          }
+    seam(light,[-5,-7,5],[-5,4,5]);
+    seam(ochre,[5,-7,5],[5,5,5]);seam(salt,[0,0,6],[0,2,7]);
+    const wink=Math.exp(-((p.t+.27)**2)*85)*p.sun;
+    if(wink>.15){
+      const x=(p.bank>0?-1:1)*(16+p.t*29);
+      const w=Math.ceil(8*wink);
+      seam(glint,[x-w,-8,5],[x+w,-8,5]);
+      if(wink>.61)seam(0xfff9d8,[x,-9,5],[x,-7,5]);
+    }
+    // A blurred prop disc seen edge-on with two polished blade tips.
+    const blade=(a,n)=>[a*Math.cos(n),-24,a*Math.sin(n)];
+    for(let i=0;i<2;i++){
+      const n=p.clock*39+i*Math.PI;
+      for(let j=3;j>=0;j--){
+        const a=n-.13*j;
+        const [x,y]=proj(...blade(10,a)),[X,Y]=proj(...blade(1.5,a));
+        for(let m=0;m<10;m++){
+          const ix=Math.round(x+(X-x)*m/10)+size*Math.round(y+(Y-y)*m/10);
+          if(rgba[ix]>>>24===255)continue;
+          const col=m===0?glint:m<4?pale:blue;
+          rgba[ix]=(packed(col)&0xffffff)|((j?40:150)<<24);
         }
       }
-      seam(ink,[-1,-23],[1,-23]);seam(alloy,[-1,-24],[1,-24]);seam(glint,[-1,-25],[0,-25]);
     }
+    seam(ink,[-1,-23],[1,-23]);seam(alloy,[-1,-24],[1,-24]);seam(glint,[-1,-25],[0,-25]);
     ctx.putImageData(raster,0,0);
   }
   function shadow(g,c,left,far,width,height,clock,quietMotion){
     if(quietMotion)return null;
     const p=pose(c,left,far,width,height,clock);
     if(!p)return null;
-    render(p,true);
-    // Unproject the near-camera wing to the water or road before shifting
-    // its shadow south-east. The light and airframe separate with altitude.
-    const x=Math.round(p.x+.16*(width*.5-p.x)+p.altitude*.7)-half;
-    const y=Math.round(p.y+.16*(height*.5-p.y)+p.altitude*.4)-half;
+    // At flying height only a soft band of shade under the broad wing
+    // reaches the ground. Keep it close on narrow screens and let it
+    // contract as the wing banks. This pass falls underneath traffic.
     g.save();
-    const alpha=p.opacity*p.sun;
-    g.globalAlpha=alpha*.07;
-    g.drawImage(layer,x-1,y-1);g.drawImage(layer,x+1,y+1);
-    g.globalAlpha=alpha*.19;g.drawImage(layer,x,y);
+    g.translate(p.x+p.altitude*.17,p.y+p.altitude*.12);
+    g.scale(p.scale,p.scale*p.tilt);
+    g.rotate(p.yaw);
+    g.scale(48*Math.cos(p.bank),18);
+    const shade=g.createRadialGradient(0,0,0,0,0,1);
+    shade.addColorStop(0,'rgba(20,37,50,.20)');
+    shade.addColorStop(.5,'rgba(20,37,50,.13)');
+    shade.addColorStop(1,'rgba(20,37,50,0)');
+    g.globalAlpha=p.opacity*p.sun;
+    g.fillStyle=shade;
+    g.fillRect(-1,-1,2,2);
     g.restore();
     return p;
   }
   function over(g,p){
-    render(p,false);
+    render(p);
     g.save();g.globalAlpha=p.opacity;
     g.drawImage(layer,Math.round(p.x)-half,Math.round(p.y)-half);
     g.restore();

@@ -348,10 +348,10 @@ const WheelSound = (() => {
     if(ctx.currentTime<nextMix)return;
     const now=ctx.currentTime;
     nextMix=now+.045;
-    if(c.ufo?.departure>.16 && lastTakeover!==c.ufo){
-      play(hand.rush,.66,.46);lastTakeover=c.ufo;
+    if(c.creature && lastTakeover!==c.creature){
+      play(hand.rush,.66,.46);lastTakeover=c.creature;
     }
-    if(!c.ufo)lastTakeover=null;
+    if(!c.creature)lastTakeover=null;
     const overhead=c.air?Math.max(0,1-Math.hypot(c.air.x-c.x,c.air.lead)/400):0;
     rotor.level.setTargetAtTime(.56*overhead,now,.22);
     const fly=c.flyby,rail=c.railSound;

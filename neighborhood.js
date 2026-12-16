@@ -40,11 +40,12 @@ const Neighborhood=(()=>{
   // district or looking farther ahead on a phone must leave the same skyline.
   function roofType(p,c){
     if(!roofs.has(p)){
-      const blocks=[...c.cityParcels(c.oldQuarterStart,c.desertStart)]
+      const blocks=[...c.cityParcels(c.cityStart,c.desertStart)]
         .filter(b=>!b.depth && frontage(b,c)).sort((a,b)=>a.near-b.near || a.side-b.side);
       const recent=[];
       for(const b of blocks){
-        const pool=b.freight || b.near>=c.freightStart && b.near<c.coreStart?[1,2,4,5,7,8]:[0,1,2,3,4,5,6,7,8];
+        const pool=b.near<c.oldQuarterStart?[0,1,2,3,4,5]:
+          b.freight || b.near>=c.freightStart && b.near<c.coreStart?[1,2,4,5,7,8]:[0,1,2,3,4,5,6,7,8];
         const picks=pool.filter(k=>!recent.includes(k));
         const kind=picks[hash(b.seed^b.near,c.seed)%picks.length];
         roofs.set(b,kind);
@@ -75,7 +76,7 @@ const Neighborhood=(()=>{
     const awning=arrival?((n>>>12)%3===0?0:block===3?11:Math.min(23,floor(h*.26))):
       store && h>59 && (n>>>8)%4===0?11+(n>>>4)%5:0;
     const escape=!arrival && store && !awning && h>=78 && height>=55 && (n>>>14)%3===0;
-    const roof=arrival?(n>>>23)%6:p.depth?[2,4,8,5,1,7][n%6]:roofType(p,c);
+    const roof=p.depth?[2,4,8,5,1,7][n%6]:roofType(p,c);
     const loading=mill && (!p.freight || (n>>>14)%4!==0);
     return {n,h,shade,height,entry,brick,awning,roof,mill,arrival,escape,loading,
       lit:(n>>>5)%(mill?4:3)===0};
@@ -332,10 +333,8 @@ const Neighborhood=(()=>{
       if(k%3!==0)rect(x+k%4,y+(k>>>5)%3,1+(k>>>8)%3,1,k%2?'#a291851f':'#1e2b371c');
     }
     if(a.arrival){
-      for(let x=11;x<w-5;x+=kind===4?7:19){
+      if(kind!==4 && kind!==3)for(let x=11+n%9;x<w-5;x+=16+(n>>>8)%11)
         rect(x,5,1,h-9,'#19243344');
-        if(kind===4)rect(x+1,5,1,h-9,'#82868138');
-      }
     }else{
       // Patched flashing, shadows and stains follow the low parapet.
       rect(1,1,w-2,2,'#27323b4a');rect(1,2,2,h-4,'#2f343d49');
@@ -358,58 +357,48 @@ const Neighborhood=(()=>{
       rect(sx+2,ty+2,20,1,'#a29a88');rect(sx+6,ty+3,2,8,'#6a6663');
       rect(sx+3,ty+11,8,2,'#5b5d60');
     }
-    if(kind===0 || a.arrival && kind===3){
-      // Recessed shared terrace, cedar boards and raised planting troughs.
-      const th=Math.min(h-17,a.arrival?(kind===3?45+(n>>>7)%30:79):49+(n>>>7)%42);
-      const tw=Math.min(w-52,a.arrival?(kind===3?34:56):40+(n>>>5)%20);
-      rect(8,8,tw,th,'#353c46');rect(9,9,tw-2,th-2,'#79665b');
-      for(let y=10;y<7+th;y+=3)rect(9,y,tw-2,1,'#625451');
-      for(let y=11;y<4+th;y+=9)rect(14+hash(n,y)%(tw-11),y-1,1,8,'#584f4e');
-      for(let y=12;y<th;y+=19){
-        const length=Math.min(th+4-y,14);
-        if(length<6)break;
-        lift(11,y,8,length,3,'brick');
-        rect(11,y,8,length,'#b58a67');rect(12,y+1,6,length-2,'#4d544c');
-        for(let i=1;i<length-2;i+=2){
-          const u=hash(y+i,n),x=12+u%3;
-          rect(x,y+i,4,3,'#355354');rect(x+1,y+i,3,2,'#618069');
-          if(u%2)rect(x,y+i,2,1,'#95a26e');
-          if(u%7===0)rect(x+2,y+i+1,1,1,'#d49d6f');
-        }
+    if(kind===0){
+      // The service walk ends at a capped flue. Several generations of
+      // sealant show around its base and on the old membrane joints.
+      const dx=10+4*(n%3),x=13+(n>>>9)%11,y=10+(n>>>15)%Math.max(1,h-37);
+      const px=x+floor(dx*.5);
+      for(let tx=px;tx<w-51;tx+=6)rect(tx,ty+3,5,6,'#b1b0a030');
+      for(let v=y+9;v<ty+2;v+=6)rect(px,v,6,5,'#b1b0a030');
+      rect(x-3,y-3,dx+6,14,'#323940');rect(x-1,y-1,dx+2,10,'#6e6b65');
+      lift(x,y,dx,8,7+(n>>>7)%5,'brick');
+      rect(x,y,dx,8,'#8a7665');rect(x,y,dx,1,'#a6927a');
+      for(let i=2;i<dx-2;i+=4){
+        rect(x+i,y+2,3,4,'#3b4043');rect(x+i,y+5,3,1,'#635952');
       }
-      if(tw>=37 && th>=32){
-        const bx=tw-14,by=15;
-        for(const k of [0,12]){
-          lift(bx+k,by+1,4,10,3,'brick');
-          rect(bx+k,by+1,4,10,'#503f3e');rect(bx+k+1,by+2,2,8,'#c1a17c');
-        }
-        lift(bx+5,by,6,12,5,'brick');rect(bx+5,by,6,12,'#d1ab7d');rect(bx+6,by+1,4,10,'#aa7c5a');
+      for(let i=0;i<5;i++){
+        const k=hash(i,n),u=7+k%(w-34),v=6+(k>>>11)%(h-19);
+        if(u<x+dx+5 && v+8>y-4 && v<y+14 || u+25>w-55 && v+8>ty)continue;
+        rect(u,v,11+k%12,3+(k>>>8)%5,'#28323f37');
+        rect(u+1,v,10+k%12,1,'#88837c3b');
       }
     }else if(kind===3){
-      // Limestone pavers with an L-shaped hedge sheltering a bench.
-      const length=Math.min(56,w-29),depth=Math.min(58,h-18),y=n&128?9:h-depth-9;
-      rect(9,y,length,depth,'#504f52');
-      for(let i=1;i<length;i+=7)for(let j=1;j<depth;j+=7)
-        rect(9+i,y+j,Math.min(6,length-i),Math.min(6,depth-j),hash(n+i,j)%4?'#857970':'#928373');
-      for(const [x,v,dx,dy] of [[12,y+3,length-7,7],[12,y+11,7,depth-14]]){
-        lift(x,v,dx,dy,5,'brick');
-        rect(x,v,dx,dy,'#564842');
-        rect(x,v,dx,1,'#bd9671');
-        rect(x+1,v+1,dx-2,dy-2,'#354948');
-        for(let i=1;i<dx-3;i+=3)for(let j=1;j<dy-3;j+=3){
-          const leaf=hash(n+i,j);
-          rect(x+i,v+j,3,3,leaf%2?'#516958':'#42605a');
-          rect(x+i,v+j,2,1,leaf%3?'#778464':'#8d996a');
+      // A shallow roof draining to a recessed copper valley. Stagger the
+      // sheet joins and catch a little light along each folded return.
+      const valley=floor(w*(.23+.05*((n>>>12)%7))),gap=11+(n>>>3)%6;
+      rect(4,4,valley-4,h-8,'#90877627');rect(valley+1,4,w-valley-5,h-8,'#1b283736');
+      for(let side=0;side<2;side++){
+        const x=side?valley+3:5,dx=side?w-valley-8:valley-7;
+        for(let y=9+side*6;y<h-5;y+=gap){
+          rect(x,y,dx,1,'#1f293c50');rect(x,y+1,dx,1,'#aaa59632');
+          const u=hash(n,y)%Math.max(1,dx-6);
+          rect(x+u,y-2,5,2,'#afa38e19');
         }
       }
-      const bx=9+length-27;
-      lift(bx,y+14,20,6,3,'brick');
-      rect(bx,y+14,20,6,'#5e4941');
-      for(let i=0;i<3;i++)rect(bx+1,y+14+i*2,18,1,i?'#a87857':'#d4a678');
-    }else if(kind===2 || a.arrival && kind===4){
+      rect(valley-2,4,5,h-8,'#313d45');rect(valley,4,2,h-8,'#61706c');
+      rect(valley+2,4,1,h-8,'#8a9182');
+      for(const y of [5,h-10]){
+        rect(valley-3,y,7,5,'#39424a');
+        for(let k=-2;k<3;k+=2)rect(valley+k,y,1,4,'#76807b');
+      }
+    }else if(kind===2){
       // Rows of inward facing factory rooflights.
-      const length=Math.min(w-42,20+8*((n>>>4)%6)),start=a.arrival?(kind===4?12:19):13+n%12;
-      const stride=kind===2?26+(n>>>13)%18:37+(n>>>13)%24;
+      const length=Math.min(w-42,20+8*((n>>>4)%6)),start=13+n%12;
+      const stride=29+(n>>>13)%19;
       for(let y=11+n%9;y<h-20;y+=stride){
         lift(start,y,length,12,4,'glass');
         rect(start,y,length,12,'#353f4c');
