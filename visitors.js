@@ -80,8 +80,8 @@ const Visitors=(()=>{
     if(type==='fishing')s.birds={x:v.x,y:v.y,v:v.speed,start:now,at:v.encounterTime};
   }
 
-  function convertible(g,v,ox,oy,time,{ink,trace,bevel,mix}){
-    const k=v.visitor.k,paint=v.color;
+  function convertible(g,v,ox,oy,time,{ink,trace,bevel,mix},k=v.visitor.k){
+    const paint=v.color;
     const tan=(k&16)?'#b48868':'#c7b999';
     const dark=mix(tan,'#362e2d',.54),bright=mix(tan,'#fff0cf',.42);
     const shine=mix(paint,'#f5e2bd',.51),chrome='#b2b7ab';
@@ -484,5 +484,5 @@ const Visitors=(()=>{
       }
     }
   }
-  return {reset,book,trim,gulls};
+  return {reset,book,trim,gulls,convertible};
 })();

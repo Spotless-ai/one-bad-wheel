@@ -188,5 +188,5 @@ const Pier=(()=>{
     }
     g.restore();
   }
-  return {draw,locate};
+  return {draw,locate,treeAt};
 })();

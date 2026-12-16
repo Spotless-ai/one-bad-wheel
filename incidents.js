@@ -25,7 +25,7 @@ const Incidents=(()=>{
     h%13===4?'pass':h%13===0?'skiff':null;
   const opener=h=>special(h)??(h%9===7?'yield':openings[h%openings.length]);
   const opening=seed=>opener(hash(seed,0xe36ba));
-  const rare=['lunch','soak','wrongExit'];
+  const rare=['lunch','soak','wrongExit','hat','mattress','bin'];
   const rested=seed=>rare[hash(seed,0x5c4b)%25]??(hash(seed,0x7977)%15===0?'radar':opener(hash(seed,17)));
   const previous=[];
   function freshSeed(){
@@ -87,7 +87,8 @@ const Incidents=(()=>{
   }
   function begin(c,kind,key,x,safeX,y,at,car=null){
     const s=c.hazards;
-    const asset=kind==='lunch'?LunchRun:kind==='soak'?Soak:kind==='wrongExit'?WrongExit:
+    const asset=kind==='hat'?Sunhat:kind==='mattress'?MovingDay:kind==='bin'?Curbside:
+      kind==='lunch'?LunchRun:kind==='soak'?Soak:kind==='wrongExit'?WrongExit:
       kind==='radar'?SpeedTrap:kind==='float'?FloatTrip:kind==='ducks'?CrossingFlock:
       kind==='spill'?Spill:kind==='works'?Works:kind==='flat'?Flat:
       kind==='tread'?Tread:kind==='yield'?MoveOver:kind==='skiff'||kind==='pass'?Highway:
@@ -177,6 +178,20 @@ const Incidents=(()=>{
       // On Millhaven opposing lanes can be occupied. Never plan a move
       // that would force the cart into an oncoming vehicle.
       const neighbors=c.traffic.filter(b=>b!==v && (local?b.district===c.route:b.speed>0));
+      if(kind==='hat'||kind==='mattress'){
+        const hat=kind==='hat',rain=c.weather.front;
+        if(c.wanted || local && c.route!=='river' || v.rack ||
+           Math.abs(v.x-x)>4 || rain?.rain && at>rain.start-2 && at<rain.stop+3 ||
+           neighbors.some(b=>Math.abs(b.encounterTime-at)<1.83))continue;
+        // Leave room behind the convertible to catch the passenger's hat.
+        if(hat && (c.sunhat || (local?v.branchLane!==0:v.lane!==2) ||
+            !local && c.landscape(y,1)<.58))continue;
+        if(!hat && (local?v.branchLane!==1:v.lane!==4))continue;
+        Object.assign(v,{model:hat?0:2,color:(hat?
+          ['#a14d3f','#437980','#c4ac77','#5b8671']:['#677982','#935144','#57746c','#917451'])[key%4]});
+        begin(c,kind,key,x,safeX,y,at,v);
+        return true;
+      }
       if(kind==='lunch'||kind==='soak'){
         const rain=c.weather.front;
         if(c.wanted || (local?c.route!=='river' || v.branchLane!==1:v.lane!==4) ||
@@ -288,6 +303,38 @@ const Incidents=(()=>{
     }
     return false;
   }
+  function curbside(c,key,distanceAt){
+    if(c.route!=='river' || c.wanted || c.distance>7800)return false;
+    // Fit the roll between real cars. The bin can only start on an open
+    // piece of sidewalk away from tree trunks, the pier and the park path.
+    const cars=c.traffic.filter(v=>v.district==='river');
+    const first=c.elapsed+4.3,landing=Pier.locate(c)?.y;
+    const gaps=cars.map(v=>v.encounterTime).sort((a,b)=>a-b);
+    const options=[first+1.15];
+    for(let j=1;j<gaps.length;j++){
+      const t=(gaps[j-1]+gaps[j])*.5;
+      if(t>first && t<first+4.2)options.push(t);
+    }
+    for(const at of options){
+      const y=distanceAt(at),dt=at-c.elapsed;
+      if(y<4900 || y>8370 || !soundsClear(c,at) || !straight(c,y,420) ||
+         Math.abs(y-5715)<148 || Math.abs(landing-y)<112 ||
+         [4938,5241,6178,7080,7630,7855,8410].some(p=>Math.abs(p-y)<44))continue;
+      const road=c.roads(y)[1],i=Math.floor(y/290);
+      if(!road || c.terrainAt(road.right+7,y)!=='paved' ||
+         [i,i+1].some(n=>Math.abs(Pier.treeAt(n)-y)<36))continue;
+      if(c.riders.some(b=>!b.west && !b.fall && Math.abs(b.y+b.speed*(dt-1)-y)<105))continue;
+      if(cars.some(v=>{
+        if(Math.abs(v.encounterTime-at)<1.08)return true;
+        if(v.branchLane!==1 && !v.laneChange && !v.mergeCandidate)return false;
+        const crossing=(y-v.y)/Math.max(1,v.vy)-dt;
+        return crossing> -1.8 && crossing<1.23;
+      }))continue;
+      begin(c,'bin',key,road.lanes[1].x,road.lanes[0].x,y,at);
+      return true;
+    }
+    return false;
+  }
   function weather(c,key,kind,distanceAt){
     const at=c.elapsed+4.7+(key>>>8)%145*.01,y=distanceAt(at);
     if(!straight(c,y,420) || !soundsClear(c,at) || Math.abs(y-c.bayAt)<830)return false;
@@ -310,6 +357,11 @@ const Incidents=(()=>{
           const vy=v.vy??v.speed,dt=at-c.elapsed;
           if(Math.abs(v.encounterTime-at)<1.08)return true;
           const dx=local?road.lanes[v.branchLane]?.x:v.lane===4?-48:-100;
+          // The cart needs the other lane while setting up the dodge.
+          // Check that earlier position as well as the instant of passing.
+          const approach=at-122/c.forwardSpeed;
+          if((v.laneChange || v.mergeCandidate || dx!==px) &&
+              v.y+(approach-c.elapsed)*vy>=y-122-38 && v.encounterTime<at)return true;
           return v.y<=y+38 && v.y+dt*vy>=y-62 && (v.laneChange||v.mergeCandidate||Math.abs(dx-px)<29);
         });
         if(occupied)continue;
@@ -359,6 +411,12 @@ const Incidents=(()=>{
     if(wet && (k>>>12)%3===1 && allowed('soak') && vehicle(c,k,'soak'))return;
     if(!s.count && c.route==='river' && c.distance<c.freewayStart &&
       rested(c.seed)!=='ducks' && (k>>>12)%5===2 && vehicle(c,k,'ducks'))return;
+    if(!wet){
+      const roll=hash(k,0xa10c)%42;
+      if(roll<5 && allowed('bin') && curbside(c,k,distanceAt))return;
+      if(roll>=5 && roll<8 && allowed('hat') && vehicle(c,k,'hat'))return;
+      if(roll>=8 && roll<10 && allowed('mattress') && vehicle(c,k,'mattress'))return;
+    }
     for(let i=0;i<(lull?choices.length+2:1) && !c.incident;i++){
       const type=!s.count && s.draw===1?opening(c.seed):
         (i===0 && !wet?special(k):lull && i===1?'pass':lull && i===2?'skiff':null)??choices[((k>>>5)+i)%choices.length];

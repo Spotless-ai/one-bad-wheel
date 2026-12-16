@@ -652,6 +652,7 @@ const Course = (() => {
     game.lastTurnDistrict=null;
     game.avenueSeen=new Set();
     game.incident=game.hazards=null;
+    game.sunhat=null;
     game.lastMedicTime=-Infinity;
     if(typeof Visitors!=='undefined')Visitors.reset(game);
     game.flyby=null;game.railSound=null;
@@ -800,8 +801,13 @@ const Course = (() => {
       const road=highway || (n>0 && n%5===1+(riderRoll(Math.floor(n/5)+811)%4));
       const sides=nextRider>forkEnd && !highway && bits%5<2?[false,true]:[n===0?false:!!(bits&1)];
       for(const west of sides) {
+        const speed=(west?-1:1)*(31+(bits>>>8)%13),e=game.incident;
+        // A rider can be scheduled after collection day was booked.
+        // Reserve that curb until the open lid and the bin clear it.
+        if(!west && e?.kind==='bin' && e.at>game.elapsed &&
+            Math.abs(nextRider+speed*(e.release-game.elapsed)-e.y)<115)continue;
         game.riders.push({id:'bike-'+n+'-'+Number(west),west,road,y:nextRider,x:0,
-          speed:(west?-1:1)*(31+(bits>>>8)%13),paint:(bits>>>12)%4,phase:(bits%91)*.1});
+          speed,paint:(bits>>>12)%4,phase:(bits%91)*.1});
       }
       nextRider+=highway?3400+bits%2150:540+bits%310;
     }

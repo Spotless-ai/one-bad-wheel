@@ -373,7 +373,8 @@ const Scene = (() => {
   function vehicleModel(v,index) {
     if(v.incident?.kind==='lunch' || v.incident?.kind==='spill' || v.incident?.kind==='float' || v.incident?.kind==='works' || v.incident?.kind==='skiff')return 5;
     if(v.incident?.kind==='pass' && !v.delivery)return 3;
-    if(v.incident?.kind==='wrongExit')return 2;
+    if(v.incident?.kind==='wrongExit' || v.incident?.kind==='mattress')return 2;
+    if(v.incident?.kind==='hat')return 3;
     if(v.taxi)return 0;
     if(v.delivery)return 4;
     if(v.visitor)return v.visitor.shell;
@@ -868,7 +869,7 @@ const Scene = (() => {
     if(rack?.rescue)serviceBody(g,offsetX,offsetY,time);
     if(rack?.medic)paramedicRoof(g,offsetX,offsetY,time,!rack.wreck);
     if(rack?.visitor)Visitors.trim(g,rack,offsetX,offsetY,time,{ink,bevel,trace,mix});
-    if(rack?.incident)rack.incident.asset.trim?.(g,rack,offsetX,offsetY,time);
+    if(rack?.incident)rack.incident.asset.trim?.(g,rack,offsetX,offsetY,time,{ink,trace,bevel,mix});
     const bx=waistOffset(offsetX),by=waistOffset(offsetY);
     if(patrol?.federal){
       for(const [bit,x] of [[1,-6],[2,3]]){
@@ -4052,6 +4053,7 @@ const Scene = (() => {
     surface(g,floor.map(point),'#475752');
     for(const u of [-3,0,3])wire([u,-5,3],[u,6,3],'#788982');
     for(const v of [-4,0,4])wire([-4,v,3],[4,v,3],'#83948c');
+    if(c.sunhat)Sunhat.ride(g,c,point);
     // Far wall first, then the two sides and near lip. All four uprights
     // lean out from the chassis; the basket has an open mouth and a floor.
     const faces=[0,1,2,3].sort((i,j)=>{
@@ -5588,6 +5590,7 @@ const Scene = (() => {
       }
     } else if(cartPose?.roll){
       rollingBasket(g,c,c.x-left+dx,anchor+dy,cartPose,broken);
+      if(c.sunhat)Sunhat.spill(g,c,left,far,crashSeconds);
     } else {
       const bounce=crashSeconds<.32?Math.sin(Math.PI*crashSeconds/.32):0;
       const lift=intensity*bounce*(motorwayHit?7:3);
