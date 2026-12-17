@@ -114,12 +114,12 @@ const PixelDisplay = (() => {
   function instructions() {
     const y=Math.floor((screen.height-152)/2);
     centered('HOW TO PLAY',y,bone,2,true,.18);
-    centered('THE CART PULLS RIGHT',y+25,silver,1);
-    centered('TAP OR HOLD EITHER SIDE',y+42,bone,1);
-    centered('OR STEER WITH A/D OR ARROWS',y+54,bone,1);
-    centered('TAKE EXITS TO LOSE THE COPS',y+70,'#ffd36b',1);
-    centered('DISTANCE IS YOUR SCORE',y+82,silver,1);
-    centered('STAY CLEAN TO SHED STARS',y+94,bone,1);
+    centered('THE CART PULLS RIGHT',y+23,silver,1);
+    centered('TAP OR HOLD EITHER SIDE',y+36,bone,1);
+    centered('OR STEER WITH A/D OR ARROWS',y+48,bone,1);
+    centered('DISTANCE IS YOUR SCORE',y+62,silver,1);
+    centered('TAKE AN EXIT TO LOSE A STAR',y+79,'#ffd36b',1);
+    centered('USE TRAFFIC AS COVER',y+92,'#a1c8c9',1);
     const pitch=Math.max(22,Math.ceil(44/scaleY));
     centered('STEERING CONTROLS',y+115,active('show-guide')?red:bone,1,true);
     centeredTarget('show-guide',y+108,116,pitch);
@@ -196,7 +196,7 @@ const PixelDisplay = (() => {
       const shape=[0x010,0x038,0x038,0x1ff,0x0fe,0x07c,0x07c,0x0ee,0x082];
       for(let i=0;i<5;i++){
         const x=left+12*i,lit=i<course.wanted,dim=course.cooling && i===course.wanted-1;
-        const gold=dim?'#c6aa7e':'#ffce55';
+        const gold=dim?(course.shielded?'#a1c8c9':'#c6aa7e'):'#ffce55';
         for(let row=0;row<9;row++)for(let bit=0;bit<9;bit++)if(shape[row]&(1<<bit)){
           g.fillStyle='#141e24df';g.fillRect(x+bit,y+17+row,1,2);
           g.fillStyle=lit?(row<4&&!dim?'#ffe298':gold):'#536064';
@@ -281,7 +281,7 @@ const PixelDisplay = (() => {
     const fade=reduced.matches?1:Math.min(1,Math.floor(guideAge*60)/12);
     const newsAge=mode==='run' && course.newsAt!=null ? course.elapsed-course.newsAt : -1;
     const newsFrame=newsAge>=0 && newsAge<PursuitNews.duration ? Math.floor(newsAge*12) : -1;
-    const key=[mode,course.score,course.wanted,course.cooling,areaName,best,fade,guideTouch,recordGain,shareLabel,challenge?.target,newsFrame,
+    const key=[mode,course.score,course.wanted,course.cooling,course.shielded,areaName,best,fade,guideTouch,recordGain,shareLabel,challenge?.target,newsFrame,
       hover,document.activeElement?.id,
       buttons.sound.getAttribute('aria-pressed'),buttons.music.getAttribute('aria-pressed'),deniedFull,document.fullscreenElement!==null,touch.matches].join('|');
     if(key===lastKey) return;

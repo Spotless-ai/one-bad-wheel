@@ -132,7 +132,7 @@
       const next=Course.nextLandmark();
       byId('status').textContent+=' '+(next.metres-Course.distanceMetres)+' metres to '+next.name+'.';
     }
-    if(mode==='help') byId('status').textContent='The cart pulls right. Take a ramp to change interstates and lose a star. Drive clean to lose the pursuit. A motorcycle club may retaliate if you clip a rider.';
+    if(mode==='help') byId('status').textContent='The cart pulls right. Take an exit to lose a star. Put other cars between you and the police to break their line of sight. Clean driving also lowers your wanted level.';
     if(mode==='guide') byId('status').textContent=guideTouch?'Tap the left half to go left or the right half to go right. Your first tap starts the run.':'Steer with A and D or the left and right arrows. Press a steering key to start.';
     byId('run-distance').textContent = (Course.distanceMetres ?? Math.floor(Course.distance/10)) + ' m';
     byId('run-score').textContent = Course.score + ' m';

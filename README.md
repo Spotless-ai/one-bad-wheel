@@ -23,6 +23,10 @@ In the pause menu, turn **Music** off to hear just the cart and the road. **Mute
 
 Your best score is saved in this browser. After a crash, **Challenge a friend** shares a link with the traffic seed and your score. Anyone can open it and try the same run. Steering and route choices still affect the chase.
 
+## Losing a patrol
+
+Pass a car and line it up between the cart and the cruiser. If traffic blocks every pursuing driver's view, the last star turns pale blue and your wanted level falls. A helicopter can still spot you in the open. Passing under a flyover interrupts its searchlight.
+
 ## Run and publish
 
 Open `index.html` in a browser with the project files beside it. To test over a local network, run `python -m http.server 8000` from the project folder and open `http://localhost:8000/` on the host computer.

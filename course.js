@@ -2067,7 +2067,7 @@ const Course = (() => {
     const target=partner && !together && !onRoad?-134:attacking || (!onRoad && !partner?.plan)?trail:70;
     // The supporting car holds its own passing line. Wait until the two
     // bodies are staggered before allowing a cross-lane move.
-    if(attacking && !partner?.plan && onRoad && Math.abs(lead-trail)<8 && time>=p.nextTry &&
+    if(attacking && !p.screened && !partner?.plan && onRoad && Math.abs(lead-trail)<8 && time>=p.nextTry &&
         (!together || partner.y-game.distance>63)) {
       p.nextTry=time+.16;
       const aim=Math.max(road.left+15,Math.min(road.right-15,game.x+game.velocity*.22));
@@ -2710,7 +2710,7 @@ const Course = (() => {
     if(p.strike && (pullOff || !reachable || singleFile || leavingLine || t>p.strike.end)){
       p.strike=null;p.readyAt=t+2.5+riderRoll(p.unit*119+Math.floor(t*3))%28*.1;
     }
-    if(p.federal && !p.strike && !underpass(game.distance,510) && !pullOff && reachable && !singleFile && t>=(p.readyAt||0) &&
+    if(p.federal && !p.strike && !p.screened && !underpass(game.distance,510) && !pullOff && reachable && !singleFile && t>=(p.readyAt||0) &&
         Math.abs(lead)<128 && Math.abs(lead)>47 && !game.feds.some(v=>v!==p && !v.wreck && v.strike)){
       const radio=air && air.order && t-air.order.time<8;
       // A complete warning and pass takes up to 3.7 seconds. Leave the
@@ -2875,9 +2875,9 @@ const Course = (() => {
   let dispatch;
   function dispatchRoll() {return riderRoll(0x7d051000+dispatch.draw++)/4294967296;}
   function resetDispatch(practice) {
-    game.heat=game.wanted=0;game.cooling=false;game.bayAt=null;
+    game.heat=game.wanted=0;game.cooling=game.shielded=false;game.bayAt=null;
     dispatch={draw:0,layby:null,reportAfter:0,quietUntil:0,escapeUntil:0,nextUnit:0,
-      lastSeen:-Infinity,cleanAt:Infinity,bike:null,pileup:null};
+      lastSeen:-Infinity,cleanAt:Infinity,bike:null,pileup:null,hidden:0};
     dispatch.scoutAt=Math.max(game.elapsed,timeAtDistance(freewayEnd-600))+dispatchRoll()*22;
     if(practice?.metres===1185)dispatch.scoutAt=game.elapsed;
     if(practice?.wanted && game.distance>=freewayEnd && !game.legacy)
@@ -2909,10 +2909,31 @@ const Course = (() => {
     if(was && !game.wanted){
       if(r.peak>=2 && !game.dryLake)r.earned=true;
       r.peak=0;
-      game.cooling=false;
+      game.cooling=game.shielded=false;dispatch.hidden=0;
       dispatch.quietUntil=game.elapsed+3;
       dispatch.scoutAt=game.elapsed+14+dispatchRoll()*16;
     }
+  }
+  // Trace both edges of the cart from the patrol car's windshield. Only
+  // a body between the two can hide the cart, never an empty lane change.
+  function blocksView(p){
+    const x=game.x-p.x,y=game.distance-p.y;
+    if(Math.abs(y)<60)return false;
+    for(const v of game.traffic){
+      if(v.club==='bike'||v.boat||v.scattered||v.disabled||v.wreck)continue;
+      const f=(v.y-p.y)/y;
+      if(f<=0 || f>=1 || Math.abs(v.y-p.y)<24 || Math.abs(v.y-game.distance)<16)continue;
+      const dx=Math.abs(v.x-p.x-f*x);
+      if(dx>32)continue;
+      // The roof spans more of a diagonal sight line than a head-on one.
+      const slope=x/y,sn=Math.sin(v.angle||0),cs=Math.cos(v.angle||0);
+      const span=9*Math.abs(cs+slope*sn)+14*Math.abs(sn-slope*cs);
+      if(dx+5*f<span)return true;
+    }
+    return false;
+  }
+  function underDeck(){
+    return typeof Flyovers!=='undefined' && Flyovers.sheltered(game);
   }
   function reportIncident(amount){
     const t=game.elapsed;
@@ -3033,13 +3054,29 @@ const Course = (() => {
       }else if(!postPatrol())dispatch.scoutAt=t+1.4;
     }
     if(game.wanted){
-      const seen=t>=dispatch.escapeUntil && units.some(p=>p.lights && !p.wreck && !p.retired &&
-        Math.abs(p.y-d)<305 && (d>cityStart+90 && d<desertStart-100 ||
-          p.west===(game.x<highwayX(game.distance)-134) && !!p.service===game.onService));
+      let seen=false,hidden=false;
+      for(const p of units){
+        p.screened=false;
+        if(t<dispatch.escapeUntil||!p.lights||p.wreck||p.retired||Math.abs(p.y-d)>=305)continue;
+        if(!(d>cityStart+90 && d<desertStart-100) &&
+           (p.west!==(game.x<highwayX(d)-134)||!!p.service!==game.onService))continue;
+        // A full occlusion costs this driver a moment to pick the cart
+        // back out. A second cruiser with a clear view still sees it.
+        const blocked=blocksView(p);
+        p.blind=blocked?(p.blind||0)+dt:0;
+        if(p.blind>=.20)p.reacquire=t+.86;
+        if(blocked||t<p.reacquire){p.screened=true;hidden=true;}
+        else seen=true;
+      }
+      const eye=game.air;
+      const aerial=eye && eye.fade>.8 && !underDeck() &&
+        Math.hypot((eye.beamX-game.x)/22,eye.beamLead/29)<1;
+      dispatch.hidden=hidden&&!seen&&!aerial?dispatch.hidden+dt:0;
+      game.shielded=dispatch.hidden>=.20;
       if(seen)dispatch.lastSeen=t;
       const lost=t-dispatch.lastSeen>4.2;
-      game.cooling=lost || t>dispatch.cleanAt;
-      setHeat(game.heat+dt*(game.cooling?(lost?-.46:-.35):seen?.082:0));
+      game.cooling=game.shielded || lost || t>dispatch.cleanAt;
+      setHeat(game.heat+dt*(game.shielded?-.92:game.cooling?(lost?-.46:-.35):seen?.082:0));
     }
     // No respawning a wreck in place. Units that lose their assignment
     // peel off under braking and remain collidable until well out of view.
@@ -3106,7 +3143,7 @@ const Course = (() => {
     const trail=blend(-77,-58,heat),ahead=p.attempts===0?82:blend(105,77,heat);
     const onExit=game.x>road.right+8 || game.x<road.left-8;
     const blockedPass=lead<0 && Math.abs(p.x-game.x)<28;
-    if(!p.plan && !game.backup?.plan && !underpass(d,540) && time>=p.nextTry) {
+    if(!p.screened && !p.plan && !game.backup?.plan && !underpass(d,540) && time>=p.nextTry) {
       p.nextTry=time+.25;
       const shift=blockedPass && lead<trail+3 && time>=p.readyAt;
       if(shift || !onExit && lead>ahead-12 && time>=p.readyAt) {
@@ -3176,8 +3213,9 @@ const Course = (() => {
     const speed=29+heat*17+106*smooth((Math.abs(game.x-a.beamX)-66)/130);
     a.beamX+=Math.max(-speed*dt,Math.min(speed*dt,(aim-a.beamX)*dt*2.5));
     a.beamLead=glide(a.beamLead,blend(-260,10*Math.cos(age*.77),approach),121);
-    const lit=searching && approach===1 && a.fade>.8 && Math.hypot((a.beamX-game.x)/22,a.beamLead/29)<1;
-    a.exposure=Math.max(0,a.exposure+(lit?1:-2)*dt);
+    const sheltered=underDeck();
+    const lit=!sheltered && searching && approach===1 && a.fade>.8 && Math.hypot((a.beamX-game.x)/22,a.beamLead/29)<1;
+    a.exposure=sheltered?0:Math.max(0,a.exposure+(lit?1:-2)*dt);
     if(a.exposure>=1.45 && !game.cooling) {
       a.taggedAt=t;a.order={x:game.x,time:t};a.exposure=0;
       // A confirmed sighting can keep a search alive across a median gap,

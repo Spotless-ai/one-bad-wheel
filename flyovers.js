@@ -20,16 +20,44 @@ const Flyovers = (() => {
     return {x,y,z,lanes,dir,id,rise,slope,normal,arc,half:lanes===2?49:30,
       key:[id,lanes,angle,curve,dir].join('/')};
   }
+  // The searchlight and the renderer share the same curved spans. The
+  // simulation can check visibility even on frames the browser skips.
+  const spans=new WeakMap();
+  function crossing(c,j){
+    const cached=spans.get(j);
+    if(cached && cached.decision===j.decision)return cached.decks;
+    const exit=j.decision && c.roads(j.bridge)[2];
+    const x=exit?(exit.left+exit.right)*.5:-134+(c.highwayX?.(j.bridge)||0);
+    const id=hash(c.seed^Math.round(j.bridge));
+    const a=j.angle,dir=(id&8)?1:-1,stacked=id%3===0;
+    const curve=(id&4?1:-1)*(.2+(id%16)*.014);
+    const lower=ramp(x,j.bridge,a,curve,31+id%6,stacked || (id&16)?2:1,dir,id);
+    const decks=[lower];
+    if(stacked){
+      const side=id&32?1:-1;
+      const upper=ramp(x,j.bridge+side*a*255,-a*.94,-curve*.78,61,1,-dir,hash(id+53));
+      upper.below=lower;decks.push(upper);
+    }
+    spans.set(j,{decks,decision:j.decision});
+    return decks;
+  }
+  function cover(c,r){
+    const u=c.x-r.x,offset=Math.abs(c.distance-r.y-r.rise(u))/r.normal(u);
+    return Math.max(0,Math.min(1,(r.half+16-offset)/30));
+  }
+  function sheltered(c){
+    for(const j of c.interchanges||[]){
+      if(Math.abs(j.bridge-c.distance)>900)continue;
+      for(const deck of crossing(c,j))if(cover(c,deck)>.5)return true;
+    }
+    return false;
+  }
   function visible(c,left,far,width,height) {
     const decks=[];
     for(const j of c.interchanges||[]) {
       if(!Number.isFinite(j.bridge) || j.bridge<far-height-width-760 || j.bridge>far+width+760)continue;
-      const exit=j.decision && c.roads(j.bridge)[2];
-      const x=exit?(exit.left+exit.right)*.5:-134+(c.highwayX?.(j.bridge)||0);
-      const id=hash(c.seed^Math.round(j.bridge));
-      const a=j.angle,dir=(id&8)?1:-1,stacked=id%3===0;
-      const curve=(id&4?1:-1)*(.2+(id%16)*.014);
-      const add=deck=>{
+      for(const deck of crossing(c,j)){
+        const x=deck.x;
         // Clip the actual curved span, including the projection offset above
         // the horizon and the pier/shadow on the far side of the deck.
         let low=Infinity,high=-Infinity;
@@ -39,16 +67,6 @@ const Flyovers = (() => {
         }
         const margin=deck.half*1.45+54;
         if(high>=far-height-margin-height*.1 && low<=far+margin)decks.push(deck);
-      };
-      const lower=ramp(x,j.bridge,a,curve,31+id%6,stacked || (id&16)?2:1,dir,id);
-      add(lower);
-      if(stacked){
-        // Cross at the edge of a carriageway, leaving the middle of the
-        // interchange open. Keep both bridge feet clear of the level below.
-        const side=id&32?1:-1;
-        const upper=ramp(x,j.bridge+side*a*255,-a*.94,-curve*.78,61,1,-dir,hash(id+53));
-        upper.below=lower;
-        add(upper);
       }
     }
     return decks;
@@ -181,8 +199,7 @@ const Flyovers = (() => {
     c.deckCover=0;
     for(const r of visible(c,left,far,width,height)){
       // Measure shelter at the cart, including the upper ramp on a stacked crossing.
-      const u=c.x-r.x,offset=Math.abs(c.distance-r.y-r.rise(u))/r.normal(u);
-      c.deckCover=Math.max(c.deckCover,Math.min(1,(r.half+16-offset)/30));
+      c.deckCover=Math.max(c.deckCover,cover(c,r));
       const p=camera(r,left,far,width,height,0);
       shade(g,r,p,r.z);
       piers(g,c,r,p,camera(r,left,far,width,height,r.z-5));
@@ -260,5 +277,5 @@ const Flyovers = (() => {
     }
     g.drawImage(receiver,0,0);
   }
-  return {ground,over};
+  return {ground,over,sheltered};
 })();

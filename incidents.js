@@ -25,7 +25,7 @@ const Incidents=(()=>{
     h%13===4?'pass':h%13===0?'skiff':null;
   const opener=h=>special(h)??(h%9===7?'yield':openings[h%openings.length]);
   const opening=seed=>opener(hash(seed,0xe36ba));
-  const rare=['lunch','soak','wrongExit','hat','mattress','bin','sweeper','cooler','recovery','diner'];
+  const rare=['lunch','soak','wrongExit','hat','mattress','bin','sweeper','cooler','recovery','diner','spray','slingshot'];
   const rested=seed=>rare[hash(seed,0x5c4b)%25]??(hash(seed,0x7977)%15===0?'radar':opener(hash(seed,17)));
   const previous=[];
   function freshSeed(){
@@ -87,7 +87,8 @@ const Incidents=(()=>{
   }
   function begin(c,kind,key,x,safeX,y,at,car=null){
     const s=c.hazards;
-    const asset=kind==='diner'?Diner:kind==='recovery'?Recovery:kind==='cooler'?Cooler:kind==='sweeper'?Sweeper:
+    const asset=kind==='slingshot'?Slingshot:kind==='spray'?Spray:
+      kind==='diner'?Diner:kind==='recovery'?Recovery:kind==='cooler'?Cooler:kind==='sweeper'?Sweeper:
       kind==='hat'?Sunhat:kind==='mattress'?MovingDay:kind==='bin'?Curbside:
       kind==='lunch'?LunchRun:kind==='soak'?Soak:kind==='wrongExit'?WrongExit:
       kind==='radar'?SpeedTrap:kind==='float'?FloatTrip:kind==='ducks'?CrossingFlock:
@@ -209,7 +210,7 @@ const Incidents=(()=>{
       // On Millhaven opposing lanes can be occupied. Never plan a move
       // that would force the cart into an oncoming vehicle.
       const neighbors=c.traffic.filter(b=>b!==v && (local?b.district===c.route:b.speed>0));
-      if(kind==='sweeper' || kind==='cooler'){
+      if(kind==='sweeper' || kind==='cooler' || kind==='spray'){
         const sweep=kind==='sweeper',rain=c.weather.front;
         if(c.wanted>1 || v.rack || (local?c.route!=='river'||v.branchLane!==1:v.lane!==4) ||
            Math.abs(x-v.x)>4 || rain?.rain && at>rain.start-2 && at<rain.stop+3 ||
@@ -515,6 +516,8 @@ const Incidents=(()=>{
       if(roll>=8 && roll<10 && allowed('mattress') && vehicle(c,k,'mattress'))return;
     }
     const extra=hash(k,0x84fa);
+    if(!wet && c.distance>=c.freewayEnd && ((extra>>>10)%5===2 || lull) &&
+       allowed('slingshot') && Slingshot.tryStart(c,k,begin,straight,soundsClear))return;
     if((extra%3===0||lull) && allowed('diner') && diner(c,k,distanceAt))return;
     if((extra%7===2||lull||c.route==='market'&&c.distance<c.freewayStart&&extra%3===1) &&
        allowed('recovery') && recovery(c,k))return;
@@ -522,6 +525,7 @@ const Incidents=(()=>{
       const kind=extra&8?'cooler':'sweeper';
       if(allowed(kind)&&vehicle(c,k,kind))return;
     }
+    if(!wet && ((extra>>>17)%5===1||lull) && allowed('spray') && vehicle(c,k,'spray'))return;
     for(let i=0;i<(lull?choices.length+2:2) && !c.incident;i++){
       const type=!s.count && s.draw===1?opening(c.seed):
         (i===0 && !wet?special(k):lull && i===1?'pass':lull && i===2?'skiff':null)??choices[((k>>>5)+i)%choices.length];

@@ -373,7 +373,8 @@ const Scene = (() => {
   function vehicleModel(v,index) {
     if(v.incident?.kind==='diner')return 0;
     if(v.incident?.kind==='recovery')return v.towed?0:5;
-    if(v.incident?.kind==='cooler')return 5;
+    if(v.incident?.kind==='cooler'||v.incident?.kind==='spray')return 5;
+    if(v.incident?.kind==='slingshot')return v===v.incident.car?3:2;
     if(v.incident?.kind==='sweeper')return 4;
     if(v.incident?.kind==='lunch' || v.incident?.kind==='spill' || v.incident?.kind==='float' || v.incident?.kind==='works' || v.incident?.kind==='skiff')return 5;
     if(v.incident?.kind==='pass' && !v.delivery)return 3;
