@@ -1004,140 +1004,113 @@ const Scene = (() => {
     }else vehicleSkin(g,color,model,patrol,beacons,signal,braking,light,offsetX,offsetY,rack,time);
     g.restore();
   }
-  // Each bough has its own stepped sprays and an unlit lower edge. Lay the
-  // outer branches in first and overlap them toward the sunlit crown.
-  const boughs=[
+  // Native-pixel foliage. Clumps on these three sets of limbs sit at
+  // different heights. Their silhouettes never get resampled while scrolling.
+  const sprays=[
     [
-      '......44..33',
-      '...44444444333',
-      '..455444444333',
-      '445554444333333',
-      '.444444333333332',
-      '4444444333333332',
-      '333344333333222',
-      '.33333333322222',
-      '.2233332222221',
-      '...22222222111',
-      '....11..111'
+      '.....44...4.....',
+      '..4.44554444....',
+      '..44445444444.3.',
+      '.44444434444333.',
+      '3444433333333333',
+      '.33333333333233.',
+      '.33344333333222.',
+      '3333333222332.2.',
+      '.222332222212...',
+      '...22222211.....',
+      '....2..11.......'
     ],[
-      '....4',
-      '...444.44',
-      '.455544443',
-      '4455444443',
-      '.44444433333',
-      '444443333332',
-      '33344333332',
-      '.3333333322',
-      '.2233332222',
-      '..22222211',
-      '...11..11'
+      '...44.333.....',
+      '..445544333...',
+      '.44444443333..',
+      '.444344333333.',
+      '44433333333443',
+      '.333333323333.',
+      '333332222222..',
+      '.23332222112..',
+      '..222222111...',
+      '..2..21.......'
     ],[
-      '...44....44',
-      '.444444444433',
-      '4555444444433',
-      '..44444433333333',
-      '.3444433333333332',
-      '33333333333322222',
-      '.333333222222211',
-      '..22221111.211',
-      '...11......11'
+      '....4......',
+      '..5544.3...',
+      '444444333..',
+      '.44443333.3',
+      '44333333333',
+      '3333322223.',
+      '.222222122.',
+      '..2222.1...'
     ],[
-      '.....44',
-      '..444443',
-      '.45554443',
-      '4554444443',
-      '.4444443333',
-      '444443333332',
-      '333333333332',
-      '.33333332222',
-      '...222222211',
-      '...111...11'
-    ],[
-      '...4',
-      '..454',
-      '..5444',
-      '.44443',
-      '4444333',
-      '.344333',
-      '33333332',
-      '.3333332',
-      '33333222',
-      '..22211',
-      '...111'
-    ],[
-      '.....44444',
-      '...455544444.44',
-      '.445555444444443',
-      '.4554444444443333',
-      '444444444443333332',
-      '.44444433333333332',
-      '334443333333333222',
-      '33333333333332222',
-      '.333333333332222',
-      '.22333332222211',
-      '...222222111',
-      '...111.11'
-    ],[
-      '...44.44',
-      '..44444444',
-      '444444444433',
-      '.4444444444333',
-      '444444333333333',
-      '444433333333333',
-      '.333333333333232',
-      '.333333322222222',
-      '33333333222222',
-      '.222222222211',
-      '..222211..11'
+      '..44..3..',
+      '.5544333.',
+      '444333333',
+      '.3333332.',
+      '33222222.',
+      '..2212...'
     ]
   ];
-  // [spray, x, y, shade]. Separate layouts keep the mature trees the
-  // same pixel pitch as the smaller ones. No resampling as they scroll.
-  const crowns=[
-    [31,27,[[2,5,18,2],[1,17,14,1],[3,1,12,1],[4,23,8,2],[6,10,10,1],
-            [3,18,4,1],[1,3,5,0],[6,6,6,0],[1,11,0,0]]],
-    [23,29,[[3,6,19,2],[4,15,13,1],[1,0,12,1],[4,14,6,1],[3,5,10,0],
-            [1,3,5,0],[4,8,0,0]]],
-    [31,24,[[6,9,13,2],[1,19,7,1],[3,3,12,1],[2,12,6,1],[0,0,4,0],
-            [3,17,1,0],[1,9,6,0],[3,5,0,0]]]
+  // Spreading limbs, a lopsided windward crown and a two-leader tree.
+  // Entries are offsets from the fork, spray index and value adjustment.
+  const liveOaks=[
+    [[[-13,2,1,-1],[13,-3,0,-1],[8,7,0,-2],[-6,9,0,-1],[-15,8,3,-1],[1,4,1,-1]],
+     [[-7,-6,0,0],[3,-7,1,0],[12,1,2,0],[-13,-2,2,0],[-6,3,1,0],[3,3,0,0]],
+     [[-1,-10,1,1],[-9,-4,2,1],[6,-5,2,0],[-1,-1,1,1],[1,4,3,0]]],
+    [[[-15,-2,1,-1],[-11,5,1,-1],[-1,8,0,-1],[11,6,1,-2],[14,-1,1,-1],[9,-6,2,-1]],
+     [[-10,-4,0,0],[-1,-7,1,0],[9,-3,0,0],[4,3,1,0],[-5,6,2,0],[-16,1,3,0]],
+     [[-6,-9,1,0],[4,-7,2,1],[9,-4,3,0],[-4,-2,0,1],[-9,2,3,0]]],
+    [[[1,8,0,-1],[-9,6,1,-2],[-14,0,2,-1],[11,3,1,-1],[11,-7,1,-1],[5,12,3,-1]],
+     [[-10,-5,1,0],[0,-7,0,0],[6,3,0,0],[-6,2,1,0],[13,-1,2,-1],[-2,9,3,0]],
+     [[5,-11,1,0],[-8,-5,2,1],[4,-4,0,1],[-4,1,2,1],[5,4,3,0]]]
   ];
-  const oaks=[
-    [49,41,[[2,13,32,2],[1,5,25,2],[6,25,27,2],[4,37,21,2],
-            [0,0,17,1],[2,18,22,1],[3,37,14,1],[1,12,22,1],[1,26,15,1],
-            [0,29,7,1],[2,1,10,0],[3,29,18,1],[5,12,15,0],[1,7,5,0],
-            [2,17,6,0],[3,24,4,0],[1,15,0,0]]],
-    [48,42,[[6,18,31,2],[1,8,26,1],[1,33,22,2],[2,10,22,1],[6,20,23,1],
-            [3,36,15,1],[1,1,16,1],[3,20,12,1],[2,29,11,0],[1,13,14,0],
-            [0,0,7,0],[3,30,5,0],[5,11,8,0],[1,7,2,0],[2,17,2,0]]]
+  const vergeCrowns=[
+    [[[-5,4,1,-1],[5,5,1,-2],[9,0,2,-1],[-8,-3,2,-1]],
+     [[-5,-2,1,0],[4,-4,1,0],[2,3,2,0],[-8,5,3,-1]],
+     [[-5,-5,2,1],[2,-3,2,0],[-3,0,3,0]]],
+    [[[4,7,2,-1],[-5,5,2,-1],[6,0,1,-2],[-5,-3,1,-1]],
+     [[0,-5,0,0],[-6,1,2,0],[3,2,1,0],[9,-2,3,0]],
+     [[-4,-7,2,1],[3,-3,1,0],[-3,1,3,0]]],
+    [[[-6,4,1,-1],[5,3,1,-1],[-8,0,3,-1],[2,8,2,-1]],
+     [[2,-5,0,0],[8,1,2,-1],[-5,-2,1,0],[-1,4,2,0]],
+     [[2,-8,2,1],[-5,-4,3,1],[1,0,2,1]]]
   ];
+
   const foliage=new Map();
   function canopy(seed,dusk,mature) {
-    const n=hash(seed),layouts=mature?oaks:crowns;
-    const shape=n%layouts.length,variant=(n>>>8)%3;
-    const key=[mature,shape,variant,dusk].join(',');
+    const n=hash(seed,29),layout=n%3,variant=(n>>>8)%3,flip=(n>>>17)&1;
+    const key=[mature,layout,variant,flip,dusk].join(',');
     if(foliage.has(key))return foliage.get(key);
     const colors=[
-      ['#334938','#405a3f','#546d45','#69804b','#819453','#a3a760'],
-      ['#304b40','#3d5b48','#4e6f51','#607e55','#7d965f','#a1ac71'],
-      ['#2e4940','#39574b','#486a52','#5d805b','#76945f','#98ad72']
-    ][variant].map(s=>dusk?mix(s,'#253647',dusk*.07):s);
-    const leaves=document.createElement('canvas');
-    const [w,h,branches]=layouts[shape];
-    leaves.width=w;leaves.height=h;
-    const ctx=leaves.getContext('2d');
-    for(const [id,x,y,shade] of branches){
-      const rows=boughs[id];
-      for(let j=0;j<rows.length;j++)for(let i=0;i<rows[j].length;i++){
-        const tone=rows[j][i];
-        if(tone!=='.')ink(ctx,x+i,y+j,1,1,colors[Math.max(0,+tone-shade)]);
-      }
+      ['#32493c','#405943','#506946','#627b4e','#748959','#87995f','#a6ac73'],
+      ['#344e44','#405d4b','#4f6e51','#5d7d59','#708e62','#829d69','#a3af7a'],
+      ['#354d42','#405c4a','#506c51','#637c57','#768a5b','#8c9e67','#a3ad70']
+    ][variant].map(s=>dusk?mix(s,'#253647',dusk*.09):s);
+    function plane(){
+      const canvas=document.createElement('canvas');
+      canvas.width=52;canvas.height=42;
+      return canvas;
     }
-    const shadow=document.createElement('canvas');
-    shadow.width=w;shadow.height=h;
-    const cast=shadow.getContext('2d');cast.drawImage(leaves,0,0);
+    const layers=(mature?liveOaks:vergeCrowns)[layout].map(limbs=>{
+      const leaves=plane(),ctx=leaves.getContext('2d');
+      for(const [x,y,id,shade] of limbs){
+        const rows=sprays[id],x0=26+(flip?-x:x)-(rows[0].length>>1),y0=21+y-(rows.length>>1);
+        rows.forEach((row,j)=>{
+          for(let i=0;i<row.length;i++){
+            if(row[i]!=='.')ink(ctx,x0+i,y0+j,1,1,colors[Math.max(0,+row[i]+shade)]);
+          }
+        });
+      }
+      return leaves;
+    });
+    const shadow=plane(),cast=shadow.getContext('2d');
+    cast.imageSmoothingEnabled=false;
+    for(const layer of layers)cast.drawImage(layer,0,5,52,32);
     cast.globalCompositeOperation='source-in';
-    ink(cast,0,0,w,h,'#394b40');
-    const crown={leaves,shadow};
+    ink(cast,0,0,52,42,'#253832');
+    // Small breaks in the shade near the ends of the branches.
+    for(let i=0;i<44;i++){
+      const k=hash(i,layout+variant*7);
+      cast.clearRect(k%46+3,(k>>>9)%26+8,1+(k>>>25)%3,1);
+    }
+    const crown={layers,shadow};
     foliage.set(key,crown);return crown;
   }
 
@@ -1147,6 +1120,8 @@ const Scene = (() => {
     // The ground camera already snapped to the road grid. Restore the
     // remainder at height so a moving crown is rounded just once.
     trees.scroll=c.distance-Math.round(c.distance);
+    const pan=left+width/2-c.cameraX;
+    trees.pan=Math.abs(pan)<=.5?pan:0;
     if(near>=c.cityStart && end<c.desertStart-230)return trees;
     function plant(x,y,seed){
       if(x<left-96 || x>left+width+32 || y<near || y>end || c.terrainAt(x,y)!=='grass')return;
@@ -1156,7 +1131,7 @@ const Scene = (() => {
         trees.palms.push({x,y,z:37+hash(seed,7)%9,lean:-2,seed});
         return;
       }
-      trees.push({x:x-left,y:far-y,seed,z:(mature?39:25)+hash(seed,7)%11,mature});
+      trees.push({x:x-left,y:far-y,seed,z:(mature?37:25)+hash(seed,7)%8,mature});
     }
     for(let i=Math.floor((near-240)/330);i<=Math.floor(Math.min(end,c.forkStart)/330);i++){
       const n=hash(i),west=i*330+35+n%85,east=i*330+147+(n>>>8)%85;
@@ -1180,54 +1155,49 @@ const Scene = (() => {
   function drawTrees(g,trees,ground,night,sunset=0,hit=null,crashSeconds=0){
     const cx=g.canvas.width*.5,cy=cameraFoot(g.canvas.height);
     for(const {x,y,z,seed,mature} of trees){
-      const {leaves,shadow}=canopy(seed,Math.round(night*4),mature);
-      const w=leaves.width,h=leaves.height;
-      const lean=hash(seed,5)%5-2,fork=z*(mature?.27:.34);
+      const {layers,shadow}=canopy(seed,Math.round(night*4),mature);
+      const lean=hash(seed,5)%5-2;
       const age=hit&&hit.seed===seed?crashSeconds:Infinity;
-      const sway=age>=0 && age<1.05?(Math.sin(age*24)*Math.exp(-age*3.25)*.25+.11*Math.exp(-age*7)):0;
+      const sway=age>=0 && age<1.05?Math.sin(age*24)*Math.exp(-age*3.25)*z*.20:0;
       if(ground){
-        // The bole, forks and leaf silhouette interrupt the same light.
-        // Compose them once so intersecting shadow shapes share a density.
         if(!treeCast){
-          treeCast=document.createElement('canvas');treeCast.width=100;treeCast.height=76;
+          treeCast=document.createElement('canvas');treeCast.width=96;treeCast.height=72;
         }
-        const sg=treeCast.getContext('2d'),sx=mature?1.23:.69+.60*sunset,sy=mature?.78:.46+.25*sunset;
-        sg.clearRect(0,0,100,76);sg.imageSmoothingEnabled=false;
-        const ox=4,oy=4,fx=ox+sx*fork+lean*.4,fy=oy+sy*fork;
-        const crownX=ox+sx*z+lean+sway*z*.61,crownY=oy+sy*z-sway*z*.21;
-        trace(sg,ox,oy,fx,fy,'#34443f');trace(sg,ox+1,oy,fx+1,fy,'#34443f');
-        for(const side of [-1,1]){
-          const ax=ox+sx*z*.74+lean+side*3,ay=oy+sy*z*.74-side*2;
-          trace(sg,fx,fy,ax,ay,'#34443f');
-          trace(sg,ax,ay,crownX+side*6,crownY-side*3,'#34443f');
-        }
-        sg.drawImage(shadow,Math.round(crownX-w*.47),Math.round(crownY-h*.44),Math.round(w*.94),Math.round(h*.88));
-        g.save();g.globalAlpha=(mature?.65:.53)*(1-night*.72);
-        g.drawImage(treeCast,Math.round(x)-ox,Math.round(y)-oy);g.restore();continue;
+        const sg=treeCast.getContext('2d'),sx=.70+.54*sunset,sy=.46+.25*sunset;
+        sg.clearRect(0,0,96,72);
+        const ox=12,oy=10,fx=ox+sx*z*.41,fy=oy+sy*z*.41;
+        const tx=Math.round(ox+sx*z*.88+lean+sway),ty=Math.round(oy+sy*z*.88-sway*.21);
+        trace(sg,ox,oy,fx,fy,'#253832');trace(sg,ox+1,oy,fx+1,fy,'#253832');
+        for(const side of [-1,1])trace(sg,fx,fy,tx+side*5,ty-side*3,'#253832');
+        sg.drawImage(shadow,tx-26,ty-21);
+        g.save();g.globalAlpha=.44*(1-night*.78);
+        g.drawImage(treeCast,Math.round(x)-ox,Math.round(y)-oy);g.restore();
+        ink(g,x-2,y,5,1,'#485341');ink(g,x-1,y+1,3,1,'#57604b');
+        continue;
       }
-      const project=(rise,dx=0,dy=0)=>{
-        const k=lensHeight/(lensHeight-rise),scroll=rise?(trees.scroll||0):0;
-        return [cx+(x+dx-cx)*k,cy+(y+dy+scroll-cy)*k];
-      };
-      const [baseX,baseY]=project(0);
-      g.save();g.translate(baseX,baseY);if(sway)g.rotate(sway);
-      const [forkX,forkY]=project(fork,lean*.4);
-      // Show the trunk up to the first fork. It narrows from the same
-      // three-pixel footprint the cart can hit, even near the camera.
-      const fx=forkX-baseX,fy=forkY-baseY;
-      trace(g,1,0,fx+1,fy,'#46483d');
-      trace(g,0,0,fx,fy,'#75674e');
-      trace(g,-1,0,fx-1,fy*.74,'#958161');
-      ink(g,-1,0,3,1,'#504f3e');
+      const dx=x+(trees.pan||0)-cx,dy=y+(trees.scroll||0)-cy;
+      const lift=h=>h/(lensHeight-h);
+      const k=lift(.84*z);
+      const midX=Math.round(cx+dx*(1+k)+lean+sway),midY=Math.round(cy+dy*(1+k)-sway*.21);
+      const fx=Math.round(x+dx*lift(.39*z)+lean*.35+sway*.15),fy=Math.round(y+dy*lift(.39*z));
+      trace(g,x+1,y,fx+1,fy,'#444a3d');
+      trace(g,x,y,fx,fy,'#74644e');
+      trace(g,x-1,y,fx-1,fy,'#938063');
+      ink(g,x-1,y,3,1,'#554e3f');
       for(const side of [-1,1]){
-        const [ax,ay]=project(z*.67,lean+side*(mature?8:5),-side*2),[tx,ty]=project(z,lean+side*6,-side*3);
-        if(mature)trace(g,fx+1,fy,ax-baseX+1,ay-baseY,'#454839');
-        trace(g,fx,fy,ax-baseX,ay-baseY,side<0?'#806f55':'#595140');
-        trace(g,ax-baseX,ay-baseY,tx-baseX,ty-baseY,'#665f4e');
+        const ax=midX+side*(mature?9:5),ay=midY+2-side*2;
+        const bx=fx+(ax-fx)*.69,by=fy+(ay-fy)*.46;
+        if(mature)trace(g,fx+1,fy,bx+1,by,'#44483b');
+        trace(g,fx,fy,bx,by,side<0?'#806e54':'#554e3f');
+        trace(g,bx,by,ax,ay,'#605847');
       }
-      const [px,py]=project(z,lean);
-      g.drawImage(leaves,Math.round(px-baseX-w/2),Math.round(py-baseY-h/2));
-      g.restore();
+      // Quantize relative to the middle tier. Rounding all three absolute
+      // positions independently would chatter by a pixel on each camera step.
+      for(let i=0;i<layers.length;i++){
+        const spread=lift(z*(.72+.12*i))-k;
+        g.drawImage(layers[i],midX-26+Math.round(dx*spread+sway*(i-1)*.22),
+          midY-21+Math.round(dy*spread));
+      }
     }
   }
 
