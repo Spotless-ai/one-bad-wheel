@@ -487,6 +487,17 @@ const WheelSound = (() => {
         water=.145*clamp((c.elapsed-e.failure.t)*2);
       }
     }
+    const lawn=c.sprinklers;
+    if(lawn?.checked){
+      const nearest=lawn.y+(c.distance>lawn.y+49?99:0);
+      s=space(-19-c.x,nearest-c.distance,-c.velocity,-c.forwardSpeed);
+      water=.175+.03*Math.cos(c.elapsed*10);
+      speed=1.22;
+      if(lawn.touch!=null && lawn.soundAt!==lawn.touch){
+        lawn.soundAt=lawn.touch;
+        if(c.elapsed-lawn.touch<.1)play('splash',.18,1.27,s.pan*.6);
+      }
+    }
     bed('mist',water*falloff(s,88,340),speed*s.pitch,s.pan,.064,s.hz,'waterJet');
     bed('tread',brush*falloff(s,76,290),.76*s.pitch,s.pan,.068,s.hz*.79,'brooms');
   }
@@ -501,6 +512,18 @@ const WheelSound = (() => {
       }
     }
     handMotion(c.creature);
+    const paper=c.receipt;
+    if(paper?.caught!=null && !paper.heard){
+      paper.heard=true;
+      if(c.elapsed-paper.caught<.1){
+        play('flick',.12,1.14,.1);
+        play('flick',.065,1.31,-.06,.115);
+      }
+    }
+    if(paper?.released!=null && !paper.gone){
+      paper.gone=true;
+      if(c.elapsed-paper.released<.1)play('flick',.09,1.03,-.2);
+    }
     const hazard=c.incident;
     if(hazard?.splashed!=null && !hazard.heard){
       hazard.heard=true;

@@ -1548,21 +1548,33 @@ const Scene = (() => {
     }
   }
 
-  function parkingSurface(g,tile,screen,end){
+  function parkingSurface(g,tile,screen,end,driveway){
     // Dressed gutters frame the darker, repeatedly resurfaced drive aisle.
     const top=Math.max(0,screen(end));
+    const open=row=>{
+      const d=driveway && driveway(tile.far-row);
+      return d && Math.round(d.left)<12 && Math.round(d.right)>=12;
+    };
     for(const x of [12,177,199]){
-      ink(g,x,top,3,TILE-top,'#52605d');
-      ink(g,x+2,top,1,TILE-top,'#313e40');
+      let start=top;
+      function gutter(stop){
+        if(stop<=start)return;
+        ink(g,x,start,3,stop-start,'#52605d');
+        ink(g,x+2,start,1,stop-start,'#313e40');
+      }
+      if(x===12 && driveway){
+        for(let row=top;row<TILE;row++)if(open(row)){gutter(row);start=row+1;}
+      }
+      gutter(TILE);
     }
     for(let k=Math.floor(tile.near/36);k<=Math.ceil(tile.far/36);k++){
       const y=screen(k*36);
       if(y<top)continue;
-      for(const x of [10,177,197])ink(g,x,y,5,1,'#65726a');
+      for(const x of [10,177,197])if(x!==10 || !open(y))ink(g,x,y,5,1,'#65726a');
     }
     for(let k=Math.floor((tile.near-22)/17);k<=Math.ceil(tile.far/17);k++){
       const n=hash(75,k),wy=k*17+(n>>>17)%13;
-      if(wy>end-100 || wy>0 && wy<27)continue;
+      if(wy>end-100 || wy>0 && wy<27 || driveway && driveway(wy))continue;
       for(const x of [-18+(n>>>7)%23,184+(n>>>13)%10]){
         const y=screen(wy);
         ink(g,x,y,3,1,'#586955');ink(g,x+1,y-1,1,1,'#929066');
@@ -4110,11 +4122,11 @@ const Scene = (() => {
 
 
     if (tile.near < course.lotEnd + 30 && tile.left < outerR + 3 && tile.left + TILE > lotL) {
-      parkingSurface(g,tile,screen,course.lotEnd);
+      parkingSurface(g,tile,screen,course.lotEnd,nearDrive && course.driveway);
       for (let bay = from(78, 55); bay <= to(78, 55); bay++) {
         const wy = bay * 78, y = screen(wy);
-        if (wy > course.exitStart + 18) continue;
-        if (wy+30 < course.exitStart) {
+        if (wy > course.gate) continue;
+        if (wy < course.exitStart+10) {
           ink(g,13,y,30,1,'#939a89');
           ink(g,42,y-3,1,7,'#a5a890');
         }
@@ -5708,6 +5720,8 @@ const Scene = (() => {
     wetRoad(g,c,left,far,width,height,c.weather,c.elapsed+crashSeconds);
     const happening=c.incident;
     happening?.asset.ground?.(g,c,happening,left,far,c.elapsed+crashSeconds,settled);
+    if(c.receipt)Receipt.ground(g,c,left,far,c.elapsed+crashSeconds);
+    if(c.sprinklers)Sprinklers.ground(g,c,left,far,c.elapsed+crashSeconds);
     if(typeof Flyovers!=='undefined')Flyovers.ground(g,c,left,far,width,height,c.elapsed+crashSeconds);
     const flyby=typeof Seaplane!=='undefined' && !c.lake && Seaplane.shadow(g,c,left,far,width,height,c.elapsed+crashSeconds,quietMotion);
     c.flyby=flyby?{dx:flyby.x+left-c.x,vx:flyby.vx,altitude:flyby.altitude,opacity:flyby.opacity}:null;
@@ -5953,6 +5967,8 @@ const Scene = (() => {
     if(spare?.roll)rollingBasket(g,c,spare.x-left,far-spare.y,spare,false);
     else if(spare)cart(g,spare.x-left,far-spare.y,{spare:true,turn:spare.angle,elapsed:c.elapsed});
     if(happening)happening.asset.draw(g,c,happening,left,far,c.elapsed+crashSeconds);
+    if(c.receipt)Receipt.draw(g,c,left,far,c.elapsed+crashSeconds);
+    if(c.sprinklers)Sprinklers.draw(g,c,left,far,c.elapsed+crashSeconds);
     // The loose orange rolls out on the turn. Its shadow stays on the asphalt.
     saucer(g,c,left,anchor,c.elapsed+crashSeconds,false);
     if(c.crashReason==='abducted'){

@@ -552,6 +552,13 @@ const Course = (() => {
         vx:0,vy:0,spin:0,halfLength:9.8,halfWidth:6.6,delay:((drift>>>20)%27-13)/50};
       break;
     }
+    // One shopper may spot the approaching cart and let it through.
+    // Keep the teaching pair and the loose-cart scene independent.
+    const look=parcelHash(seed,30465);
+    if(!loose && look%100<53 && departures.length>3){
+      const car=departures[2+((look>>>8)%(departures.length-2))];
+      car.checkAt=car.startTime+.48+((look>>>11)%12)*.01;
+    }
     return {parked, marketBays, departures, flock, loose};
   }
 
@@ -671,13 +678,34 @@ const Course = (() => {
 
   function moveDepartures(time) {
     for (const car of game.lotTraffic) {
-      const age=Math.max(0,time-car.startTime), t=Math.min(1,age/pullDuration);
-      car.vx=(car.laneX-car.startX)*6*t*(1-t)/pullDuration;
-      car.vy=pullSpeed*Math.min(1,age/.5);
+      let age=Math.max(0,time-car.startTime),rate=1;
+      if(time>=car.checkAt){
+        if(car.waitUntil==null){
+          // Look once, before turning across the aisle. A cart already
+          // steering clear won't make the driver stop and start again.
+          const aim=game.x+game.velocity*.32;
+          const crossing=car.startX<90?aim<car.laneX+20:aim>car.laneX-20;
+          car.waitUntil=crossing && game.distance<car.startY-52?
+            Math.max(car.checkAt+.81,lotTimeAt(car.startY+83)):-1;
+        }
+        if(car.waitUntil>0){
+          // Integrate a smooth pedal motion along the original parking
+          // path. Both axles slow, stop and pull away together.
+          const down=(time-car.checkAt)/.43,up=(time-car.waitUntil)/.66;
+          const travel=u=>u<=0?0:u>=1?u-.5:u*u*u*(1-u*.5);
+          rate=1-smooth(down)+smooth(up);
+          age=car.checkAt-car.startTime+.43*(down-travel(down))+.66*travel(up);
+          car.lampsUntil=car.waitUntil+.03;
+        }
+      }
+      const t=Math.min(1,age/pullDuration);
+      const vx=(car.laneX-car.startX)*6*t*(1-t)/pullDuration;
+      const vy=pullSpeed*Math.min(1,age/.5);
+      car.vx=vx*rate;car.vy=vy*rate;
       car.x=blend(car.startX,car.laneX,smooth(t));
       car.y=car.startY+(age<.5 ? pullSpeed*age*age : pullSpeed*(age-.25));
       const openingAngle=Math.min(.86,Math.abs(car.x-car.startX)*.03);
-      car.angle=Math.max(-openingAngle,Math.min(openingAngle,Math.atan2(car.vx,Math.max(1,car.vy))));
+      car.angle=Math.max(-openingAngle,Math.min(openingAngle,Math.atan2(vx,Math.max(1,vy))));
       car.signalSince=car.startTime-1.4;
       car.turnSignal=time>=car.signalSince && t<1 ? (car.laneX>car.startX?'right':'left') : null;
       car.moving=age>0;
@@ -715,6 +743,8 @@ const Course = (() => {
     game.flock=layout.flock;game.loose=layout.loose;
     game.marketBays=layout.marketBays;
     game.lotTraffic=layout.departures.map(d=>({...d,color:parkedPaint(d.startX,d.startY)}));
+    game.receipt=typeof Receipt==='undefined'?null:Receipt.seed(game,lotTimeAt,parcelHash);
+    game.sprinklers=typeof Sprinklers==='undefined'?null:Sprinklers.seed(game,parcelHash);
     for(const car of game.parked) {
       car.color=parkedPaint(car.x,car.y);
       car.close=false;car.closeAwarded=false;car.flinchAt=null;
@@ -1041,10 +1071,16 @@ const Course = (() => {
     const difficulty=Math.min(1,Math.max(0,(nextEncounter-openingTime)/roadRampTime));
     if (y<forkStart-245) {
       const group=riderRoll(0x7778+wave);
-      const lane=wave===0?2:wave===1?3:2+((group>>>5)%2);
-      // The first outside lane is always open at the market driveway.
+      // Keep the driveway clear. Sometimes two drivers are following
+      // each other to the same turn instead of alternating lanes. The
+      // next driver takes the other branch. No extra car or tighter wave.
+      const pair=riderRoll(0x2fae9)%100<32;
+      const lane=wave===0?2:wave===1?(pair?2:3):pair?3:2+((group>>>5)%2);
       addTraffic(group&1,nextEncounter);
-      if(wave!==2 || group%5!==0)addTraffic(lane,nextEncounter+.06+((group>>>8)%32)*.01);
+      if(wave!==2 || group%5!==0){
+        const offset=wave===1&&pair?.24:0;
+        addTraffic(lane,nextEncounter+.06+((group>>>8)%32)*.01+offset);
+      }
     } else if (y<forkEnd+145) {
       // Keep the lane choice readable; oncoming traffic stays on the through road.
       addTraffic(wave%2,nextEncounter);
@@ -3893,8 +3929,10 @@ const Course = (() => {
     updateDispatch(dt);movePatrol(dt);
     if(game.distance>=roadStart)streetContacts();
     const pace=Math.max(0,game.forwardSpeed-(lotCruise+roadGain+freewayGain))/longGain;
+    if(game.sprinklers)Sprinklers.step(game);
     const desired=(game.snagUntil>t?96:132+pace*10)*direction+17+6*Math.sin(t*9)+(game.incident?.wind||0);
-    game.velocity+=(desired-game.velocity)*(direction===0?2.8:2.15)*dt*(1+.14*pace)*(game.incident?.grip??1);
+    const grip=(game.incident?.grip??1)*(game.sprinklers?.grip??1);
+    game.velocity+=(desired-game.velocity)*(direction===0?2.8:2.15)*dt*(1+.14*pace)*grip;
     game.x+=game.velocity*dt;
     moveAir(dt);
     // Break into the broadcast when the first live federal unit closes on
@@ -3906,6 +3944,7 @@ const Course = (() => {
     }
     game.turn=blend(Math.atan2(game.velocity,game.forwardSpeed),game.velocity/250,smooth(t/1.2))+
       (game.incident?.yaw||0);
+    if(game.receipt)Receipt.step(game,dt);
     if(game.loose){
       moveLoose(dt);
       if(game.state!=='run')return;
