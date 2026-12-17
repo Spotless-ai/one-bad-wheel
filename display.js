@@ -207,9 +207,11 @@ const PixelDisplay = (() => {
     print(str,scoreX,y,red,size,true,.40);
     // A brief split under the odometer gives a returning player their own
     // finish line. It uses the saved full-run record and disappears just past it.
-    const split=course.score-best;
-    if(mode==='run' && !course.practice && best>0 && course.score>=10 && split>=-25 && split<=23){
-      const note=split>0?'NEW BEST':split===0?'BEST TIED':'BEST IN '+(-split)+' M';
+    const local=course.roadBest!=null && course.roadBest!==best && course.score<=course.roadBest+16;
+    const mark=local?course.roadBest:best,split=course.score-mark;
+    if(mode==='run' && !course.practice && mark>0 && (local||course.score>=10) && split>=-25 && split<=23){
+      const note=local?(split>0?'ROAD BEST':split===0?'TIED':'BEAT '+mark+' M'):
+        split>0?'NEW BEST':split===0?'BEST TIED':'BEST IN '+(-split)+' M';
       const noteRight=right-space-2;
       const noteLeft=noteRight-measure(note,1,false);
       print(note,noteLeft,y+18,split>0?'#ffd36b':bone,1,false,0);
@@ -235,6 +237,9 @@ const PixelDisplay = (() => {
       const gain=best>recordGain?' BY '+recordGain+' M':'';
       const record='NEW BEST'+gain;
       centered(record,recordY,'#ffd36b',1,false,0);
+    }else if(course.roadBest!=null && !course.practice){
+      const gain=course.score-course.roadBest;
+      centered(gain>0?'ROAD BEST BY '+gain+' M':'ROAD BEST '+course.roadBest+' M',recordY,gain>0?'#ffd36b':silver,1);
     }else centered(course.practice?'PRACTICE':'BEST '+best+' M',recordY,silver,1);
     const next=course.nextLandmark(), remaining=next.metres-course.distanceMetres;
     // The score already says how far the cart went. Use this line for the
@@ -248,10 +253,26 @@ const PixelDisplay = (() => {
       centered(delta===0?'TARGET TIED':delta>0?'TARGET BEATEN BY '+delta+' M':Math.abs(delta)+' M SHORT OF TARGET',
         y+size*7+53,'#ffd36b',1);
     }
-    centered(touch.matches?'TAP TO RETRY':'SPACE TO RETRY',actionY+(pitch-7)/2,bone,1,true);
-    centered(course.practice?'CHANGE START':shareLabel || 'CHALLENGE A FRIEND',actionY+pitch+(pitch-7)/2,active('share')?bone:silver,1);
+    const choice=!course.practice&&!challenge;
+    const action=(touch.matches?'TAP':'SPACE')+(choice?' FOR NEW ROAD':' TO RETRY');
+    centered(action,actionY+(pitch-7)/2,bone,1,true);
     target('start',0,0,screen.width,screen.height);
-    centeredTarget('share',actionY+pitch,132,pitch);
+    const edge=actionY+pitch,base=edge+(pitch-7)/2;
+    if(choice){
+      const space=Math.min(226,screen.width-safe.left-safe.right-8);
+      const mid=Math.round((screen.width+safe.left-safe.right)/2);
+      const compact=space<210;
+      const again=touch.matches||compact?'SAME ROAD':'F / SAME ROAD';
+      const share=shareLabel||(compact?'CHALLENGE':'CHALLENGE A FRIEND');
+      const split=mid-(compact?0:12),start=mid-space/2,end=mid+space/2;
+      print(again,(start+split-measure(again,1,false))/2,base,active('rematch')?bone:silver,1);
+      print(share,(split+end-measure(share,1,false))/2,base,active('share')?bone:silver,1);
+      target('rematch',start,edge,split-start,pitch);
+      target('share',split,edge,end-split,pitch);
+    }else{
+      centered(course.practice?'CHANGE START':shareLabel || 'CHALLENGE A FRIEND',base,active('share')?bone:silver,1);
+      centeredTarget('share',edge,132,pitch);
+    }
   }
   function pause() {
     const audible=buttons.sound.getAttribute('aria-pressed')==='true';
@@ -282,7 +303,7 @@ const PixelDisplay = (() => {
     const newsAge=mode==='run' && course.newsAt!=null ? course.elapsed-course.newsAt : -1;
     const newsFrame=newsAge>=0 && newsAge<PursuitNews.duration ? Math.floor(newsAge*12) : -1;
     const key=[mode,course.score,course.wanted,course.cooling,course.shielded,areaName,best,fade,guideTouch,recordGain,shareLabel,challenge?.target,newsFrame,
-      hover,document.activeElement?.id,
+      course.roadBest,hover,document.activeElement?.id,
       buttons.sound.getAttribute('aria-pressed'),buttons.music.getAttribute('aria-pressed'),deniedFull,document.fullscreenElement!==null,touch.matches].join('|');
     if(key===lastKey) return;
     lastKey=key;

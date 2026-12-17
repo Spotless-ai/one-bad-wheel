@@ -520,6 +520,10 @@ const WheelSound = (() => {
           const side=hazard.sweep?.touch?.side||-1;
           play('scuff',.21,1.33,-side*.34,0,0,4100);
           play('flick',.18,1.14,.1,.056);
+        }else if(hazard.kind==='beachball'){
+          const side=-Math.sign(hazard.ball.tug)*.18;
+          play('joint3',.17,1.24,side,0,0,1850);
+          play('flick',.08,1.17,side,.022,0,3800);
         }else if(hazard.kind==='cooler'){
           play('joint3',.29,.86,.13);play('fleck',.36,1.13,-.21,.039);
         }else if(hazard.kind==='water')play('splash',.53,1.2);

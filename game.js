@@ -122,6 +122,7 @@
     full.hidden = mode !== 'pause' || !document.fullscreenEnabled;
     byId('results').hidden = mode !== 'crash';
     byId('share').hidden = mode !== 'crash';
+    byId('rematch').hidden=mode!=='crash'||Course.practice||!!challenge;
     byId('start-text').textContent = {ready:'Tap to start',help:'Back to title',guide:'Start the run',pause:'Resume',crash:'Retry'}[mode];
     byId('card-title').textContent = {ready:'One Bad Wheel',help:'How to play',guide:'Steering',pause:'Paused',crash:Course.crashReason==='erased'?'Crushed':Course.crashReason==='abducted'?'Taken':Course.crashReason==='pedestrian'?'Collision':Course.runoff?'Off road':Course.impact?.vehicle?.unit?'Stopped':'Wrecked'}[mode];
     byId('status').textContent = mode === 'crash' ? 'Run finished.' : mode === 'pause' ? 'Run paused.' : '';
@@ -129,6 +130,10 @@
     if(mode==='crash') byId('status').textContent=(recordGain?'New personal best. ':'')+
       (Course.practice?'Practice run.':challenge?'Target distance '+challenge.target+' m.':'');
     if(mode==='crash' && !Course.practice){
+      if(!challenge){
+        byId('start-text').textContent='Start a new road';
+        byId('rematch').textContent='Retry the same road and beat '+Math.max(Course.score,Course.roadBest||0)+' metres';
+      }
       const next=Course.nextLandmark();
       byId('status').textContent+=' '+(next.metres-Course.distanceMetres)+' metres to '+next.name+'.';
     }
@@ -150,7 +155,7 @@
     guiding=true;readingHelp=false;guideAge=0;
     menu('guide');
   }
-  function begin(fresh,event) {
+  function begin(fresh,event,sameRoad=false) {
     if(readingHelp) {toggleHelp();return;}
     if(fresh && Course.state==='ready' && !guideSeen && !guiding){showGuide(event);return;}
     const fromGuide=guiding;
@@ -162,7 +167,10 @@
     clearInput();
     if (fresh) {
       if(!fromGuide)guideAge=1;
-      Course.start(challenge?.seed);
+      const roadBest=sameRoad?Math.max(Course.score,Course.roadBest||0):null;
+      if(sameRoad)Course.start(Course.seed);
+      else Course.start(challenge?.seed);
+      Course.roadBest=roadBest;
       resultId++;
       recordGain=0;
       shareLabel='';
@@ -325,6 +333,8 @@
     } else if (!event.repeat && (event.code === 'Escape' || event.code === 'KeyP') && Course.state === 'run') {
       event.preventDefault();
       if (paused) begin(false); else pause();
+    } else if(!event.repeat && event.code==='KeyF' && crashMenu && !Course.practice && !challenge){
+      event.preventDefault();begin(true,event,true);
     } else if (!event.repeat && event.code === 'KeyR' && Course.state !== 'ready') {
       event.preventDefault();
       begin(true);
@@ -336,6 +346,9 @@
     if (event.target === overlay && !readingHelp && !paused && Course.state !== 'run') begin(true,event);
   });
   byId('retry').addEventListener('click', () => begin(true));
+  byId('rematch').addEventListener('click',event=>{
+    if(crashMenu && !Course.practice && !challenge)begin(true,event,true);
+  });
   byId('share').addEventListener('click', async () => {
     if(!crashMenu) return;
     const id=resultId;

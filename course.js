@@ -697,6 +697,7 @@ const Course = (() => {
     game.seed=seed>>>0;
     game.weather={rain:0,wet:0,cloud:0,sun:0,wind:0,mist:0,warm:0};
     game.lastPickup=null;
+    game.lastRescue=-Infinity;
     game.lastTurnDistrict=null;
     game.avenueSeen=new Set();
     game.incident=game.hazards=null;
@@ -3023,7 +3024,9 @@ const Course = (() => {
   function blocksView(p){
     const x=game.x-p.x,y=game.distance-p.y;
     if(Math.abs(y)<60)return false;
-    for(const v of game.traffic){
+    // On the avenue, a driver crossing between the cruiser and the
+    // cart can break sight just as a carefully timed overtake can.
+    for(const group of [game.traffic,game.crossings])for(const v of group){
       if(v.club==='bike'||v.boat||v.scattered||v.disabled||v.wreck)continue;
       const f=(v.y-p.y)/y;
       if(f<=0 || f>=1 || Math.abs(v.y-p.y)<24 || Math.abs(v.y-game.distance)<16)continue;
@@ -3330,6 +3333,7 @@ const Course = (() => {
 
   function crossingPose(v,time){
     if(v.commuter)return {x:v.line,y:v.midpoint+(time-v.arrival)*v.cruise,vx:0,vy:v.cruise};
+    if(v.fireRescue)return {x:v.line+(time-v.arrival)*v.cruise,vx:v.cruise};
     const age=time-v.release,roll=1.15;
     const u=Math.max(0,Math.min(1,age/roll));
     // Approach the queue, coast to a stop, and pull away on the green.
@@ -3432,6 +3436,32 @@ const Course = (() => {
         add(3,-48,Math.round(start+span*.64)+(bits>>>12)%160-80,47+(bits>>>4)%15);
     }
   }
+  // A single rescue vehicle gets the cross street's green. It replaces
+  // both crossing rows. The second driver waits at the opposing stop bar
+  // until it clears. Pick a lane long before the player can see the light.
+  function rescueCrossing(y,arrival,phase,bits,t){
+    if(game.legacy || phase<15.1 || phase>20.85 || arrival-game.lastRescue<94 ||
+        game.wanted>=4 || game.ambulance || arrival-t<2.35)return false;
+    const key=riderRoll(y^0x126bc9);
+    if(key%100>=42)return false;
+    const east=!!(key&128),sign=east?1:-1;
+    const line=key&256?-100:-48;
+    const velocity=sign*(88+(key>>>11)%5);
+    const fire={id:'rescue-'+y,fireRescue:true,medic:true,junction:y,line,arrival,
+      y:y-sign*18,vy:0,speed:0,angle:sign*Math.PI/2,cruise:velocity,
+      facing:'up',color:'#a44236',model:2};
+    // It arrives already at speed. Never send it through the red while
+    // north/south traffic could still be leaving the intersection.
+    if((phase-13)*Math.abs(velocity)<Math.abs(line-(east?-261:-7)))return false;
+    const clear=(Math.abs(line-(east?-8:-260))+22)/Math.abs(velocity);
+    const release=arrival+(phase+clear+.4<21?clear+.4:37.4-phase);
+    const hold={id:'yield-'+y,junction:y,line:east?12:-280,arrival,
+      release,stopTime:arrival-2.4,cruise:-sign*63,angle:-sign*Math.PI/2,
+      y:y+sign*18,vy:0,speed:0,facing:'up',model:(bits>>>14)%3,color:parkedPaint(line,y+201)};
+    game.lastRescue=arrival;
+    game.crossings.push(fire,hold);
+    return true;
+  }
   function moveCrossings() {
     const d=game.distance,t=game.elapsed;
     avenueTraffic(d,t);
@@ -3446,6 +3476,7 @@ const Course = (() => {
       // crossing lane, no choice of turn based on the cart's position.
       const corner=phase>14.75 && phase<22 && street<67 && game.wanted<4?
         (district&2?1:0):-1;
+      if(corner<0 && rescueCrossing(y,arrival,phase,bits,t))continue;
       // When the main avenue has the light, individual commuters filter
       // through from the next block. On red they wait behind the stop bar.
       // Leave the two outbound lanes open and keep some blocks quiet.

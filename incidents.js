@@ -25,7 +25,7 @@ const Incidents=(()=>{
     h%13===4?'pass':h%13===0?'skiff':null;
   const opener=h=>special(h)??(h%9===7?'yield':openings[h%openings.length]);
   const opening=seed=>opener(hash(seed,0xe36ba));
-  const rare=['lunch','soak','wrongExit','hat','mattress','bin','sweeper','cooler','recovery','diner','spray','slingshot'];
+  const rare=['lunch','soak','wrongExit','hat','mattress','bin','sweeper','cooler','recovery','diner','spray','slingshot','beachball','linecrew'];
   const rested=seed=>rare[hash(seed,0x5c4b)%25]??(hash(seed,0x7977)%15===0?'radar':opener(hash(seed,17)));
   const previous=[];
   function freshSeed(){
@@ -87,7 +87,8 @@ const Incidents=(()=>{
   }
   function begin(c,kind,key,x,safeX,y,at,car=null){
     const s=c.hazards;
-    const asset=kind==='slingshot'?Slingshot:kind==='spray'?Spray:
+    const asset=kind==='linecrew'?LineCrew:kind==='beachball'?BeachBall:
+      kind==='slingshot'?Slingshot:kind==='spray'?Spray:
       kind==='diner'?Diner:kind==='recovery'?Recovery:kind==='cooler'?Cooler:kind==='sweeper'?Sweeper:
       kind==='hat'?Sunhat:kind==='mattress'?MovingDay:kind==='bin'?Curbside:
       kind==='lunch'?LunchRun:kind==='soak'?Soak:kind==='wrongExit'?WrongExit:
@@ -210,8 +211,10 @@ const Incidents=(()=>{
       // On Millhaven opposing lanes can be occupied. Never plan a move
       // that would force the cart into an oncoming vehicle.
       const neighbors=c.traffic.filter(b=>b!==v && (local?b.district===c.route:b.speed>0));
-      if(kind==='sweeper' || kind==='cooler' || kind==='spray'){
+      if(kind==='sweeper' || kind==='cooler' || kind==='spray' || kind==='beachball'){
         const sweep=kind==='sweeper',rain=c.weather.front;
+        if(kind==='beachball' && (!local && c.landscape(y,1)<.50 ||
+            neighbors.some(b=>Math.abs(b.encounterTime-at)<2)))continue;
         if(c.wanted>1 || v.rack || (local?c.route!=='river'||v.branchLane!==1:v.lane!==4) ||
            Math.abs(x-v.x)>4 || rain?.rain && at>rain.start-2 && at<rain.stop+3 ||
            neighbors.some(b=>Math.abs(b.encounterTime-at)<1.86))continue;
@@ -516,6 +519,14 @@ const Incidents=(()=>{
       if(roll>=8 && roll<10 && allowed('mattress') && vehicle(c,k,'mattress'))return;
     }
     const extra=hash(k,0x84fa);
+    // Replace one of the usual traffic slots. Both use the ordinary
+    // cooldown and five-event memory, even when a long stretch is clear.
+    if(!wet){
+      const weekend=hash(k,0xaf38);
+      if(c.distance>=c.freewayEnd && (weekend%4===0 || lull) && allowed('linecrew') &&
+         LineCrew.tryStart(c,k,begin,straight,soundsClear,distanceAt))return;
+      if(((weekend>>>8)%6===0 || lull) && allowed('beachball') && vehicle(c,k,'beachball'))return;
+    }
     if(!wet && c.distance>=c.freewayEnd && ((extra>>>10)%5===2 || lull) &&
        allowed('slingshot') && Slingshot.tryStart(c,k,begin,straight,soundsClear))return;
     if((extra%3===0||lull) && allowed('diner') && diner(c,k,distanceAt))return;

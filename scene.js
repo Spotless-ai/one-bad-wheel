@@ -373,7 +373,7 @@ const Scene = (() => {
   function vehicleModel(v,index) {
     if(v.incident?.kind==='diner')return 0;
     if(v.incident?.kind==='recovery')return v.towed?0:5;
-    if(v.incident?.kind==='cooler'||v.incident?.kind==='spray')return 5;
+    if(['cooler','spray','beachball','linecrew'].includes(v.incident?.kind))return 5;
     if(v.incident?.kind==='slingshot')return v===v.incident.car?3:2;
     if(v.incident?.kind==='sweeper')return 4;
     if(v.incident?.kind==='lunch' || v.incident?.kind==='spill' || v.incident?.kind==='float' || v.incident?.kind==='works' || v.incident?.kind==='skiff')return 5;
@@ -740,6 +740,50 @@ const Scene = (() => {
       }
     }
   }
+  function rescuePulse(t){
+    const beat=Math.floor(t*12)%10;
+    return beat===0 || beat===2?-1:beat===5 || beat===7?1:0;
+  }
+  // A short-wheelbase rescue engine. Two folded lengths of hose sit
+  // below the alloy rails. The cab and rear deck have separate heights.
+  function rescueRoof(g,x,y,time,live){
+    const flash=live?rescuePulse(time):0;
+    g.save();g.translate(x,y);
+    bevel(g,-10,-9,21,27,2,'#70342f');
+    bevel(g,-10,-10,20,26,2,'#a13d34');
+    bevel(g,-9,-10,18,10,1,'#c3bfac');
+    ink(g,-8,-9,16,7,'#ded9c4');
+    ink(g,-8,-7,16,1,'#a7493e');
+    ink(g,-7,-1,14,1,'#68302b');
+    ink(g,-8,1,16,14,'#633b32');
+    for(const side of [-1,1]){
+      const rail=side<0?-9:7;
+      ink(g,rail,0,2,15,'#a19e91');
+      ink(g,rail,0,1,15,'#d9cdb6');
+      for(const v of [1,7,13])ink(g,rail,v,2,1,'#686761');
+      const bar=side<0?-8:2;
+      for(const v of [-10,15]){
+        ink(g,bar-1,v,8,3,'#653c38');
+        ink(g,bar,v,6,2,'#be4a37');
+        if(flash===side){
+          ink(g,bar,v,6,2,'#f57650');ink(g,bar+1,v,4,1,'#fff1c4');
+          ink(g,bar,v-1,6,1,'#ff9b704b');
+        }
+      }
+    }
+    for(const v of [2,5,8,11]){
+      ink(g,1,v,6,2,'#a87c4c');ink(g,1,v,5,1,'#d2ae72');
+    }
+    ink(g,3,1,1,13,'#533f35');
+    ink(g,-7,-3,7,18,'#343f40');
+    for(let i=-2;i<15;i+=3)ink(g,-6,i,5,1,'#a3a799');
+    for(const rail of [-7,-2]){
+      ink(g,rail,-4,2,18,'#8e958f');ink(g,rail,-4,1,18,'#d7d8c4');
+    }
+    for(const i of [-3,11])ink(g,-7,i,7,1,'#725247');
+    ink(g,-1,-6,3,3,'#505b59');ink(g,-1,-6,2,2,'#cec7a9');
+    g.restore();
+  }
   function paramedicRoof(g,x,y,time,live){
     // A raised box behind the cab. The ribbed air unit, sealed roof hatch
     // and thin vermilion waist stripe leave the windscreen exposed.
@@ -871,7 +915,8 @@ const Scene = (() => {
     }
     if(rack?.rack)beachRack(g,rack,offsetX,offsetY);
     if(rack?.rescue)serviceBody(g,offsetX,offsetY,time);
-    if(rack?.medic)paramedicRoof(g,offsetX,offsetY,time,!rack.wreck);
+    if(rack?.fireRescue)rescueRoof(g,offsetX,offsetY,time,!rack.wreck);
+    else if(rack?.medic)paramedicRoof(g,offsetX,offsetY,time,!rack.wreck);
     if(rack?.visitor)Visitors.trim(g,rack,offsetX,offsetY,time,{ink,bevel,trace,mix});
     if(rack?.incident)rack.incident.asset.trim?.(g,rack,offsetX,offsetY,time,{ink,trace,bevel,mix});
     const bx=waistOffset(offsetX),by=waistOffset(offsetY);
@@ -1004,8 +1049,8 @@ const Scene = (() => {
     }else vehicleSkin(g,color,model,patrol,beacons,signal,braking,light,offsetX,offsetY,rack,time);
     g.restore();
   }
-  // Native-pixel foliage. Clumps on these three sets of limbs sit at
-  // different heights. Their silhouettes never get resampled while scrolling.
+  // Paint from shadow to highlights in one native-resolution crown so
+  // the bright leaves never crawl relative to the silhouette in motion.
   const sprays=[
     [
       '.....44...4.....',
@@ -1088,8 +1133,8 @@ const Scene = (() => {
       canvas.width=52;canvas.height=42;
       return canvas;
     }
-    const layers=(mature?liveOaks:vergeCrowns)[layout].map(limbs=>{
-      const leaves=plane(),ctx=leaves.getContext('2d');
+    const leaves=plane(),ctx=leaves.getContext('2d');
+    for(const limbs of (mature?liveOaks:vergeCrowns)[layout]){
       for(const [x,y,id,shade] of limbs){
         const rows=sprays[id],x0=26+(flip?-x:x)-(rows[0].length>>1),y0=21+y-(rows.length>>1);
         rows.forEach((row,j)=>{
@@ -1098,11 +1143,10 @@ const Scene = (() => {
           }
         });
       }
-      return leaves;
-    });
+    }
     const shadow=plane(),cast=shadow.getContext('2d');
     cast.imageSmoothingEnabled=false;
-    for(const layer of layers)cast.drawImage(layer,0,5,52,32);
+    cast.drawImage(leaves,0,5,52,32);
     cast.globalCompositeOperation='source-in';
     ink(cast,0,0,52,42,'#253832');
     // Small breaks in the shade near the ends of the branches.
@@ -1110,15 +1154,14 @@ const Scene = (() => {
       const k=hash(i,layout+variant*7);
       cast.clearRect(k%46+3,(k>>>9)%26+8,1+(k>>>25)%3,1);
     }
-    const crown={layers,shadow};
+    const crown={leaves,shadow};
     foliage.set(key,crown);return crown;
   }
 
   function vergeTrees(c,left,far,width,height){
     const trees=[],near=far-height-64,end=far+72;
     trees.palms=[];
-    // The ground camera already snapped to the road grid. Restore the
-    // remainder at height so a moving crown is rounded just once.
+    // Only the parallax uses the fractional part of camera movement.
     trees.scroll=c.distance-Math.round(c.distance);
     const pan=left+width/2-c.cameraX;
     trees.pan=Math.abs(pan)<=.5?pan:0;
@@ -1155,7 +1198,7 @@ const Scene = (() => {
   function drawTrees(g,trees,ground,night,sunset=0,hit=null,crashSeconds=0){
     const cx=g.canvas.width*.5,cy=cameraFoot(g.canvas.height);
     for(const {x,y,z,seed,mature} of trees){
-      const {layers,shadow}=canopy(seed,Math.round(night*4),mature);
+      const {leaves,shadow}=canopy(seed,Math.round(night*4),mature);
       const lean=hash(seed,5)%5-2;
       const age=hit&&hit.seed===seed?crashSeconds:Infinity;
       const sway=age>=0 && age<1.05?Math.sin(age*24)*Math.exp(-age*3.25)*z*.20:0;
@@ -1177,8 +1220,10 @@ const Scene = (() => {
       }
       const dx=x+(trees.pan||0)-cx,dy=y+(trees.scroll||0)-cy;
       const lift=h=>h/(lensHeight-h);
-      const k=lift(.84*z);
-      const midX=Math.round(cx+dx*(1+k)+lean+sway),midY=Math.round(cy+dy*(1+k)-sway*.21);
+      // Share the road's snapped origin. Rounding a second absolute
+      // camera position made the crown reverse a pixel against the trunk.
+      const k=lift(.80*z);
+      const midX=x+Math.round(dx*k+lean+sway),midY=y+Math.round(dy*k-sway*.21);
       const fx=Math.round(x+dx*lift(.39*z)+lean*.35+sway*.15),fy=Math.round(y+dy*lift(.39*z));
       trace(g,x+1,y,fx+1,fy,'#444a3d');
       trace(g,x,y,fx,fy,'#74644e');
@@ -1191,13 +1236,7 @@ const Scene = (() => {
         trace(g,fx,fy,bx,by,side<0?'#806e54':'#554e3f');
         trace(g,bx,by,ax,ay,'#605847');
       }
-      // Quantize relative to the middle tier. Rounding all three absolute
-      // positions independently would chatter by a pixel on each camera step.
-      for(let i=0;i<layers.length;i++){
-        const spread=lift(z*(.72+.12*i))-k;
-        g.drawImage(layers[i],midX-26+Math.round(dx*spread+sway*(i-1)*.22),
-          midY-21+Math.round(dy*spread));
-      }
+      g.drawImage(leaves,midX-26,midY-21);
     }
   }
 
@@ -5734,6 +5773,15 @@ const Scene = (() => {
         const x=pose.x-left,y=far-pose.y;
         if(x<-55 || x>width+55 || y< -60 || y>height+60)continue;
         if(v.club!=='bike' && !v.boat)headlights(g,pose===v?v:{...v,angle:pose.angle},x,y,lamps);
+        if(v.fireRescue && !v.wreck && night>.02){
+          const pulse=rescuePulse(c.elapsed+crashSeconds);
+          if(pulse){
+            g.save();g.translate(x,y);g.rotate(pose.angle);
+            roadGlow(g,pulse*12,-9,'#ef6041',night*.56);
+            roadGlow(g,pulse*10,15,'#e45138',night*.35);
+            g.restore();
+          }
+        }
         if(v.unit && !v.wreck && v.lights!==false && night>.02){
           const beacons=beaconState(v,c.elapsed+crashSeconds);
           g.save();g.translate(x,y);g.rotate((pose.angle||0)+(v.facing==='down'?Math.PI:0));
