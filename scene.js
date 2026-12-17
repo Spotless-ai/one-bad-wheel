@@ -5721,7 +5721,7 @@ const Scene = (() => {
     const happening=c.incident;
     happening?.asset.ground?.(g,c,happening,left,far,c.elapsed+crashSeconds,settled);
     if(c.receipt)Receipt.ground(g,c,left,far,c.elapsed+crashSeconds);
-    if(c.sprinklers)Sprinklers.ground(g,c,left,far,c.elapsed+crashSeconds);
+    if(c.sprinklers)Sprinklers.draw(g,c,left,far,c.elapsed+crashSeconds);
     if(typeof Flyovers!=='undefined')Flyovers.ground(g,c,left,far,width,height,c.elapsed+crashSeconds);
     const flyby=typeof Seaplane!=='undefined' && !c.lake && Seaplane.shadow(g,c,left,far,width,height,c.elapsed+crashSeconds,quietMotion);
     c.flyby=flyby?{dx:flyby.x+left-c.x,vx:flyby.vx,altitude:flyby.altitude,opacity:flyby.opacity}:null;
@@ -5967,8 +5967,8 @@ const Scene = (() => {
     if(spare?.roll)rollingBasket(g,c,spare.x-left,far-spare.y,spare,false);
     else if(spare)cart(g,spare.x-left,far-spare.y,{spare:true,turn:spare.angle,elapsed:c.elapsed});
     if(happening)happening.asset.draw(g,c,happening,left,far,c.elapsed+crashSeconds);
-    if(c.receipt)Receipt.draw(g,c,left,far,c.elapsed+crashSeconds);
-    if(c.sprinklers)Sprinklers.draw(g,c,left,far,c.elapsed+crashSeconds);
+    if(c.receipt && (c.receipt.caught==null || c.receipt.released!=null || broken))
+      Receipt.draw(g,c,left,far,c.elapsed+crashSeconds);
     // The loose orange rolls out on the turn. Its shadow stays on the asphalt.
     saucer(g,c,left,anchor,c.elapsed+crashSeconds,false);
     if(c.crashReason==='abducted'){
@@ -5985,6 +5985,8 @@ const Scene = (() => {
       const lift=intensity*bounce*(motorwayHit?7:3);
       cart(g,c.x-left+dx,anchor+dy-lift,c,angle,broken,crashSeconds);
     }
+    if(!broken && c.receipt?.caught!=null && c.receipt.released==null)
+      Receipt.draw(g,c,left,far,c.elapsed+crashSeconds);
     for(const p of c.pedestrians||[]){
       const px=p.x-left,py=far-p.y;
       if(px<-24||px>width+24||py<-24||py>height+24)continue;

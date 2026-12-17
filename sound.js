@@ -292,31 +292,32 @@ const WheelSound = (() => {
   function wheels(c){
     const speed=clamp((c.forwardSpeed-82)/148),corner=clamp(Math.abs(c.velocity)/109);
     const load=clamp((18-c.velocity)/105),lot=c.phase==='lot',wet=c.weather?.wet||0;
-    const rough=lot?1:.78,rate=.83+speed*.39;
+    const rough=lot?.84:.76,rate=.89+speed*.26;
     const surface=c.wheelSurface?.()||c.surface;
     const strip=surface?.strip||0,joint=surface?.joint;
     const turn=c.velocity/115,twist=clamp(Math.abs(turn-lastTurn)*9);
     const now=ctx.currentTime;
     // The steady sound is a rolling wheel. The basket loads in a turn,
     // then the loose caster clicks into its new position as it straightens.
-    bed('rubber',.108+.055*speed,rate,0,.13,510+speed*215);
-    bed('tread',(.043+.084*speed+.054*corner)*(1-.44*wet),.74+.41*speed,
-      -.13*turn,.086,1850+1450*speed+770*corner);
-    bed('basket',rough*(.032+.096*corner+.069*twist),rate*.94,-.12,.073,2700+1250*corner);
-    bed('caster',rough*(.023+.046*load)+(strip?.116:0),rate+.044*load+(strip?.17:0),
-      strip?strip*.36:.22,.049,3070+1200*load);
-    bed('wires',rough*(.036+.034*speed+.066*twist),rate*.87,.045,.089,3050);
+    bed('rubber',.079+.057*speed,rate,0,.13,610+speed*220);
+    bed('tread',(.013+.064*speed+.018*corner)*(1-.44*wet),.86+.22*speed,
+      -.13*turn,.105,1280+1210*speed+480*corner);
+    bed('basket',rough*(.024+.036*corner+.028*twist),rate,-.12,.11,2140+660*corner);
+    // The bad wheel chatters when loaded or on a rumble strip. In a
+    // straight line leave room for a passing vehicle to come into earshot.
+    bed('caster',rough*.039*load*load+(strip?.081:0),rate+.03*load+(strip?.10:0),
+      strip?strip*.36:.22,.084,2050+680*load);
     bed('wash',.165*wet+.104*(c.weather?.rain||0)+.0006*Math.abs(c.incident?.wind||0),.8+.22*speed,0,.13,4610);
     if(Math.abs(turn)>.46)loadedSide=Math.sign(turn);
     if(loadedSide && turn*loadedSide<.08){
       if(now>nextRattle && twist>.28){
-        play('flick',.042+.038*twist,range(.88,1.2),.23,0,0,4300);
+        play('flick',.013+.021*twist,range(.94,1.06),.2,0,0,2240);
         nextRattle=now+range(.64,1.17);
       }
       loadedSide=0;
     }
     if(corner>.73&&load>.7&&now>nextScrub){
-      play('strain',.056+.043*corner,range(.86,1.08),.24,0,0,3100);
+      play('strain',.018+.019*corner,range(.95,1.04),.21,0,0,1950);
       nextScrub=now+range(1.67,3.05);
     }
     lastTurn=turn;
@@ -434,9 +435,13 @@ const WheelSound = (() => {
       const delta=now-engine.time;
       const load=delta>0 && delta<.18?clamp((speed-engine.speed)/delta/85):0;
       engine.load+=(load-engine.load)*.37;engine.speed=speed;engine.time=now;
-      const name=speed<9?'idle':heavy?'diesel':'motor';
-      const rate=(heavy?.76:bike?1.21:sport?1.02:.81)+.29*rpm+.105*engine.load;
-      const weight=(.124+.074*rpm+.108*engine.load)*(heavy?1.18:1);
+      // A driver easing out of a parking space stays in first gear.
+      // Keep one engine take through braking, the wait and pulling away.
+      const name=p.lot||speed<9?'idle':heavy?'diesel':'motor';
+      const rate=p.lot?.94+.30*rpm+.05*engine.load:
+        (heavy?.76:bike?1.21:sport?1.02:.81)+.29*rpm+.105*engine.load;
+      const weight=p.lot?.047+.058*rpm+.023*engine.load:
+        (.124+.074*rpm+.108*engine.load)*(heavy?1.18:1);
       const blocked=car.screened?.56:1;
       bed(name,weight*falloff(s,68,350)*blocked,rate*s.pitch,s.pan,.054,s.hz*blocked,car);
       if(!pulled.has(car) && engine.load>.53 && s.distance<185 && (sport || car.strike)){
@@ -487,17 +492,6 @@ const WheelSound = (() => {
         water=.145*clamp((c.elapsed-e.failure.t)*2);
       }
     }
-    const lawn=c.sprinklers;
-    if(lawn?.checked){
-      const nearest=lawn.y+(c.distance>lawn.y+49?99:0);
-      s=space(-19-c.x,nearest-c.distance,-c.velocity,-c.forwardSpeed);
-      water=.175+.03*Math.cos(c.elapsed*10);
-      speed=1.22;
-      if(lawn.touch!=null && lawn.soundAt!==lawn.touch){
-        lawn.soundAt=lawn.touch;
-        if(c.elapsed-lawn.touch<.1)play('splash',.18,1.27,s.pan*.6);
-      }
-    }
     bed('mist',water*falloff(s,88,340),speed*s.pitch,s.pan,.064,s.hz,'waterJet');
     bed('tread',brush*falloff(s,76,290),.76*s.pitch,s.pan,.068,s.hz*.79,'brooms');
   }
@@ -506,24 +500,10 @@ const WheelSound = (() => {
     if(launch){
       launch=false;
       if(c.elapsed<.17){
-        // A nested basket lets go, then the two axles cross the bay lip.
-        play('rattle',.19,1.12,-.07,0,0,4600);
-        play('joint2',.12,.99,.08,.125);
+        play('joint2',.068,.98,-.05,0,0,2600);
       }
     }
     handMotion(c.creature);
-    const paper=c.receipt;
-    if(paper?.caught!=null && !paper.heard){
-      paper.heard=true;
-      if(c.elapsed-paper.caught<.1){
-        play('flick',.12,1.14,.1);
-        play('flick',.065,1.31,-.06,.115);
-      }
-    }
-    if(paper?.released!=null && !paper.gone){
-      paper.gone=true;
-      if(c.elapsed-paper.released<.1)play('flick',.09,1.03,-.2);
-    }
     const hazard=c.incident;
     if(hazard?.splashed!=null && !hazard.heard){
       hazard.heard=true;

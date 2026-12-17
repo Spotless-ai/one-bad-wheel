@@ -3931,7 +3931,7 @@ const Course = (() => {
     const pace=Math.max(0,game.forwardSpeed-(lotCruise+roadGain+freewayGain))/longGain;
     if(game.sprinklers)Sprinklers.step(game);
     const desired=(game.snagUntil>t?96:132+pace*10)*direction+17+6*Math.sin(t*9)+(game.incident?.wind||0);
-    const grip=(game.incident?.grip??1)*(game.sprinklers?.grip??1);
+    const grip=game.incident?.grip??1;
     game.velocity+=(desired-game.velocity)*(direction===0?2.8:2.15)*dt*(1+.14*pace)*grip;
     game.x+=game.velocity*dt;
     moveAir(dt);
