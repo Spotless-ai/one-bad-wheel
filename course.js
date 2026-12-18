@@ -197,7 +197,6 @@ const Course = (() => {
         game.motorway=j.city?routes[8]:j.to;
         game.exitNumber=2+(j.key>>>12)%58;
         roadKey=riderRoll(roadKey^0x7533a1);
-        dispatchExit();
         if(j.lake){enterLake(j.end+2110);return;}
         if(j.city){cityVisits++;positionCity(j.end+2450,false,j.midtown);return;}
       }
@@ -1034,6 +1033,29 @@ const Course = (() => {
     car.signalSince=time;
     car.turnSignal=(target>current)===(car.facing==='up')?'right':'left';
   }
+  // Check once while the indicator is still on and the tyres are straight.
+  // After crossing the stripe, follow through even if the cart changes lanes.
+  function checkMirror(car,time){
+    const m=car.laneChange;
+    if(!m || m.checked || car.speed<=0 || car.passWorks || car.incident ||
+       time<m.start-.09)return;
+    m.checked=true;
+    const gap=car.y-game.distance,closing=game.forwardSpeed-car.speed;
+    const target=freewayPosition(m.to,car.y);
+    const cartX=game.x+Math.max(-16,Math.min(16,game.velocity*.18));
+    const alongside=gap> -30 && gap<Math.max(85,closing*(m.duration*.88+.12)) &&
+      Math.abs(cartX-target)<21 && Math.abs(game.x-target)<28;
+    const blind=v=>v && v!==car && !v.wreck && !v.fall && Math.abs(v.x-target)<22 &&
+      Math.abs(v.y-car.y)<135 && Math.abs(v.y-car.y+.68*((v.vy??v.speed)-car.vy))<76;
+    if(!alongside && !game.traffic.some(blind) && !game.riders.some(blind) &&
+       !game.feds.some(blind) && !blind(game.patrol) && !blind(game.backup))return;
+    // There is no time left for another signalled pass before the cart
+    // catches up. Finish this blink and leave that lane open.
+    car.mirrorAt=time;
+    car.cancelBlink=time+.24;
+    car.laneChange=null;
+    car.changed=true;
+  }
   function underpass(y,pad=340){
     return game.interchanges.some(j=>Math.abs(y-j.bridge)<pad);
   }
@@ -1229,6 +1251,10 @@ const Course = (() => {
       // move are readable. A change after encounter would happen off screen.
       if (!car.nextChange) car.nextChange=car.encounterTime-2.3-random()*1.4;
       maybeBeginLaneChange(car,time);
+      checkMirror(car,time);
+      if(car.cancelBlink && time>=car.cancelBlink){
+        car.turnSignal=null;car.cancelBlink=null;
+      }
       if (car.laneChange && time>=car.laneChange.start+car.laneChange.duration) {
         [car.lane,car.branchLane]=car.laneChange.to;
         car.changed=true; car.laneChange=null; car.turnSignal=null;
@@ -2818,9 +2844,19 @@ const Course = (() => {
   function pursuitRoad(p,sections) {
     if(p.west)return sections[0];
     const ramp=sections[2];
-    if(ramp?.id!=='service'){p.service=null;return sections[1];}
-    if(p.service==null || !p.service && ramp.left<sections[1].right-19)
-      p.service=!p.retired && game.onService && p.x>=ramp.left+bodyRadius(p,1,0)+2;
+    if(ramp?.id!=='service'){p.service=null;p.fork=null;return sections[1];}
+    const j=interchangeAt(p.y);
+    // A close cruiser must pick the slip road while both lanes still
+    // share pavement. Use the last visible line, never the eventual exit.
+    if(p.fork!==j && p.y>j.start+26){
+      const clear=!p.screened && !blocksView(p);
+      const reported=game.air && game.elapsed-game.air.taggedAt<1.7;
+      const dx=game.x-highwayX(game.distance);
+      const peeling=game.onService || dx> -57 && dx+game.velocity*.36> -32;
+      const aligned=p.x>=ramp.left+bodyRadius(p,1,0)+1;
+      p.service=!!(aligned && !p.retired && (clear||reported) && peeling);
+      p.fork=j;
+    }
     return p.service?ramp:sections[1];
   }
   function signalUnit(p,dx){
@@ -2885,7 +2921,11 @@ const Course = (() => {
     const covering=game.feds.some(v=>!v.wreck && !v.retired);
     // Hold position through the taper. A lead car may brake-check on
     // the open freeway, but never where a connector loses its passing lane.
-    const targetLead=singleFile?(lead>0?104:-(p.unit===3?65:p.unit===4?137:p.unit===1?211:280)):
+    // With only cruisers on the slip road, there is no convoy ahead
+    // to leave space for. Stay in the mirror instead of braking for it.
+    const trail=covering?(p.unit===3?65:p.unit===4?137:p.unit===1?211:280):
+      p.unit===1?68:148;
+    const targetLead=singleFile?(lead>0?104:-trail):
       p.federal?(active?(strike.fromAhead?-58:58):(p.unit===3?-71:89)):
       inCity || covering?(p.unit===1?-149:-232):p.unit===1?68:-86;
     const nearLane=lane.reduce((a,b)=>Math.abs(a.x-p.x)<Math.abs(b.x-p.x)?a:b).x;
@@ -2912,11 +2952,12 @@ const Course = (() => {
       }
     }
     let aim=strike?active?strike.x:blend(nearLane,strike.x,.15):p.federal||p.unit===1?lane[p.passLane].x:lane[0].x;
-    if(!p.federal && !inCity && !merging && lead>72 && !covering)aim=game.x+game.velocity*.16;
+    if(!p.federal && !inCity && !merging && lead>72 && !covering && reachable)aim=game.x+game.velocity*.16;
     if(!strike && !inCity && p.passUntil>t)aim=lane[p.passingLane]?.x??aim;
     const connector=interchangeAt(p.y,330);
-    if(!strike && !p.west && connector && !p.service && p.y<connector.start+220 &&
-        game.x>road.right-42 && game.distance>connector.start-270)aim=lane.at(-1).x;
+    if(!strike && !p.west && connector && !p.service && p.fork!==connector &&
+        p.y<connector.start+220 && game.x>road.right-42 && game.distance>connector.start-270 &&
+        !p.screened)aim=lane.at(-1).x;
     // An officer breaking off the chase coasts in the current lane. Cutting
     // across the road to reach the shoulder would turn a getaway into a hit.
     if(pullOff)aim=p.x;
@@ -2993,7 +3034,9 @@ const Course = (() => {
     }
     aim=strike && openCentre?bound(aim,ahead[0].left+16,ahead[1].right-16):bound(aim,next.left+16,next.right-16);
     if(p.bikeBrakeUntil>t){speed=Math.min(speed,Math.max(0,p.speed-15));p.brake=true;}
-    signalUnit(p,pullOff?0:p.strike?p.strike.x-p.x:aim-pathShift-p.x);
+    if(p.service && p.fork && !pullOff && p.y<p.fork.start+190){
+      if(p.turnSignal!=='right'){p.turnSignal='right';p.signalSince=t;}
+    }else signalUnit(p,pullOff?0:p.strike?p.strike.x-p.x:aim-pathShift-p.x);
     if(speed<p.speed-19)p.lampsUntil=t+.26;
     p.speed+=bound(speed-p.speed,-190*dt,91*dt);
     // Treat the lane's motion as the road tangent. Steer relative to it,
@@ -3045,7 +3088,7 @@ const Course = (() => {
   function dispatchRoll() {return riderRoll(0x7d051000+dispatch.draw++)/4294967296;}
   function resetDispatch(practice) {
     game.heat=game.wanted=0;game.cooling=game.shielded=false;game.bayAt=null;
-    dispatch={draw:0,layby:null,reportAfter:0,quietUntil:0,escapeUntil:0,nextUnit:0,
+    dispatch={draw:0,layby:null,reportAfter:0,quietUntil:0,nextUnit:0,
       lastSeen:-Infinity,cleanAt:Infinity,bike:null,pileup:null,hidden:0};
     dispatch.scoutAt=Math.max(game.elapsed,timeAtDistance(freewayEnd-600))+dispatchRoll()*22;
     if(practice?.metres===1185)dispatch.scoutAt=game.elapsed;
@@ -3114,16 +3157,7 @@ const Course = (() => {
       game.attackingUnit=1;
     }
     dispatch.cleanAt=t+56+dispatchRoll()*17;
-    dispatch.escapeUntil=0;
     setHeat(game.heat+amount);
-  }
-  function dispatchExit(){
-    if(!game.wanted || game.elapsed<dispatch.escapeUntil)return;
-    // Taking the split immediately sheds a star. Until the pursuit catches
-    // the correct branch, the cart is out of sight.
-    dispatch.escapeUntil=game.elapsed+3;
-    dispatch.lastSeen=game.elapsed-2;
-    setHeat(game.heat-1);
   }
   function cruiser(unit,x,y,west){
     return {id:unit===1?'highway-patrol':'highway-backup',unit,x,y,west,homeX:x,
@@ -3225,10 +3259,20 @@ const Course = (() => {
       }else if(!postPatrol())dispatch.scoutAt=t+1.4;
     }
     if(game.wanted){
-      let seen=false,hidden=false;
+      let seen=false,hidden=false,separated=false;
+      const junction=interchangeAt(d,580);
+      if(junction && d<junction.start+30 && units.some(p=>p.lights && !p.wreck && !p.retired &&
+         !p.west && Math.abs(p.y-d)<315))junction.chaseAt??=d;
       for(const p of units){
         p.screened=false;
-        if(t<dispatch.escapeUntil||!p.lights||p.wreck||p.retired||Math.abs(p.y-d)>=305)continue;
+        // A patrol can follow the ramp or the mainline. Only count a
+        // miss once both are past the nose with real ground in between.
+        if(junction && junction.decision!==null && p.fork===junction &&
+           !p.retired && !p.wreck && p.lights && p.y>junction.start+355 &&
+           Math.max(d,p.y)<junction.end-760 && !!p.service!==junction.decision){
+          p.screened=true;separated=true;continue;
+        }
+        if(!p.lights||p.wreck||p.retired||Math.abs(p.y-d)>=305)continue;
         if(!(d>cityStart+90 && d<desertStart-100) &&
            (p.west!==(game.x<highwayX(d)-134)||!!p.service!==game.onService))continue;
         // A full occlusion costs this driver a moment to pick the cart
@@ -3242,7 +3286,7 @@ const Course = (() => {
       const eye=game.air;
       const aerial=eye && eye.fade>.8 && !underDeck() &&
         Math.hypot((eye.beamX-game.x)/22,eye.beamLead/29)<1;
-      dispatch.hidden=hidden&&!seen&&!aerial?dispatch.hidden+dt:0;
+      dispatch.hidden=(hidden||separated)&&!seen&&!aerial?dispatch.hidden+dt:0;
       game.shielded=dispatch.hidden>=.20;
       if(seen)dispatch.lastSeen=t;
       const lost=t-dispatch.lastSeen>4.2;
@@ -3255,7 +3299,7 @@ const Course = (() => {
       if(p.wreck || p.phase==='parked' || p.phase==='missed')continue;
       if(game.wanted<dispatchLevel[p.unit])p.retired=true;
     }
-    if(!game.wanted || game.cooling || t<dispatch.nextUnit || t<dispatch.escapeUntil ||
+    if(!game.wanted || game.cooling || t<dispatch.nextUnit ||
        t-dispatch.lastSeen>1.5 && game.wanted<3)return;
     // If a high-level dispatch loses several vehicles at once, the federal
     // lead takes priority over replacing the two ordinary patrol cars.
@@ -3391,7 +3435,7 @@ const Course = (() => {
       a.taggedAt=t;a.order={x:game.x,time:t};a.exposure=0;
       // A confirmed sighting can keep a search alive across a median gap,
       // but never cancels the clean-driving timeout.
-      if(t>=dispatch.escapeUntil)dispatch.lastSeen=t;
+      dispatch.lastSeen=t;
     }
   }
 

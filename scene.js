@@ -878,12 +878,46 @@ const Scene = (() => {
       ink(g,x+(side<0?w-1:0),y+(tall?1:0),1,1,'#ed6852');
     }
   }
-  function vehicleSkin(g,color,model,patrol,beacons,signal,braking,light,offsetX,offsetY,rack,time){
+  // A complete out-and-back stroke has a short pause at the cowl.
+  // Rain changes the pause between strokes. Integrate the weather ramp
+  // so a shower easing off never makes a blade run backwards.
+  function wipeGlass(g,shell,dx,dy,v,time,w,night){
+    const depth=shell.roof+dy-shell.glass;
+    if(depth<4 || !v?.id || v.unit || v.medic || v.disabled || v.visitor || v.wreck ||
+       v.rack || v.incident || v.towed || !(v.speed || v.junction!=null || v.moving))return;
+    const f=w.front;
+    const t=Math.max(0,time-f.start),tail=Math.max(0,time-f.stop+3.6);
+    const integral=u=>u<1?u*u*u*(1-u*.5):u-.5;
+    const water=f.rain*(3.3*integral(t/3.3)-3.6*integral(tail/3.6));
+    const key=hash(v.id.charCodeAt(v.id.length-1),f.key^Math.round(v.encounterY??v.junction??v.startY));
+    const rate=.24+.075*((key>>>8)%3);
+    const phase=(rate*t+.75*water+(key%541)/541)%1;
+    const u=phase/(.72*(rate+.75*w.rain));
+    if(u>=1)return;
+    const swing=Math.sin(Math.PI*u)**2;
+    const angle=swing*1.59;
+    const rise=Math.round(Math.sin(angle)*(depth-3));
+    const tip=4.9*Math.cos(angle)+dx*(1+rise)/depth;
+    const base=shell.glass+1;
+    g.save();
+    g.globalAlpha*=Math.min(.64,w.rain*2.8)*Math.min(1,4*swing);
+    for(const pivot of [-4,1]){
+      trace(g,pivot,base,pivot+tip,base+rise,night?'#15232d':'#22353c');
+    }
+    if(u>.15 && u<.37){
+      g.globalAlpha*=.65*Math.sin((u-.15)/.22*Math.PI);
+      ink(g,tip,base+rise,1,1,night?'#9dadb9':'#e4eee5');
+    }
+    g.restore();
+  }
+  function vehicleSkin(g,color,model,patrol,beacons,signal,braking,light,offsetX,offsetY,rack,time,weather){
     const night=(light?.night??0)>.48;
     const sprite=patrol?.federal?
       federalSprite(night,patrol.id?.startsWith('pursuit-van-')?patrol.unit===4:patrol.lane%2===0,offsetX,offsetY):
       trafficSprite(model,color,night,patrol?.unit??0,offsetX,offsetY);
     g.drawImage(sprite,-18,-30);
+    if(weather?.rain>.035 && weather.front)
+      wipeGlass(g,shells[model],offsetX,offsetY,rack,time,weather,night);
     if(rack?.taxi){
       // A small enamel checker strip and a raised, backlit roof lamp.
       for(const side of [-1,1]){
@@ -1021,7 +1055,7 @@ const Scene = (() => {
     stroke(mid+wing,tip+inward,mid+3*wing,tip+inward*2,ridge);
     if(load>.69)stroke(mid+3*wing,tip+inward*3,mid+5*wing,tip+inward*3,crease);
   }
-  function car(g,cx,cy,color,facing='up',model=0,angle=0,impact=null,signal=false,patrol=null,time=0,braking=false,light=null,ride=null,rack=null){
+  function car(g,cx,cy,color,facing='up',model=0,angle=0,impact=null,signal=false,patrol=null,time=0,braking=false,light=null,ride=null,rack=null,weather=null){
     const beacons=beaconState(patrol,time);
     g.save();g.translate(Math.round(cx),Math.round(cy));
     if(ride){g.translate(0,-ride.lift);g.scale(1,ride.pitch);}
@@ -1046,7 +1080,7 @@ const Scene = (() => {
       fg.clearRect(-18,-30,36,60);fg.imageSmoothingEnabled=false;
       compressedSkin(fg,wreckSkin,impact,color,federal?-25:-22,federal?26:shells[model].profile.at(-1)[0],federal?12:10);
       g.drawImage(foldedSkin,-18,-30);
-    }else vehicleSkin(g,color,model,patrol,beacons,signal,braking,light,offsetX,offsetY,rack,time);
+    }else vehicleSkin(g,color,model,patrol,beacons,signal,braking,light,offsetX,offsetY,rack,time,weather);
     g.restore();
   }
   // Paint from shadow to highlights in one native-resolution crown so
@@ -5677,7 +5711,14 @@ const Scene = (() => {
     const follow=cartPose?.roll?settled.camera:null;
     // Preserve the sight line as the closing speeds build on a long run.
     const ahead=Math.min(24,height*.077)*Math.max(0,Math.min(1,(c.forwardSpeed-186)/72));
-    const anchor=view?Math.round(height*.5+view.lead):Math.round(height*.7+ahead+(follow?follow.y:-dy*.45));
+    // Uncover a little more of the pursuing car at the split on short
+    // displays. Follow the road station so a change of stars can't snap
+    // the camera back, and preserve the normal view on tall phones.
+    const fork=c.interchangeAt(c.distance,580);
+    const mirror=fork?.chaseAt!=null && !quietMotion?
+      Math.min(20,Math.max(0,111-height*.3))*eased((c.distance-fork.chaseAt)/320)*
+      eased((fork.start+930-c.distance)/450):0;
+    const anchor=view?Math.round(height*.5+view.lead):Math.round(height*.7+ahead-mirror+(follow?follow.y:-dy*.45));
     const lead=path?eased(crashSeconds/.95)*.45*(c.x-c.cameraX):0;
     const cameraX=view?.x??c.cameraX;
     const left=Math.round(cameraX-width/2+(follow?follow.x:dx*(path?.73:.45))+lead);
@@ -5943,7 +5984,7 @@ const Scene = (() => {
         return;
       }
       if(v.club)MotorClub.draw(g,v,x,y,angle,light,c.elapsed+crashSeconds,damage,compressedSkin,rider);
-      else car(g,x,y,v.color,face,model,angle,damage,signal,v.unit?v:null,c.elapsed+crashSeconds,braking,light,null,v);
+      else car(g,x,y,v.color,face,model,angle,damage,signal,v.unit?v:null,c.elapsed+crashSeconds,braking,light,null,v,struck?null:c.weather);
       if(v.club==='bike')return;
       if(v.disabled && !v.rescue && !v.incident && !w && !struck){
         const front=v.facing==='down'?1:-1;
