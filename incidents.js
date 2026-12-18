@@ -697,6 +697,7 @@ const Incidents=(()=>{
       if(e.kind==='merge'){
         e.stop=e.y-64;
         e.release=e.at-1.95;
+        e.look=e.release+.74;
         v.signalSince=e.release-1.32;
       }else{
         // A driver brakes and the following commuter reacts a moment later.
@@ -711,11 +712,24 @@ const Incidents=(()=>{
     },
     move(e,t,v){
       if(e.kind==='merge'){
-        const age=t-e.release,travel=2.18*v.speed*integral(age/2.18);
+        // The car rolls forward inside the turnout. A driver who sees a
+        // conflict brakes while the whole body is still on the shoulder.
+        const age=t-e.release;
+        let travel=2.18*v.speed*integral(age/2.18);
+        v.vy=v.speed*ease(age/2.18);
+        if(e.yielded && t>=e.look){
+          const slow=(t-e.look)/.39,go=e.clearAt==null?0:(t-e.clearAt)/1.9;
+          const creep=v.speed*ease(.74/2.18);
+          const u=clamp(slow);
+          travel=2.18*v.speed*integral(.74/2.18)+.39*creep*(u-integral(u))+
+            1.9*v.speed*integral(go);
+          v.vy=creep*(1-ease(slow))+v.speed*ease(go);
+          if(go<=0)v.lampsUntil=t+.045;
+        }
         const u=clamp((travel-2)/119),slope=6*u*(1-u)*(e.x+6)/119;
         v.x=-6+(e.x+6)*ease(u);v.y=e.stop+travel;
-        v.vy=v.speed*ease(age/2.18);v.vx=slope*v.vy;
-        v.angle=Math.atan(slope)*.67;
+        v.vx=slope*v.vy;
+        v.angle=Math.atan(slope)*.54;
         v.turnSignal=t>=v.signalSince && u<.96?'left':null;
         if(t<e.release)v.lampsUntil=e.release;
       }else{
@@ -727,7 +741,27 @@ const Incidents=(()=>{
         if(age>=0 && age<1.26)v.lampsUntil=t+.09;
       }
     },
-    step(){},draw(){}
+    step(c,e){
+      if(e.kind!=='merge'||e.car.wreck||c.elapsed<e.look||e.clearAt!=null)return;
+      // Allow for a bike, a patrol or another driver arriving in the
+      // curb lane during the pause. A clear gap must last a moment.
+      const closing=v=>{
+        if(!v || v===e.car || v.fall || v.towed || v.y>e.stop+82)return false;
+        const dx=Math.abs(v.x-e.x);
+        if(dx>26 && !v.laneChange)return false;
+        return v.y>e.stop-59 || v.y+(v.vy??v.speed??0)*2.4>e.stop-45;
+      };
+      if(e.yielded===false)return;
+      const busy=c.traffic.some(closing)||c.riders.some(closing)||
+        c.feds.some(closing)||closing(c.patrol)||closing(c.backup);
+      if(e.yielded==null){
+        const ahead=c.x+Math.max(-18,Math.min(18,c.velocity*.23));
+        e.yielded=busy || Math.abs(c.x-e.x)<28 && Math.abs(ahead-e.x)<22;
+      }
+      if(!e.yielded)return;
+      if(busy || c.distance<e.stop+36 || c.elapsed<e.look+.39)e.openSince=null;
+      else if(c.elapsed-(e.openSince??=c.elapsed)>.19)e.clearAt=c.elapsed;
+    },draw(){}
   };
   // The driver notices a real parked cruiser a fraction of a second
   // before the cart. Never reserve a second car or summon a patrol.
