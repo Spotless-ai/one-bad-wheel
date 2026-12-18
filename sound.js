@@ -27,18 +27,20 @@ const WheelSound = (() => {
     return 'metal'+(lastMetal+1);
   }
 
-  // Short mono takes are embedded as little-endian PCM. They work on file://
+  // The recording channels are embedded as little-endian PCM. They work on file://
   // and the original sample rate is independent of the phone's output rate.
   function readSamples(){
     samples={};
     for(const [name,[rate,payload]] of Object.entries(RoadRecordings)){
       const bytes=atob(payload),count=bytes.length/2;
-      const buffer=ctx.createBuffer(1,count,rate),out=buffer.getChannelData(0);
+      const stereo=name==='rain0'||name==='rain1';
+      const key=stereo?'rain':name;
+      const buffer=samples[key]??=ctx.createBuffer(stereo?2:1,count,rate);
+      const out=buffer.getChannelData(name==='rain1'?1:0);
       for(let i=0;i<count;i++){
         const word=bytes.charCodeAt(2*i)|(bytes.charCodeAt(2*i+1)<<8);
         out[i]=(word<<16>>16)/32768;
       }
-      samples[name]=buffer;
     }
   }
   function voice(name,pan=0,hz=0){
@@ -307,7 +309,9 @@ const WheelSound = (() => {
     // straight line leave room for a passing vehicle to come into earshot.
     bed('caster',rough*.039*load*load+(strip?.081:0),rate+.03*load+(strip?.10:0),
       strip?strip*.36:.22,.084,2050+680*load);
-    bed('wash',.165*wet+.104*(c.weather?.rain||0)+.0006*Math.abs(c.incident?.wind||0),.8+.22*speed,0,.13,4610);
+    // A film of water on the road lingers when a shower has passed.
+    bed('wetRoll',wet*(.026+.038*speed+.013*corner),.91+.13*speed,
+      -.09*turn,.14,3020+1270*speed);
     if(Math.abs(turn)>.46)loadedSide=Math.sign(turn);
     if(loadedSide && turn*loadedSide<.08){
       if(now>nextRattle && twist>.28){
@@ -332,10 +336,14 @@ const WheelSound = (() => {
     const city=clamp(Math.min(c.distance-c.cityStart,c.desertStart-c.distance)/950)||0;
     const covered=c.deckCover||0;
     reflections.setTargetAtTime(.084*city+.217*covered,ctx.currentTime,.047);
+    // Keep the same stereo take running through a flyover. The deck
+    // blocks direct drops while the wet surface remains audible below.
+    const shower=c.weather?.rain||0;
+    bed('rain',(.124+.055*shower)*shower*(1-.86*covered),1,0,.124,7150-5550*covered);
     // Two independent sections of a distant road, widening as the lot
     // falls away. Reduce the open air at the lip of a concrete deck.
     const open=clamp((c.distance-1870)/2950);
-    const airLevel=(.012+.065*open+.022*city)*(1-.76*covered);
+    const airLevel=(.012+.065*open+.022*city+.00045*Math.abs(c.incident?.wind||0))*(1-.76*covered);
     bed('horizon',airLevel,.94,-.68,.12,2900-1300*covered,'trafficL');
     bed('horizon',airLevel*.87,1.05,.68,.14,3300-1450*covered,'trafficR');
     if(c.loose || loops.has('loose')){
@@ -392,8 +400,16 @@ const WheelSound = (() => {
       lastPass=(lastPass+1+Math.floor(Math.random()*2))%3;
       name=takes[lastPass];
     }
-    const pitch=rate*range(.965,1.035),skip=Math.max(0,peaks[name]-eta*pitch);
-    const strength=(bike?.28:sport?.32:oncoming?.17+.24*fast:.15+.14*fast)*(1+.27*wet);
+    const regular=oncoming && !sport && !bike;
+    const large=car.model===2||car.federal||car.medic;
+    const chassis=regular?(large?.94:car.model===0?1.045:1):1;
+    const pitch=rate*chassis*range(.965,1.035),skip=Math.max(0,peaks[name]-eta*pitch);
+    // Approaching a braking compact and meeting a truck at speed should
+    // not produce the same rush. Most of the water belongs to the road.
+    const tread=clamp((p.speed-19)/46);
+    const body=large?1.09:car.model===0?.83:.97;
+    const strength=regular?(.12+.156*fast)*(.64+.36*tread)*body*(1+.11*wet)*(name==='pass4'?.79:1):
+      (bike?.28:sport?.32:.15+.14*fast)*(1+.18*wet);
     const voice=play(name,0,pitch,s.pan,0,skip,s.hz);
     passes.push({car,voice,strength,end:ctx.currentTime+(samples[name].duration-skip)/pitch});
   }
@@ -459,7 +475,7 @@ const WheelSound = (() => {
         passes.splice(i,1);continue;
       }
       const s=source.s;
-      const tight=1+.42*clamp((39-s.distance)/19);
+      const tight=1+.26*clamp((39-s.distance)/19);
       position(p.voice,tight*p.strength*falloff(s,69,283),s.pan,s.hz*.93,.027);
     }
     // A second unit enters with its own siren at a different bearing. Never

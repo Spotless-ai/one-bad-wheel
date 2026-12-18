@@ -5721,7 +5721,6 @@ const Scene = (() => {
     const happening=c.incident;
     happening?.asset.ground?.(g,c,happening,left,far,c.elapsed+crashSeconds,settled);
     if(c.receipt)Receipt.ground(g,c,left,far,c.elapsed+crashSeconds);
-    if(c.sprinklers)Sprinklers.draw(g,c,left,far,c.elapsed+crashSeconds);
     if(typeof Flyovers!=='undefined')Flyovers.ground(g,c,left,far,width,height,c.elapsed+crashSeconds);
     const flyby=typeof Seaplane!=='undefined' && !c.lake && Seaplane.shadow(g,c,left,far,width,height,c.elapsed+crashSeconds,quietMotion);
     c.flyby=flyby?{dx:flyby.x+left-c.x,vx:flyby.vx,altitude:flyby.altitude,opacity:flyby.opacity}:null;
@@ -5856,7 +5855,9 @@ const Scene = (() => {
     const vehicles=[];
     function queueVehicle(v,index) {
       let pose=settled?.poses.get(v)||v;
-      const startleAge=c.elapsed+crashSeconds-(v.flinchAt??-Infinity);
+      // A driver already facing the cart responds in the simulation.
+      // Never slide its rendered body sideways after it has passed.
+      const startleAge=v.speed<0?Infinity:c.elapsed+crashSeconds-(v.flinchAt??-Infinity);
       if(startleAge>=0 && startleAge<.46){
         pose={...pose,x:pose.x+v.flinchSide*1.6*Math.sin(Math.PI*startleAge/.46)};
       }

@@ -173,10 +173,14 @@ const Palms=(()=>{
       if(x>=left-140 && x<left+width+64)trees.push(p);
     });
     if(!trees.length)return;
+    // Draw the grove by elevation. Perspective can put the foot of
+    // another palm directly over a crown many metres above the grass.
+    trees.sort((a,b)=>a.z-b.z || a.y-b.y || a.x-b.x);
     const cx=width*.5,cy=height*.60+164;
     const sprite=(ctx,art,x,y,size,h=size)=>ctx.drawImage(art,Math.round(x-size/2),Math.round(y-h/2),size,h);
     cast??=surface(150);
     g.save();g.imageSmoothingEnabled=false;
+    const poses=[];
     for(const t of trees){
       const {x,y,z,lean,seed}=t,dx=x-left,dy=far-y;
       const wind=Math.sin(time*1.93+y*.024)*.74+Math.sin(time*1.11+x*.17)*.35+
@@ -190,15 +194,18 @@ const Palms=(()=>{
       line(cast,18,19,18+tx,19+ty,'#243832',3);
       sprite(cast,silhouette,18+tx,18+ty,size,Math.round(size*.9));
       g.globalAlpha=.49*(1-night*.72);g.drawImage(cast.canvas,dx-18,dy-18);g.globalAlpha=1;
-      rootsAndLitter(g,dx,dy,seed);
-      t.pose={dx,dy,leanX,leanY,size,wind};
-    }
-    for(const {z,seed,pose} of trees){
-      const {dx,dy,leanX,leanY,size,wind}=pose;
       const at=h=>{
         const k=eye/(eye-h),s=h/z;
         return [cx+(dx+leanX*s*s-cx)*k,cy+(dy+leanY*s-cy)*k];
       };
+      poses.push({dx,dy,z,seed,at,size,wind});
+    }
+    for(const {dx,dy,seed} of poses){
+      rootsAndLitter(g,dx,dy,seed);
+      if(seed%3)tuft(g,dx+4,dy+1,seed);
+      if(seed%5===2)tuft(g,dx-7,dy+5,seed>>>4);
+    }
+    for(const {dx,dy,z,seed,at} of poses){
       // Fibrous leaf bases remain along the upper trunk, above the
       // sun-bleached, closely ringed lower shaft.
       const [ax,ay]=at(z);
@@ -215,8 +222,8 @@ const Palms=(()=>{
         p(w,boot?'#a98f61':band<2?'#a5987c':'#bfb395');
         if(boot)p(band<3?0:1,'#544d3b');
       }
-      if(seed%3)tuft(g,dx+4,dy+1,seed);
-      if(seed%5===2)tuft(g,dx-7,dy+5,seed>>>4);
+    }
+    for(const {z,seed,at,size,wind} of poses){
       const {leaves}=crown(seed);
       for(let i=0;i<3;i++){
         const h=z+i*2-3,[x,y]=at(h);

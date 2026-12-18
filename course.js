@@ -744,7 +744,6 @@ const Course = (() => {
     game.marketBays=layout.marketBays;
     game.lotTraffic=layout.departures.map(d=>({...d,color:parkedPaint(d.startX,d.startY)}));
     game.receipt=typeof Receipt==='undefined'?null:Receipt.seed(game,lotTimeAt,parcelHash);
-    game.sprinklers=typeof Sprinklers==='undefined'?null:Sprinklers.seed(game,parcelHash);
     for(const car of game.parked) {
       car.color=parkedPaint(car.x,car.y);
       car.close=false;car.closeAwarded=false;car.flinchAt=null;
@@ -1221,7 +1220,7 @@ const Course = (() => {
       car.y=car.encounterY+car.speed*(time-car.encounterTime)+(check?.y??0);
       if(check){
         car.vy=car.speed+check.vy;
-        if(check.vy>1.2)car.lampsUntil=time+.035;
+        if(check.braking)car.lampsUntil=time+.065;
       }
       if(!game.lake && car.speed>0 && car.encounterY<cityStart && car.y>=cityStart-245) {
         car.brake={y:car.y,speed:car.speed,time,duration:1.15};
@@ -1251,8 +1250,10 @@ const Course = (() => {
         const turn=Math.atan(slope+lead/car.vy)-car.angle;
         turnBody(car,time,.16*Math.tanh(2.05*turn));
       }else if(check){
-        const turn=Math.atan(car.vx/car.vy)-car.angle;
-        turnBody(car,time,.135*Math.tanh(1.9*turn));
+        // The steering wheels lead the rear axle into and out of a turn.
+        const lead=evasionAt(car.evasion,time+.075);
+        const turn=Math.atan(slope+lead.vx/car.vy)-car.angle;
+        turnBody(car,time,.131*Math.tanh(4.8*turn));
       }else if(car.steer && !car.swerve)turnBody(car,time,0);
       if (car.y<game.distance-600) game.traffic.splice(i,1);
     }
@@ -1307,38 +1308,65 @@ const Course = (() => {
       sourceX:car?.x??game.x,sourceY:car?.y??game.distance,vx:car?.vx||0,vy:car?.vy||0,
       heading:(car?.angle||0)+(car?.facing==='down'?Math.PI:0)});
   }
-  // Oncoming drivers read the closing speed and commit to one line.
-  // A driver caught between the cart and another vehicle can only brake.
+  // Gap, closing speed and the direction the cart is already moving
+  // determine whether to lift off, brake in line, or make room.
   function oncomingCheck(car,dy,dx,time){
-    if(car.reacted || car.laneChange || car.medic || dy<55 || Math.abs(dx)>48)return;
+    if(car.reacted || car.laneChange || car.medic || dy<42 || Math.abs(dx)>50)return;
     const closing=game.forwardSpeed-car.vy,meet=dy/closing;
-    const attention=riderRoll(0x921e+Math.round(car.encounterY))/4294967296;
-    if(meet>.72+.23*attention || meet<.32)return;
+    if(meet>1.24 || meet<.21)return;
+    // Keep individual habits consistent across retries without consuming
+    // traffic randomness. Separate steering confidence from reaction time.
+    const id=0x91ff+Math.round(car.encounterY)+car.lane*31;
+    const attention=riderRoll(id)/4294967296;
+    const wet=game.weather?.wet||0,heavy=car.model===2;
+    if(meet>.71+.31*attention+.1*wet+(heavy?.06:0))return;
+    const caution=riderRoll(id+983)/4294967296;
+    const hands=riderRoll(id+1966)/4294967296;
     const lane=trafficXAt(car,time+meet,car.y+car.vy*meet);
-    const miss=lane-game.x-game.velocity*Math.min(.26,meet*.52);
-    if(Math.abs(miss)>=26)return;
-    const risk=smooth((26-Math.abs(miss))/18);
+    const miss=lane-game.x-game.velocity*Math.min(.24,meet*.5);
+    const margin=23+5*caution+(heavy?1:0);
+    if(Math.abs(miss)>=margin)return;
+    const risk=smooth((margin-Math.abs(miss))/(margin-7));
     const side=Math.abs(miss)>2?Math.sign(miss):Math.abs(dx)>2?Math.sign(dx):-1;
-    const adjacent=v=>v && v!==car && !v.fall && Math.abs(v.y-car.y)<120 &&
-      (v.x-car.x)*side>0 && (v.x-car.x)*side<36;
+    // Look ahead as well as alongside. This catches a rider cutting in,
+    // a merging neighbour, or a slower car just ahead on the shoulder.
+    const adjacent=v=>{
+      if(!v || v===car || v.fall || Math.abs(v.y-car.y)>155)return false;
+      const gap=(v.x-car.x)*side;
+      if(gap>0 && gap<36 && Math.abs(v.y-car.y)<82)return true;
+      const ahead=(v.y-car.y)+((v.vy??v.speed??0)-car.vy)*meet;
+      if(Math.abs(ahead)>67)return false;
+      const future=gap+((v.vx||0)-car.vx)*side*Math.min(.48,meet);
+      return future>0 && future<(heavy?39:36);
+    };
     const blocked=dx*side< -3 || game.traffic.some(adjacent) || game.riders.some(adjacent) ||
       game.feds.some(adjacent) || adjacent(game.patrol) || adjacent(game.backup);
-    const room=(car.y<forkEnd+80?6:10)-Math.max(0,car.offset*side);
-    const reach=blocked?0:side*Math.min(room,2.5+4.6*risk+2.6*attention);
-    const delay=.16-.09*attention;
-    car.evasion={start:time+delay,reach,out:.49+.13*(1-attention),
-      recover:Math.max(.66,meet-delay+.09),back:.78+.26*attention,
-      loss:Math.min(12,-car.speed*(.11+.17*risk))};
+    const room=Math.max(0,(car.y<forkEnd+80?6:10)-Math.max(0,car.offset*side));
+    const late=meet<.46;
+    const inLine=blocked || late || hands<.15+.14*wet+(heavy?.11:0) ||
+      Math.abs(dx)<4 && Math.abs(game.velocity)>46;
+    const reach=inLine?0:side*Math.min(room,(2+7.5*risk)*(.55+.49*hands)*(heavy?.82:1));
+    const brake=inLine || risk>.42 || risk+.45*caution>.5;
+    const delay=.065+.13*(1-attention);
+    const out=Math.max(.49+Math.abs(reach)*.018,.85-.27*hands)+.08*wet+(heavy?.09:0);
+    const press=.23+.26*attention+(heavy?.1:0);
+    const hold=.06+.28*caution+.09*risk;
+    car.evasion={start:time+delay,reach,out,bias:(hands-.5)*10,
+      recover:Math.max(out,meet-delay+.12+.17*caution),back:.88+.54*caution+(heavy?.2:0),
+      brake,press,hold,release:.52+.46*hands+.22*wet,
+      loss:Math.min(12,-car.speed*(brake?.085+.155*risk+.06*caution+(inLine?.065:0):.036+.04*risk))};
     car.reacted=true;
   }
-  // Integrate the brake and release so the lost distance remains after
-  // the pass. Patrol planning samples the same position curve.
+  // Integrate pedal travel separately from steering. A car can start
+  // accelerating while it is still easing back towards the lane centre.
   function evasionAt(s,time){
-    const age=time-s.start,span=s.recover+.32,u=Math.max(0,Math.min(1,age/span));
-    const a=Math.max(0,Math.min(1,age/s.out)),b=Math.max(0,Math.min(1,(age-s.recover)/s.back));
-    return {x:s.reach*(steerTravel(a)-steerTravel(b)),
-      vx:s.reach*(steerRate(a)/s.out-steerRate(b)/s.back),
-      y:s.loss*span*(8/15)*u**3*(10+u*(6*u-15)),vy:s.loss*16*u*u*(1-u)**2};
+    const age=time-s.start,a=age/s.out,b=(age-s.recover)/s.back;
+    const down=age/s.press,up=(age-s.press-s.hold)/s.release;
+    const travel=u=>u<=0?0:u>=1?u-.5:u*u*u*(1-u*.5);
+    return {x:s.reach*(steerTravel(a,s.bias)-steerTravel(b)),
+      vx:s.reach*(steerRate(a,s.bias)/s.out-steerRate(b)/s.back),
+      y:s.loss*(s.press*travel(down)-s.release*travel(up)),
+      vy:s.loss*(smooth(down)-smooth(up)),braking:s.brake && down>0 && up<.12};
   }
   // In a tight space a driver makes a shorter turn and unwinds before
   // reaching the curb. Concrete still stops a driver at the actual edge.
@@ -1364,7 +1392,7 @@ const Course = (() => {
     const time=game.elapsed,heat=smooth((game.distance-roadStart)/16500);
     for(const car of game.traffic) {
       const dy=car.y-game.distance, dx=car.x-game.x;
-      if(car.club || car.disabled || car.incident || car.passWorks || car.unit || car.wreck || car.brake || !car.swerve && (dy< -260 || dy>240)) continue;
+      if(car.club || car.disabled || car.incident || car.passWorks || car.unit || car.wreck || car.brake || !car.swerve && (dy< -260 || dy>(car.speed<0?340:240))) continue;
       if(game.lastPileup && time-game.lastPileup.time<3.5 && !car.swerve && !car.laneChange) {
         const blocks=v=>v?.wreck && (v.y-car.y)*Math.sign(car.speed)>0 &&
           Math.abs(v.y-car.y)<124 && Math.abs(v.x-car.x)<24;
@@ -3929,7 +3957,6 @@ const Course = (() => {
     updateDispatch(dt);movePatrol(dt);
     if(game.distance>=roadStart)streetContacts();
     const pace=Math.max(0,game.forwardSpeed-(lotCruise+roadGain+freewayGain))/longGain;
-    if(game.sprinklers)Sprinklers.step(game);
     const desired=(game.snagUntil>t?96:132+pace*10)*direction+17+6*Math.sin(t*9)+(game.incident?.wind||0);
     const grip=game.incident?.grip??1;
     game.velocity+=(desired-game.velocity)*(direction===0?2.8:2.15)*dt*(1+.14*pace)*grip;
